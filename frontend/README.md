@@ -1,6 +1,6 @@
-# Frontend - VeriText AI PRO
+# Frontend - VeriText AI
 
-Thư mục này chứa toàn bộ mã nguồn giao diện người dùng (Client-side) của nền tảng **VeriText AI PRO**:
+Thư mục này chứa toàn bộ mã nguồn giao diện người dùng (Client-side) của nền tảng **VeriText AI**:
 
 ## 1. `web/` - Web Application Dashboard (SPA)
 - **Công nghệ:** HTML5, Modern CSS (Minimalist Paper & Graphite Dark/Light Mode với View Transitions API, CSS Variables), Vanilla JavaScript (ES6+), Google Identity Services (OAuth 2.0).
@@ -12,7 +12,7 @@ Thư mục này chứa toàn bộ mã nguồn giao diện người dùng (Client
   - **Quản trị Tài khoản & Lịch sử SQL Server:** Đăng ký/Đăng nhập JWT + Bcrypt hoặc 1-Click Google Sign-In, đổi vai trò/mật khẩu và lọc nhật ký đa tiêu chí (`Ngôn ngữ`, `Kết luận`, `Chỉ bài dính Bypass`, tìm kiếm từ khóa).
 - **Cách sử dụng:** Được máy chủ FastAPI tự động phục vụ tại `http://localhost:8000/`.
 
-## 2. `extension/` - Chrome Extension (Manifest v3 — v3.0.0 PRO)
+## 2. `extension/` - Chrome Extension (Manifest v3 — v3.0.0)
 - **Công nghệ:** Chrome Extensions Manifest V3 (Service Worker, Content Script, Context Menus, `chrome.storage.local`).
 - **Tính năng cốt lõi:**
   - **Đồng bộ Tài khoản JWT với SQL Server:** Đăng nhập ngay trong Popup để lưu mọi lượt quét trên trình duyệt thẳng về nhật ký tài khoản trên `VeriTextAI`.

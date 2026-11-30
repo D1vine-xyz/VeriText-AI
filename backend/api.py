@@ -3,7 +3,7 @@ Backend RESTful API Server bằng FastAPI & Web Application Dashboard
 Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6)
 Đề tài: Phát hiện văn bản do LLM sinh sử dụng Mô hình kết hợp (Ensemble PLMs)
 
-Các tính năng hệ thống (VeriText AI PRO v3.0):
+Các tính năng hệ thống (VeriText AI v3.0):
 1. Nạp Singleton mô hình Song ngữ (Ensemble 3 PLMs & PhoBERT v2) trong vòng đời Lifespan.
 2. Cung cấp Web Dashboard SPA hiện đại tại `/`, hỗ trợ Anti-Bypass, Bộ lọc học thuật, XAI và Phân loại 4 cấp độ.
 3. Chấm bài hàng loạt cả lớp (.ZIP / Multi-file) và xuất Bảng điểm Excel (.XLSX) / CSV chuẩn UTF-8 BOM (Teacher RBAC).
@@ -81,7 +81,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="VeriText AI PRO - Bilingual AI Text Detection API",
+    title="VeriText AI - Bilingual AI Text Detection API",
     description=(
         "Hệ thống Phát hiện Văn bản AI Song ngữ Anh-Việt (Ensemble BERT + RoBERTa + Longformer & PhoBERT v2), "
         "tích hợp Anti-Bypass, XAI, Chấm bài lớp học (.ZIP -> Excel), SQL Server RBAC & Google OAuth 2.0."

@@ -1,6 +1,6 @@
-# VeriText AI PRO — Hệ Thống Thẩm Định Văn Bản AI Song Ngữ & Liêm Chính Học Thuật (Ensemble PLMs & PhoBERT)
+# VeriText AI — Hệ Thống Thẩm Định Văn Bản AI Song Ngữ & Liêm Chính Học Thuật (Ensemble PLMs & PhoBERT)
 
-Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI PRO** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Chấm bài lớp học hàng loạt (`.ZIP` $\rightarrow$ Excel)**, **Chứng thực Biên bản PDF bằng chữ ký số HMAC-SHA256 & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền RBAC (JWT + Bcrypt + Google OAuth 2.0)**:
+Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Chấm bài lớp học hàng loạt (`.ZIP` $\rightarrow$ Excel)**, **Chứng thực Biên bản PDF bằng chữ ký số HMAC-SHA256 & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền RBAC (JWT + Bcrypt + Google OAuth 2.0)**:
 
 - **🇬🇧 Tuyến Tiếng Anh (`en` — Đa miền v2, 12.000 mẫu):** Học kết hợp (**Ensemble Learning**) từ 3 mô hình tiền huấn luyện **BERT**, **RoBERTa** và **Longformer (1024 tokens)** trên tập dữ liệu đa miền `english_v2_*.csv` (`12.000` mẫu cân bằng 50/50 gồm Tin tức + Bài luận sinh viên DAIGT + Học thuật HC3 + Humanized AI), kết hợp hiệu chuẩn xác suất **Post-hoc Temperature Scaling** và **Stacking Meta-Classifier** — đạt **Accuracy `95.08%`**, **Precision `93.98%`**, **Recall `96.33%`**, **F1-Score `95.14%`**, **AUC-ROC `98.60%`** trên tập Test đa miền; nâng khả năng tổng quát hóa **Zero-Shot ngoại miền TOEFL** (`252` bài luận, `th = 0.5`) từ `64.68%` lên **`83.33%` Accuracy**, **`100.00%` Recall**, **`85.71%` F1-Score**, **`96.82%` AUC-ROC**.
 - **🇻🇳 Tuyến Tiếng Việt (`vi` — Tiền ChatGPT v3.1, 15.000 mẫu):** Mô hình chuyên biệt **PhoBERT base v2** (`vinai/phobert-base-v2`) kết hợp tách từ **PyVi**, Label Smoothing và Temperature Scaling huấn luyện trên tập dữ liệu **`vietnamese_v3_*.csv` (15.000 mẫu chuẩn Tiền ChatGPT $\le 2022$, 22 phân nhóm**: Báo chí, Học thuật/Bách khoa, Blog tự thuật ngôi thứ nhất `C4-vi <= 2020`, Kỹ thuật CNTT thực tế, Học thuật `.edu.vn`, Giáo dục, Pháp luật $\le 2022$, Sách tri thức, Văn học kinh điển, Truyện ngắn, Thơ ca đối trọng Multi-LLM AI Frontier 2025, AI Paraphrase & Humanized AI) — đạt **Accuracy `98.58%`**, **Precision `97.89%`**, **Recall `99.29%`**, **F1-Score `98.59%`**, **ROC-AUC `0.9989`** (`ECE = 0.0167`).
@@ -19,7 +19,7 @@ DoAn/
 │   │   ├── index.html                 # 4 Tab nghiệp vụ: Thẩm định, Chấm lớp (.ZIP), Lịch sử, Kiến trúc + Xác thực PDF
 │   │   ├── style.css                  # Minimalist Paper & Graphite Dark/Light Mode (View Transitions API)
 │   │   └── app.js                     # Logic suy luận, Anti-Bypass, XAI, Turnitin Highlight, Batch Excel, Google GIS
-│   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.0.0 PRO)
+│   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.0.0)
 │   │   ├── manifest.json              # Khai báo quyền, Service Worker, Context Menus (v3.0.0)
 │   │   ├── background.js              # Menu chuột phải: Quét đoạn bôi đen & Quét toàn trang LMS
 │   │   ├── popup.html / popup.js      # Đăng nhập JWT đồng bộ SQL Server, Quét toàn trang LMS, Anti-Bypass & XAI
@@ -48,7 +48,7 @@ DoAn/
 │
 ├── docs/                              # Tài liệu đồ án, lộ trình nâng cấp, biểu đồ khoa học & gói Demo
 │   ├── CHỦ ĐỀ 6.docx                  # Phiếu giao đề tài chính thức
-│   ├── KE_HOACH_NANG_CAP_CHUYEN_NGANH.md # Báo cáo kiến trúc & các giai đoạn nâng cấp VeriText AI PRO
+│   ├── KE_HOACH_NANG_CAP_CHUYEN_NGANH.md # Báo cáo kiến trúc & các giai đoạn nâng cấp VeriText AI
 │   ├── demo_samples/                  # Gói mẫu đa định dạng `Lop_K16_TieuLuan_Demo.zip` (.docx, .pdf, .txt)
 │   └── reports/figures/               # Bộ 9 biểu đồ khoa học chuẩn 300 DPI phục vụ Luận văn & Slide bảo vệ
 │
@@ -148,7 +148,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 ---
 
-## 🛡️ Các Phân Hệ Kỹ Thuật Vượt Trội Của `VeriText AI PRO`
+## 🛡️ Các Phân Hệ Kỹ Thuật Vượt Trội Của `VeriText AI`
 
 ### 1. Cơ Chế Cửa Sổ Trượt Đa Đoạn (`Sliding-Window Multi-Chunk Aggregation`)
 - Tự động chia các bài tiểu luận / khóa luận dài vượt ngưỡng ngữ cảnh (`> 256` tokens với PhoBERT hoặc `> 1024` tokens với Longformer) thành các đoạn chồng lấp thông minh.
@@ -168,7 +168,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 - Xuất chứng nhận PDF khổ A4 chuyên nghiệp bằng `ReportLab` Unicode, tích hợp đầy đủ khối cảnh báo Anti-Bypass, bảng XAI, đóng góp từng mô hình PLM và danh sách từng câu tô màu.
 - Mỗi biên bản được gắn **Mã chứng thực chữ ký số mật mã `HMAC-SHA256`** (`VT-XXXXXX-XXXXXXXX`) kèm **QR Code** đối chiếu trực tiếp với bản ghi gốc bất biến trong SQL Server qua cổng `GET /api/v1/verify/{audit_code}`.
 
-### 5. Chrome Extension Manifest v3 (`v3.0.0 PRO`)
+### 5. Chrome Extension Manifest v3 (`v3.0.0`)
 - Tích hợp đăng nhập JWT ngay trong Popup để đồng bộ mọi lượt quét trên trình duyệt thẳng về tài khoản trên SQL Server `VeriTextAI`.
 - Hỗ trợ **Quét Toàn Trang LMS / Google Classroom / Blog 1-Click**, quét đoạn bôi đen bằng nút nổi `🤖 Quét AI` và menu chuột phải kèm cảnh báo Anti-Bypass & XAI rút gọn.
 

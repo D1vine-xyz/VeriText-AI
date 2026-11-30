@@ -63,7 +63,7 @@ def main():
     host = os.environ.get("HOST", "0.0.0.0")
 
     print("\n" + "=" * 70)
-    print("  KHỞI ĐỘNG HỆ THỐNG VERITEXT AI PRO (FASTAPI + SONG NGỮ EN / VI)")
+    print("  KHỞI ĐỘNG HỆ THỐNG VERITEXT AI (FASTAPI + SONG NGỮ EN / VI)")
     print("======================================================================")
     print("[*] Đang nạp 4 mô hình BERT, RoBERTa, Longformer & PhoBERT v2 vào RAM...")
     print("[*] Chế độ khởi động Offline-Ready (từ checkpoint cục bộ), chỉ mất vài giây...")

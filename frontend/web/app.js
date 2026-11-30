@@ -168,6 +168,205 @@ function initWorldClassMotion() {
       });
     }, { passive: true });
   }
+
+  // 4. Interactive Colorful Neural Constellation Background Canvas
+  initAmbientNeuralCanvas();
+}
+
+function initAmbientNeuralCanvas() {
+  const canvas = document.getElementById("ambient-neural-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const palette = [
+    [59, 130, 246],   // Electric Blue
+    [16, 185, 129],   // Emerald
+    [139, 92, 246],   // Violet
+    [6, 182, 212],    // Cyan
+    [236, 72, 153],   // Pink / Rose
+  ];
+
+  // Các luồng sáng cực quang uốn lượn mượt trên Canvas (luôn hoạt động mượt bất kể cờ OS)
+  const auroraWaves = [
+    { yRatio: 0.24, amp: 52, freq: 0.0022, speed: 0.00055, width: 150, colors: ["rgba(37, 99, 235, 0)", "rgba(37, 99, 235, 0.22)", "rgba(16, 185, 129, 0.24)", "rgba(139, 92, 246, 0.20)", "rgba(139, 92, 246, 0)"] },
+    { yRatio: 0.54, amp: 64, freq: 0.0018, speed: -0.00045, width: 170, colors: ["rgba(6, 182, 212, 0)", "rgba(6, 182, 212, 0.16)", "rgba(139, 92, 246, 0.20)", "rgba(236, 72, 153, 0.16)", "rgba(236, 72, 153, 0)"] },
+    { yRatio: 0.80, amp: 46, freq: 0.0025, speed: 0.00038, width: 140, colors: ["rgba(16, 185, 129, 0)", "rgba(16, 185, 129, 0.18)", "rgba(59, 130, 246, 0.18)", "rgba(245, 158, 11, 0.13)", "rgba(245, 158, 11, 0)"] },
+  ];
+
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let nodes = [];
+  const mouse = { x: -9999, y: -9999, active: false };
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const targetCount = Math.max(40, Math.min(76, Math.floor((width * height) / 24000)));
+    if (nodes.length !== targetCount) {
+      nodes = Array.from({ length: targetCount }, (_, i) => {
+        const col = palette[i % palette.length];
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: (Math.random() - 0.5) * 0.28,
+          vy: (Math.random() - 0.5) * 0.28,
+          r: 1.6 + Math.random() * 2.0,
+          col,
+          phase: Math.random() * Math.PI * 2,
+        };
+      });
+    }
+  }
+
+  window.addEventListener("resize", resize, { passive: true });
+  window.addEventListener("pointermove", (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+  }, { passive: true });
+  window.addEventListener("pointerleave", () => { mouse.active = false; }, { passive: true });
+
+  resize();
+
+  function drawAuroraWaves(now, isDark) {
+    const alphaScale = isDark ? 1.0 : 0.52;
+    ctx.save();
+    ctx.globalCompositeOperation = isDark ? "lighter" : "source-over";
+    ctx.globalAlpha = alphaScale;
+
+    for (let w = 0; w < auroraWaves.length; w++) {
+      const wave = auroraWaves[w];
+      const baseY = height * wave.yRatio;
+      const t = now * wave.speed;
+
+      const grad = ctx.createLinearGradient(0, baseY - wave.amp, width, baseY + wave.amp);
+      const stops = [0, 0.24, 0.5, 0.76, 1];
+      for (let s = 0; s < wave.colors.length; s++) {
+        grad.addColorStop(stops[s], wave.colors[s]);
+      }
+
+      ctx.beginPath();
+      const stepX = 36;
+      for (let x = -stepX; x <= width + stepX; x += stepX) {
+        const y =
+          baseY +
+          Math.sin(x * wave.freq + t * 2.4 + w * 1.7) * wave.amp +
+          Math.cos(x * wave.freq * 0.55 - t * 1.6) * (wave.amp * 0.45);
+        if (x === -stepX) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = wave.width;
+      ctx.lineCap = "round";
+      ctx.filter = "blur(38px)";
+      ctx.stroke();
+    }
+    ctx.filter = "none";
+    ctx.restore();
+  }
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (document.hidden) return;
+
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const linkDist = width >= 1400 ? 160 : 132;
+    const mouseDist = 185;
+    const nodeAlphaBase = isDark ? 0.68 : 0.42;
+    const lineAlphaBase = isDark ? 0.24 : 0.15;
+
+    ctx.clearRect(0, 0, width, height);
+
+    // 1. Vẽ 3 luồng sáng cực quang uốn lượn mềm mại
+    drawAuroraWaves(now, isDark);
+
+    // 2. Cập nhật vị trí các hạt mạng nơ-ron
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      n.x += n.vx;
+      n.y += n.vy;
+
+      if (n.x < -20) n.x = width + 20;
+      else if (n.x > width + 20) n.x = -20;
+      if (n.y < -20) n.y = height + 20;
+      else if (n.y > height + 20) n.y = -20;
+
+      if (mouse.active) {
+        const dx = mouse.x - n.x;
+        const dy = mouse.y - n.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 22 && dist < mouseDist) {
+          const pull = (1 - dist / mouseDist) * 0.007;
+          n.x += dx * pull;
+          n.y += dy * pull;
+        }
+      }
+    }
+
+    // 3. Nối dây mạng nơ-ron mờ giữa các hạt gần nhau
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < linkDist) {
+          const alpha = (1 - dist / linkDist) * lineAlphaBase;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = `rgba(${a.col[0]}, ${a.col[1]}, ${a.col[2]}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      if (mouse.active) {
+        const mdx = a.x - mouse.x;
+        const mdy = a.y - mouse.y;
+        const mdist = Math.hypot(mdx, mdy);
+        if (mdist < mouseDist) {
+          const mAlpha = (1 - mdist / mouseDist) * (isDark ? 0.34 : 0.22);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(mouse.x, mouse.y);
+          ctx.strokeStyle = `rgba(${a.col[0]}, ${a.col[1]}, ${a.col[2]}, ${mAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 4. Vẽ hạt nơ-ron phát sáng nhẹ
+    const t = now * 0.0011;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const pulse = 0.82 + 0.18 * Math.sin(t + n.phase);
+      const r = n.r * pulse;
+      const [cr, cg, cb] = n.col;
+
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r * 3.0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${(nodeAlphaBase * 0.22 * pulse).toFixed(3)})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${(nodeAlphaBase * pulse).toFixed(3)})`;
+      ctx.fill();
+    }
+  }
+
+  requestAnimationFrame(tick);
 }
 
 // DOM Elements - Inspector
@@ -2161,8 +2360,11 @@ function handleLogout() {
   localStorage.removeItem("veritext_token");
   localStorage.removeItem("veritext_user");
   currentUser = null;
+  draftAvatarUrl = null;
+  closeAcademicDrawer();
   updateAuthUI(null);
   loadHistoryAndStats();
+  showToast("Đã đăng xuất khỏi tài khoản.", "info", 2600);
 }
 
 function updateAuthUI(user) {
@@ -2170,6 +2372,7 @@ function updateAuthUI(user) {
   if (user) {
     if (btnOpenAuth) btnOpenAuth.classList.add("hidden");
     if (userProfileBox) userProfileBox.classList.remove("hidden");
+    if (btnLogout) btnLogout.classList.remove("hidden");
     const isTeacher = user.role === "teacher";
     if (avatarImg) {
       if (user.avatar_url) {
@@ -2190,6 +2393,7 @@ function updateAuthUI(user) {
   } else {
     if (btnOpenAuth) btnOpenAuth.classList.remove("hidden");
     if (userProfileBox) userProfileBox.classList.add("hidden");
+    if (btnLogout) btnLogout.classList.add("hidden");
     if (avatarImg) avatarImg.classList.add("hidden");
   }
   syncClassroomAccessUI();
@@ -3228,12 +3432,13 @@ function initAcademicSidebar() {
     if (saveBtn) saveBtn.disabled = false;
   });
 
-  // Open Change Password tab in Profile Modal
+  // Open Change Password tab in Profile Modal & Logout from Drawer
   document.getElementById("btn-sb-open-pwd")?.addEventListener("click", () => {
     closeAcademicDrawer();
     document.getElementById("btn-open-profile")?.click();
     setTimeout(() => document.getElementById("tab-btn-prof-pwd")?.click(), 60);
   });
+  document.getElementById("btn-sb-logout")?.addEventListener("click", handleLogout);
 
   // Add New Class
   document.getElementById("btn-sb-add-class")?.addEventListener("click", async () => {
@@ -3527,7 +3732,7 @@ function initToolkitShowcase() {
     ocr: "http://localhost:8000/ • Thẩm Định Song Ngữ & OCR Ngoại Tuyến",
     classroom: "http://localhost:8000/ • Chấm Bài Lớp Học (.ZIP → Excel)",
     pdfqr: "http://localhost:8000/?verify=VT-000108-A8F912BC • Chứng Thực PDF QR",
-    extension: "chrome-extension://veritext-ai-pro/ • Quét Toàn Trang LMS",
+    extension: "chrome-extension://veritext-ai/ • Quét Toàn Trang LMS",
   };
 
   let activeIdx = 0;

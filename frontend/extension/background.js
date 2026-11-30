@@ -1,5 +1,5 @@
 /**
- * VeriText AI PRO - Background Service Worker (Manifest v3)
+ * VeriText AI - Background Service Worker (Manifest v3)
  * Xử lý Context Menu chuột phải (bôi đen văn bản & quét toàn trang LMS) và điều phối thông điệp.
  */
 

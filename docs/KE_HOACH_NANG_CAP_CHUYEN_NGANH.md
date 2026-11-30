@@ -1,11 +1,11 @@
-# Báo Cáo Kiến Trúc & Lộ Trình Nâng Cấp Toàn Diện Đồ Án Chuyên Ngành (`VeriText AI PRO`)
+# Báo Cáo Kiến Trúc & Lộ Trình Nâng Cấp Toàn Diện Đồ Án Chuyên Ngành (`VeriText AI`)
 
 > **Trạng thái hiện tại:** ✅ **ĐÃ HOÀN THÀNH 100% & VƯỢT KẾ HOẠCH BAN ĐẦU (6/6 GIAI ĐOẠN)**  
-> **Mục tiêu đạt được:** Đưa hệ thống từ một công cụ phân loại văn bản đơn lẻ trở thành **Nền tảng Thẩm định Liêm chính Học thuật & Pháp y Văn bản Thực chiến** dành cho Giảng viên và Nhà trường, vận hành đồng bộ trên **Web Dashboard SPA**, **Chrome Extension v3.0 PRO**, **RESTful API** và **Microsoft SQL Server 2022 (`VeriTextAI`)**.
+> **Mục tiêu đạt được:** Đưa hệ thống từ một công cụ phân loại văn bản đơn lẻ trở thành **Nền tảng Thẩm định Liêm chính Học thuật & Pháp y Văn bản Thực chiến** dành cho Giảng viên và Nhà trường, vận hành đồng bộ trên **Web Dashboard SPA**, **Chrome Extension v3.0**, **RESTful API** và **Microsoft SQL Server 2022 (`VeriTextAI`)**.
 
 ---
 
-## 🎯 Bức Tranh Tổng Thể Kiến Trúc Hiện Hành (`VeriText AI PRO`)
+## 🎯 Bức Tranh Tổng Thể Kiến Trúc Hiện Hành (`VeriText AI`)
 
 ```text
 [1. Kênh Thu Thập Đa Nền Tảng]
@@ -60,7 +60,7 @@
 
 ---
 
-### ✅ GIAI ĐOẠN 3: Chrome Extension Manifest v3 (`v3.0.0 PRO`) Đồng Bộ SQL Server
+### ✅ GIAI ĐOẠN 3: Chrome Extension Manifest v3 (`v3.0.0`) Đồng Bộ SQL Server
 1. Tích hợp đăng nhập JWT trực tiếp trong Popup (`chrome.storage.local`), đồng bộ mọi lượt quét từ trình duyệt về lịch sử tài khoản trên SQL Server `VeriTextAI` (có cơ chế tự fallback khách an toàn nếu token hết hạn).
 2. Nút **"🌐 Quét Toàn Trang Web Hiện Tại"** bóc tách nội dung bài nộp trên LMS / Google Classroom / Blog kèm Bộ lọc học thuật, cảnh báo Anti-Bypass và dải chỉ số XAI rút gọn.
 

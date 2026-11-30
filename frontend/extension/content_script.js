@@ -1,5 +1,5 @@
 /**
- * VeriText AI PRO - Content Script (Manifest v3)
+ * VeriText AI - Content Script (Manifest v3)
  * - Bắt sự kiện bôi đen (selection) trên mọi trang web -> Floating Button & Tooltip Modal
  * - Hỗ trợ Quét Toàn Trang Web (LMS / Google Classroom / Blog) từ Context Menu chuột phải
  * - Tự động đính kèm JWT Token từ chrome.storage.local để đồng bộ lịch sử SQL Server
@@ -242,7 +242,7 @@ async function triggerDetection(text, options = {}) {
     <div class="ai-detect-modal-header">
       <div class="ai-detect-brand">
         <span class="ai-detect-icon">🛡️</span>
-        <strong>VeriText AI PRO ${isFullPage ? "• Quét Toàn Trang" : ""}</strong>
+        <strong>VeriText AI ${isFullPage ? "• Quét Toàn Trang" : ""}</strong>
       </div>
       <button class="ai-detect-close-btn" id="ai-detect-close">&times;</button>
     </div>

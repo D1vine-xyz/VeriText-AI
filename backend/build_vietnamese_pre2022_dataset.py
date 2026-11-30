@@ -1,6 +1,6 @@
 """
 Module Xây Dựng Bộ Dữ Liệu Tiếng Việt Đa Miền Chuẩn Mốc Thời Gian Tiền ChatGPT (<= 11/2022)
-Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6: VeriText AI PRO)
+Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6: VeriText AI)
 
 Thiết kế khoa học (8.000 mẫu cân bằng 50/50 + Phân tầng theo thể loại):
 - LỚP 0 — HUMAN THUẦN NGƯỜI TIỀN 2022 (4.000 mẫu, 100% xuất bản <= 11/2022):

@@ -1,6 +1,6 @@
 """
 Pipeline Huấn Luyện Mô Hình Phân Loại AI Tiếng Việt: PhoBERT (vinai/phobert-base-v2)
-Phục vụ Đồ án Chuyên ngành (Chủ đề 6): Phát hiện văn bản do LLM sinh (VeriText AI PRO).
+Phục vụ Đồ án Chuyên ngành (Chủ đề 6): Phát hiện văn bản do LLM sinh (VeriText AI).
 - Tách từ trước (pre-tokenize) bằng pyvi và lưu cache RAM -> tăng tốc 3x trên GPU.
 - Hỗ trợ Mixed Precision FP16 (CUDA AMP) & Label Smoothing (mặc định 0.05) chống overconfidence.
 - Đánh giá đa chiều: Accuracy, Precision, Recall, F1-Score, ROC-AUC + Breakdown chi tiết từng thể loại (genre).
@@ -215,7 +215,7 @@ def evaluate(model, dataloader, criterion, device, genres: List[str] = None, use
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Huấn luyện mô hình PhoBERT Tiếng Việt (VeriText AI PRO)")
+    parser = argparse.ArgumentParser(description="Huấn luyện mô hình PhoBERT Tiếng Việt (VeriText AI)")
     parser.add_argument("--train_file", type=str, default="data/vietnamese_train.csv", help="Đường dẫn file train CSV")
     parser.add_argument("--val_file", type=str, default="data/vietnamese_val.csv", help="Đường dẫn file val CSV")
     parser.add_argument("--test_file", type=str, default="data/vietnamese_test.csv", help="Đường dẫn file test CSV")

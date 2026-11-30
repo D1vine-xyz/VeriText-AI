@@ -1,4 +1,4 @@
-# BÁO CÁO TIẾN ĐỘ TOÀN DỰ ÁN — VERITEXT AI PRO (CHỦ ĐỀ 6)
+# BÁO CÁO TIẾN ĐỘ TOÀN DỰ ÁN — VERITEXT AI (CHỦ ĐỀ 6)
 
 - **Đề tài:** Nghiên cứu phát hiện văn bản do LLM sinh sử dụng mô hình kết hợp Song ngữ (Ensemble PLMs & PhoBERT)
 - **Thời gian thực hiện:** `25/10/2026` – `28/11/2026` (Toàn bộ 6 giai đoạn từ khởi tạo đến hoàn thiện nâng cao)
@@ -42,12 +42,12 @@
 
 ---
 
-### Giai đoạn 5: Nâng tầm "VeriText AI PRO" Thực chiến cho Giảng viên & Nhà trường (`25/11/2026 – 27/11/2026`)
+### Giai đoạn 5: Nâng tầm "VeriText AI" Thực chiến cho Giảng viên & Nhà trường (`25/11/2026 – 27/11/2026`)
 - **25/11 – 26/11/2026:**
   - Xây dựng lõi pháp y văn bản [`backend/text_forensics.py`](file:///c:/DoAn/backend/text_forensics.py): **Anti-Bypass Detector** (bắt ký tự tàng hình Zero-Width & đồng hình Cyrillic/Hy Lạp), **Smart Academic Filter** (bỏ trích dẫn `"..."` $\ge 8$ từ & *Tài liệu tham khảo*), **Explainable AI (XAI)** (Burstiness, Perplexity Proxy, MATTR, AI Clichés EN/VI) và **Phân loại 4 cấp độ tác quyền** (`HUMAN_PURE`, `AI_ASSISTED`, `HYBRID_MIXED`, `AI_PURE`).
   - Triển khai phân hệ **Chấm Bài Lớp Học (`.ZIP` / Multi-file)** (`batch_processor.py`, `RBAC Teacher Only`): giải nén chống Zip Slip/Bomb, đọc cả bảng biểu trong `.DOCX`, tự bóc UTF-8 BOM, xuất bảng điểm **Excel `.XLSX` (2 sheet tô màu)** & **`.CSV`**.
   - Nâng cấp **Đăng nhập/Đăng ký**, hồ sơ cá nhân, đổi mật khẩu và **1-Click Google OAuth 2.0** (`auth.py`).
-  - Nâng cấp **Chrome Extension v3.0 PRO**: đồng bộ tài khoản JWT về SQL Server và quét toàn trang LMS/Classroom chỉ với 1 click.
+  - Nâng cấp **Chrome Extension v3.0**: đồng bộ tài khoản JWT về SQL Server và quét toàn trang LMS/Classroom chỉ với 1 click.
   - Mở rộng dữ liệu Tiếng Việt lên **8,000 mẫu Pre-2022 (12 thể loại)**.
 - **27/11/2026:**
   - Thêm cơ chế **Sliding-Window Multi-Chunk Aggregation** (`65%` Mean + `35%` Peak Hotspot) quét trọn vẹn 100% bài dài vượt 256/1024 tokens và chống chấm oan tiêu đề ngắn ($\le 4$ từ).

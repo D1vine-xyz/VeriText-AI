@@ -1,5 +1,5 @@
 /**
- * VeriText AI PRO - Chrome Extension Popup Logic (Manifest v3)
+ * VeriText AI - Chrome Extension Popup Logic (Manifest v3)
  * - Đồng bộ tài khoản JWT + SQL Server qua chrome.storage.local
  * - Quét Toàn Trang Web Hiện Tại (LMS / Google Classroom / Blog)
  * - Hiển thị Anti-Bypass, Phân loại 4 cấp độ & Bằng chứng XAI rút gọn
