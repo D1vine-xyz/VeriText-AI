@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=3.6">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
@@ -26,9 +26,10 @@
 </head>
 <body>
 
-  <!-- Top Announcement Bar -->
-  <div class="top-announcement">
-    <span>Hệ thống thẩm định độ tin cậy văn bản AI Song ngữ Anh - Việt • <b>VeriText AI</b> (Ensemble 3 PLMs &amp; PhoBERT v2).</span>
+  <!-- Ambient World-Class Backdrop (Subtle Dot Grid + Breathing Radial Aura) -->
+  <div class="ambient-stage" aria-hidden="true">
+    <div class="ambient-dot-grid"></div>
+    <div class="ambient-glow-orb"></div>
   </div>
 
   <!-- Top Navigation Bar -->
@@ -39,7 +40,8 @@
         <span class="brand-title">VeriText AI</span>
       </div>
 
-      <nav class="nav-tabs">
+      <nav class="nav-tabs" id="nav-tabs">
+        <span class="nav-tab-indicator" id="nav-tab-indicator" aria-hidden="true"></span>
         <button class="nav-tab active" data-tab="tab-inspect">Thẩm Định Văn Bản</button>
         <button class="nav-tab" data-tab="tab-classroom">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
@@ -79,7 +81,7 @@
         <div id="user-profile-box" class="user-profile-pill hidden">
           <button type="button" id="btn-open-profile" class="profile-trigger-btn" title="Xem hồ sơ &amp; Đổi mật khẩu">
             <img id="user-avatar-img" class="user-avatar-img hidden" src="" alt="Avatar" referrerpolicy="no-referrer">
-            <span id="user-role-badge" class="user-role-badge">🎓</span>
+            <span id="user-role-badge" class="user-role-badge hidden"></span>
             <span id="user-display-name" class="user-display-name">Sinh Viên</span>
           </button>
           <button id="btn-logout" class="btn-logout-small" type="button" title="Đăng xuất khỏi hệ thống">Thoát</button>
@@ -87,6 +89,264 @@
       </div>
     </div>
   </header>
+
+  <!-- ==================================================================== -->
+  <!-- COLLAPSIBLE LEFT ACADEMIC SIDEBAR (FLOATING RAIL + SLIDE-OUT DRAWER) -->
+  <!-- ==================================================================== -->
+  <div id="academic-drawer-backdrop" class="academic-drawer-backdrop hidden" aria-hidden="true"></div>
+
+  <aside id="academic-rail" class="academic-rail" aria-label="Thanh công cụ cá nhân &amp; học thuật">
+    <button type="button" id="rail-avatar-btn" class="rail-avatar-btn" data-drawer-tab="profile" data-tooltip="Hồ sơ &amp; Avatar" title="Hồ sơ cá nhân &amp; Avatar">
+      <span id="rail-avatar-content" class="rail-avatar-content">👤</span>
+      <span class="rail-online-dot" aria-hidden="true"></span>
+    </button>
+
+    <div class="rail-divider"></div>
+
+    <button type="button" class="rail-icon-btn" data-drawer-tab="profile" data-tooltip="Hồ sơ &amp; Trường lớp" title="Chỉnh sửa Avatar, Họ tên &amp; Trường lớp">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    </button>
+
+    <button type="button" class="rail-icon-btn" data-drawer-tab="classes" data-tooltip="Quản lý Lớp học" title="Lớp đang quản lý / Môn đang học">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+      <span id="rail-classes-badge" class="rail-count-badge hidden">0</span>
+    </button>
+
+    <button type="button" class="rail-icon-btn" data-drawer-tab="tools" data-tooltip="Tiện ích &amp; Checklist" title="Ngưỡng mặc định, Thống kê &amp; Checklist">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    </button>
+
+    <button type="button" class="rail-icon-btn" data-drawer-tab="recent" data-tooltip="Quét gần đây" title="Mở nhanh lượt quét gần đây">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    </button>
+
+    <button type="button" class="rail-icon-btn" data-drawer-tab="guide" data-tooltip="Cẩm nang nhanh" title="Mẹo OCR, XAI &amp; Phím tắt">
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+    </button>
+
+    <div class="rail-divider"></div>
+
+    <button type="button" id="btn-rail-toggle" class="rail-icon-btn rail-toggle-btn" data-tooltip="Mở rộng bảng trượt" title="Mở / Thu gọn bảng công cụ">
+      <svg class="ui-icon rail-chevron-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+  </aside>
+
+  <section id="academic-drawer" class="academic-drawer" aria-label="Bảng không gian học thuật" aria-hidden="true">
+    <div class="drawer-header">
+      <div class="drawer-user-summary">
+        <div id="drawer-head-avatar" class="drawer-head-avatar">👤</div>
+        <div class="drawer-head-info">
+          <div class="drawer-head-name-row">
+            <strong id="drawer-head-name">Khách vãng lai</strong>
+            <span id="drawer-head-role-pill" class="drawer-role-pill">Khách</span>
+          </div>
+          <span id="drawer-head-sub" class="drawer-head-sub">Đăng nhập để lưu hồ sơ &amp; lớp học</span>
+        </div>
+      </div>
+      <button type="button" id="btn-close-drawer" class="drawer-close-btn" aria-label="Thu gọn thanh trượt" title="Thu gọn (Esc)">&times;</button>
+    </div>
+
+    <div class="drawer-tabs" role="tablist">
+      <button type="button" class="drawer-tab-btn active" data-drawer-tab="profile">👤 Hồ sơ</button>
+      <button type="button" class="drawer-tab-btn" data-drawer-tab="classes">🏫 Lớp học</button>
+      <button type="button" class="drawer-tab-btn" data-drawer-tab="tools">🎯 Tiện ích</button>
+      <button type="button" class="drawer-tab-btn" data-drawer-tab="recent">🕒 Gần đây</button>
+      <button type="button" class="drawer-tab-btn" data-drawer-tab="guide">📖 Mẹo</button>
+    </div>
+
+    <div class="drawer-body">
+
+      <!-- PANE 1: HỒ SƠ CÁ NHÂN, AVATAR & TRƯỜNG LỚP -->
+      <div id="drawer-pane-profile" class="drawer-pane active">
+        <div id="drawer-guest-card" class="drawer-guest-card">
+          <div class="drawer-guest-icon">🎓</div>
+          <h4>Không Gian Cá Nhân (GV &amp; SV)</h4>
+          <p>Đăng nhập để tùy chỉnh <b>Avatar, Họ tên, Trường/Khoa, MSSV/MSGV</b> và lưu danh sách <b>Lớp học</b> trực tiếp lên SQL Server.</p>
+          <div class="drawer-guest-actions">
+            <button type="button" id="btn-drawer-quick-teacher" class="btn-drawer-primary">👨‍🏫 Demo Giảng viên</button>
+            <button type="button" id="btn-drawer-quick-student" class="btn-drawer-secondary">🎓 Demo Sinh viên</button>
+            <button type="button" id="btn-drawer-open-auth" class="btn-drawer-ghost">🔐 Đăng nhập / Đăng ký</button>
+          </div>
+        </div>
+
+        <form id="drawer-profile-form" class="drawer-form hidden">
+          <div class="drawer-avatar-editor">
+            <div class="drawer-avatar-stage">
+              <div id="sb-avatar-preview" class="sb-avatar-preview">👤</div>
+              <div class="drawer-avatar-controls">
+                <strong>Ảnh đại diện (Avatar)</strong>
+                <span>Ảnh tự nén 160×160 &amp; lưu SQL Server</span>
+                <div class="drawer-avatar-btns">
+                  <input type="file" id="sb-avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+                  <button type="button" id="btn-sb-upload-avatar" class="btn-drawer-mini">📷 Tải ảnh</button>
+                  <button type="button" id="btn-sb-clear-avatar" class="btn-drawer-mini text-danger">Xóa ảnh</button>
+                </div>
+              </div>
+            </div>
+            <div class="drawer-avatar-presets" id="sb-avatar-presets" aria-label="Chọn nhanh avatar mẫu"></div>
+          </div>
+
+          <div class="drawer-field">
+            <label for="sb-fullname">Họ và tên hiển thị</label>
+            <input type="text" id="sb-fullname" class="drawer-input" minlength="2" required placeholder="Nhập họ và tên">
+          </div>
+
+          <div class="drawer-field-row">
+            <div class="drawer-field">
+              <label for="sb-role">Vai trò</label>
+              <select id="sb-role" class="drawer-input">
+                <option value="student">Sinh viên</option>
+                <option value="teacher">Giảng viên</option>
+              </select>
+            </div>
+            <div class="drawer-field">
+              <label for="sb-code" id="sb-code-label">MSSV / MSGV</label>
+              <input type="text" id="sb-code" class="drawer-input" placeholder="VD: 22110086">
+            </div>
+          </div>
+
+          <div class="drawer-field">
+            <label for="sb-school">Trường / Đơn vị công tác</label>
+            <input type="text" id="sb-school" class="drawer-input" placeholder="VD: Đại học Công nghệ &amp; Kỹ thuật">
+          </div>
+
+          <div class="drawer-field-row">
+            <div class="drawer-field">
+              <label for="sb-dept">Khoa / Bộ môn</label>
+              <input type="text" id="sb-dept" class="drawer-input" placeholder="Khoa KTPM">
+            </div>
+            <div class="drawer-field">
+              <label for="sb-class" id="sb-class-label">Lớp sinh hoạt</label>
+              <input type="text" id="sb-class" class="drawer-input" placeholder="K16-KTPM01">
+            </div>
+          </div>
+
+          <div class="drawer-form-footer">
+            <button type="submit" id="btn-sb-save-profile" class="btn-drawer-primary">💾 Lưu Hồ Sơ</button>
+            <button type="button" id="btn-sb-open-pwd" class="btn-drawer-secondary" title="Đổi mật khẩu tài khoản">🔐 Mật khẩu</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- PANE 2: QUẢN LÝ LỚP HỌC (GIẢNG VIÊN) / MÔN ĐANG HỌC (SINH VIÊN) -->
+      <div id="drawer-pane-classes" class="drawer-pane">
+        <div class="drawer-section-head">
+          <div>
+            <h4 id="sb-classes-title">Lớp học phần</h4>
+            <p id="sb-classes-subtitle">Chọn nhanh lớp để áp dụng ngưỡng chấm &amp; chấm bài tức thì.</p>
+          </div>
+        </div>
+
+        <div id="sb-classes-list" class="sb-classes-list"></div>
+
+        <div id="sb-add-class-wrap" class="sb-add-class-card hidden">
+          <div class="sb-add-class-title">➕ Thêm lớp / môn học mới</div>
+          <div class="drawer-field-row">
+            <div class="drawer-field">
+              <input type="text" id="sb-new-class-code" class="drawer-input" placeholder="Mã lớp (VD: SE347)">
+            </div>
+            <div class="drawer-field">
+              <input type="number" id="sb-new-class-count" class="drawer-input" min="0" max="999" placeholder="Sĩ số (VD: 45)">
+            </div>
+          </div>
+          <div class="drawer-field">
+            <input type="text" id="sb-new-class-name" class="drawer-input" placeholder="Tên môn / Lớp học (VD: Công nghệ Phần mềm K16)">
+          </div>
+          <div class="drawer-field-row">
+            <div class="drawer-field">
+              <input type="text" id="sb-new-class-sem" class="drawer-input" value="HK1 2026-2027" placeholder="Học kỳ">
+            </div>
+            <div class="drawer-field">
+              <select id="sb-new-class-preset" class="drawer-input">
+                <option value="strict">🛡️ Ngưỡng 30%</option>
+                <option value="balanced" selected>⚖️ Ngưỡng 50%</option>
+                <option value="lenient">🔍 Ngưỡng 70%</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" id="btn-sb-add-class" class="btn-drawer-primary" style="width: 100%;">✨ Thêm vào danh sách lớp</button>
+        </div>
+      </div>
+
+      <!-- PANE 3: TIỆN ÍCH, NGƯỠNG MẶC ĐỊNH & CHECKLIST LIÊM CHÍNH -->
+      <div id="drawer-pane-tools" class="drawer-pane">
+        <div class="drawer-mini-kpis">
+          <div class="drawer-kpi-item">
+            <span>Lượt quét</span>
+            <strong id="sb-kpi-scans">--</strong>
+          </div>
+          <div class="drawer-kpi-item">
+            <span>Tỷ lệ AI TB</span>
+            <strong id="sb-kpi-ai">--%</strong>
+          </div>
+          <div class="drawer-kpi-item">
+            <span>Tổng từ</span>
+            <strong id="sb-kpi-words">--</strong>
+          </div>
+        </div>
+
+        <div class="drawer-tool-box">
+          <div class="drawer-tool-title">⚙️ Chế độ chấm mặc định của bạn</div>
+          <div class="drawer-preset-row" id="sb-default-preset-group">
+            <button type="button" class="drawer-preset-btn" data-default-preset="strict">🛡️ 30%</button>
+            <button type="button" class="drawer-preset-btn active" data-default-preset="balanced">⚖️ 50%</button>
+            <button type="button" class="drawer-preset-btn" data-default-preset="lenient">🔍 70%</button>
+          </div>
+        </div>
+
+        <div class="drawer-tool-box">
+          <div class="drawer-tool-head">
+            <span class="drawer-tool-title" id="sb-checklist-title">✅ Checklist Liêm Chính Học Thuật</span>
+            <span id="sb-checklist-progress" class="drawer-check-badge">0/4</span>
+          </div>
+          <div id="sb-checklist-items" class="drawer-checklist"></div>
+        </div>
+
+        <div class="drawer-quick-links">
+          <button type="button" id="btn-sb-goto-verify" class="btn-drawer-secondary">🔐 Xác thực mã PDF QR</button>
+          <button type="button" id="btn-sb-goto-action" class="btn-drawer-secondary">🏫 Mở Chấm bài Lớp (.ZIP)</button>
+        </div>
+      </div>
+
+      <!-- PANE 4: LƯỢT QUÉT GẦN ĐÂY -->
+      <div id="drawer-pane-recent" class="drawer-pane">
+        <div class="drawer-section-head">
+          <div>
+            <h4>Lượt quét gần đây</h4>
+            <p>Bấm vào bất kỳ bài nào để mở xem ngay trên màn hình chính.</p>
+          </div>
+          <button type="button" id="btn-sb-refresh-recent" class="btn-drawer-mini" title="Tải lại">🔄</button>
+        </div>
+        <div id="sb-recent-list" class="sb-recent-list">
+          <div class="drawer-empty-note">Đang tải lượt quét gần đây...</div>
+        </div>
+        <button type="button" id="btn-sb-view-all-history" class="btn-drawer-ghost" style="width: 100%; margin-top: 10px;">
+          📊 Xem toàn bộ Lịch sử &amp; Thống kê →
+        </button>
+      </div>
+
+      <!-- PANE 5: CẨM NANG NHANH (GV & SV) -->
+      <div id="drawer-pane-guide" class="drawer-pane">
+        <div class="drawer-guide-card">
+          <h5>📷 Quét Ảnh chụp &amp; PDF Scan (OCR)</h5>
+          <p>Kéo thả ảnh <code>.PNG/.JPG</code> hoặc PDF không chọn được chữ vào khung nhập. Hệ thống tự kích hoạt <b>EasyOCR Song ngữ Anh-Việt</b> ngoại tuyến.</p>
+        </div>
+        <div class="drawer-guide-card">
+          <h5>🛡️ Đọc hiểu kết quả công bằng</h5>
+          <p>Luôn kết hợp <b>Xác suất AI</b> + <b>Burstiness/MATTR (XAI)</b> + <b>Cảnh báo Anti-Bypass</b>. Điểm AI là tín hiệu tham khảo, không phải kết luận kỷ luật duy nhất.</p>
+        </div>
+        <div class="drawer-guide-card">
+          <h5>⌨️ Phím tắt tăng tốc</h5>
+          <ul class="drawer-shortcut-list">
+            <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Quét văn bản ngay lập tức</span></li>
+            <li><kbd>Esc</kbd><span>Đóng thanh trượt / Modal / Menu</span></li>
+            <li><kbd>Scan</kbd><span>Nút quét nhanh góc dưới khung nhập</span></li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+  </section>
 
   <!-- Main Body Content -->
   <main class="main-body">
@@ -120,6 +380,10 @@
 
       <!-- Main Input Card (JustDone Card Layout) -->
       <div id="drop-zone" class="input-main-card">
+        <div class="card-spotlight-layer" aria-hidden="true"></div>
+        <div id="scan-laser-overlay" class="scan-laser-overlay hidden" aria-hidden="true">
+          <div class="scan-laser-beam"></div>
+        </div>
         <!-- Hidden file input -->
         <input type="file" id="file-input" accept=".txt,.docx,.doc,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" class="hidden">
         <div class="drop-zone-content hidden"></div>
@@ -141,6 +405,10 @@
             class="main-textarea"
             placeholder="Nhập văn bản vào đây hoặc tải lên tệp để kiểm tra Nội dung AI."
           ></textarea>
+          <button type="button" id="btn-quick-scan" class="btn-quick-scan" title="Quét nhanh nội dung AI (không cần nhấn Enter)">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            <span class="quick-scan-label">Scan</span>
+          </button>
         </div>
 
         <!-- Academic Presets & Smart Filter Bar -->
@@ -1103,6 +1371,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=3.5"></script>
 </body>
 </html>

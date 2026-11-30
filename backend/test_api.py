@@ -441,15 +441,33 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(reg.status_code, 200)
         token = reg.json()["access_token"]
 
-        # 4. Cập nhật hồ sơ & đổi vai trò -> trả JWT mới
+        # 4. Cập nhật hồ sơ mở rộng (họ tên, vai trò, avatar, trường/lớp, danh sách lớp quản lý) -> trả JWT mới
         upd = self.client.put(
             "/api/v1/auth/profile",
-            json={"full_name": "TS. Nguyen Updated", "role": "teacher"},
+            json={
+                "full_name": "TS. Nguyen Updated",
+                "role": "teacher",
+                "school_name": "ĐH Công nghệ Thông tin",
+                "department_name": "Khoa Kỹ thuật Phần mềm",
+                "academic_code": "GV-999",
+                "class_name": "Cố vấn K16",
+                "default_preset": "strict",
+                "avatar_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+                "managed_classes": [
+                    {"code": "SE347", "name": "Kỹ thuật Phần mềm", "semester": "HK1 2026-2027", "student_count": 45, "preset": "strict"}
+                ],
+            },
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(upd.status_code, 200)
-        self.assertEqual(upd.json()["user"]["full_name"], "TS. Nguyen Updated")
-        self.assertEqual(upd.json()["user"]["role"], "teacher")
+        u_upd = upd.json()["user"]
+        self.assertEqual(u_upd["full_name"], "TS. Nguyen Updated")
+        self.assertEqual(u_upd["role"], "teacher")
+        self.assertEqual(u_upd["school_name"], "ĐH Công nghệ Thông tin")
+        self.assertEqual(u_upd["academic_code"], "GV-999")
+        self.assertEqual(len(u_upd["managed_classes"]), 1)
+        self.assertEqual(u_upd["managed_classes"][0]["code"], "SE347")
+        self.assertEqual(u_upd["default_preset"], "strict")
         token = upd.json()["access_token"]
 
         # 5. Đổi mật khẩu -> sai mật khẩu cũ phải báo 400, đúng mật khẩu cũ phải thành công

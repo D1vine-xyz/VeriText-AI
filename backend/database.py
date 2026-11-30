@@ -98,12 +98,18 @@ def init_db(force: bool = False):
             END;
         """)
 
-        # Bổ sung các cột Google OAuth & Hồ sơ nếu bảng users đã tạo từ trước
+        # Bổ sung các cột Google OAuth & Hồ sơ học thuật (Trường, Khoa, Mã số, Lớp, Lớp quản lý, Preset)
         for col_name, col_def in [
             ("auth_provider", "NVARCHAR(30) NOT NULL DEFAULT 'local'"),
             ("google_id", "NVARCHAR(255) NULL"),
-            ("avatar_url", "NVARCHAR(500) NULL"),
+            ("avatar_url", "NVARCHAR(MAX) NULL"),
             ("last_login", "DATETIME2 NULL"),
+            ("school_name", "NVARCHAR(255) NULL"),
+            ("department_name", "NVARCHAR(255) NULL"),
+            ("academic_code", "NVARCHAR(60) NULL"),
+            ("class_name", "NVARCHAR(120) NULL"),
+            ("managed_classes", "NVARCHAR(MAX) NULL"),
+            ("default_preset", "NVARCHAR(30) NULL"),
         ]:
             cursor.execute(f"""
                 IF COL_LENGTH('users', '{col_name}') IS NULL
@@ -111,6 +117,14 @@ def init_db(force: bool = False):
                     ALTER TABLE users ADD {col_name} {col_def};
                 END;
             """)
+
+        # Mở rộng avatar_url sang NVARCHAR(MAX) để hỗ trợ lưu ảnh đại diện nén trực tiếp (Data URL)
+        cursor.execute("""
+            IF COL_LENGTH('users', 'avatar_url') IS NOT NULL AND COL_LENGTH('users', 'avatar_url') <> -1
+            BEGIN
+                ALTER TABLE users ALTER COLUMN avatar_url NVARCHAR(MAX) NULL;
+            END;
+        """)
 
         # 2. Bảng Lịch sử thẩm định (detection_history)
         cursor.execute("""
@@ -217,23 +231,129 @@ def init_db(force: bool = False):
     _db_initialized = True
 
 
+def _parse_managed_classes(raw_val: Any) -> List[Dict[str, Any]]:
+    """Giải mã danh sách lớp học (managed_classes) an toàn từ JSON string hoặc list."""
+    if not raw_val:
+        return []
+    parsed = raw_val
+    if isinstance(raw_val, str):
+        try:
+            parsed = json.loads(raw_val)
+        except Exception:
+            return []
+    if not isinstance(parsed, list):
+        return []
+    cleaned: List[Dict[str, Any]] = []
+    for item in parsed[:20]:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code", "")).strip()[:40]
+        name = str(item.get("name", "")).strip()[:120]
+        if not code and not name:
+            continue
+        semester = str(item.get("semester", "HK1 2026-2027")).strip()[:50]
+        try:
+            student_count = max(0, min(999, int(item.get("student_count", 0) or 0)))
+        except Exception:
+            student_count = 0
+        preset = str(item.get("preset", "balanced")).strip().lower()
+        if preset not in ("strict", "balanced", "lenient"):
+            preset = "balanced"
+        cleaned.append({
+            "code": code or "LOP",
+            "name": name or code,
+            "semester": semester,
+            "student_count": student_count,
+            "preset": preset,
+        })
+    return cleaned
+
+
 def seed_sample_users():
-    """Tạo sẵn 2 tài khoản mẫu để demo vấn đáp thuận tiện: 1 Giảng viên + 1 Sinh viên."""
+    """Tạo sẵn 2 tài khoản mẫu để demo vấn đáp thuận tiện: 1 Giảng viên + 1 Sinh viên kèm hồ sơ học thuật."""
+    teacher_classes = [
+        {"code": "SE347-K16", "name": "Kỹ thuật Phần mềm (K16-KTPM01)", "semester": "HK1 2026-2027", "student_count": 48, "preset": "balanced"},
+        {"code": "CS214-K16", "name": "Học máy & Xử lý Ngôn ngữ Tự nhiên", "semester": "HK1 2026-2027", "student_count": 42, "preset": "balanced"},
+        {"code": "SE501-K15", "name": "Hội đồng Khóa luận Tốt nghiệp K15", "semester": "HK1 2026-2027", "student_count": 16, "preset": "strict"},
+    ]
+    student_classes = [
+        {"code": "SE347-K16", "name": "Đồ án Chuyên ngành Kỹ thuật Phần mềm", "semester": "HK1 2026-2027", "student_count": 48, "preset": "strict"},
+        {"code": "CS214-K16", "name": "Trí tuệ Nhân tạo & Xử lý Ngôn ngữ", "semester": "HK1 2026-2027", "student_count": 42, "preset": "balanced"},
+    ]
     sample_accounts = [
-        ("giangvien@veritext.ai", "123456", "TS. Hoàng Văn Thầy (Giảng viên)", "teacher"),
-        ("sinhvien@veritext.ai", "123456", "Nguyễn Văn Sinh Viên (K16)", "student"),
+        (
+            "giangvien@veritext.ai", "123456", "TS. Hoàng Văn Thầy (Giảng viên)", "teacher",
+            {
+                "school_name": "Đại học Công nghệ & Kỹ thuật",
+                "department_name": "Khoa Kỹ thuật Phần mềm",
+                "academic_code": "GV-SE-018",
+                "class_name": "Cố vấn học tập K16-KTPM",
+                "managed_classes": teacher_classes,
+                "default_preset": "balanced",
+            },
+        ),
+        (
+            "sinhvien@veritext.ai", "123456", "Nguyễn Văn Sinh Viên (K16)", "student",
+            {
+                "school_name": "Đại học Công nghệ & Kỹ thuật",
+                "department_name": "Khoa Kỹ thuật Phần mềm",
+                "academic_code": "22110086",
+                "class_name": "K16-KTPM01",
+                "managed_classes": student_classes,
+                "default_preset": "strict",
+            },
+        ),
     ]
     missing_accounts = []
+    backfill_accounts = []
     with get_connection() as conn:
         cursor = conn.cursor()
         for acc in sample_accounts:
-            cursor.execute("SELECT 1 FROM users WHERE email = ?;", (acc[0],))
-            if not cursor.fetchone():
+            cursor.execute("SELECT id, school_name FROM users WHERE email = ?;", (acc[0],))
+            row = cursor.fetchone()
+            if not row:
                 missing_accounts.append(acc)
+            elif not row[1]:
+                backfill_accounts.append((row[0], acc[4]))
 
-    for email, pwd, full_name, role in missing_accounts:
+    for email, pwd, full_name, role, profile_meta in missing_accounts:
         try:
-            create_user(email=email, password=pwd, full_name=full_name, role=role)
+            u = create_user(email=email, password=pwd, full_name=full_name, role=role)
+            update_user_profile(
+                user_id=u["id"],
+                full_name=full_name,
+                role=role,
+                school_name=profile_meta["school_name"],
+                department_name=profile_meta["department_name"],
+                academic_code=profile_meta["academic_code"],
+                class_name=profile_meta["class_name"],
+                managed_classes=profile_meta["managed_classes"],
+                default_preset=profile_meta["default_preset"],
+            )
+        except Exception:
+            pass
+
+    for uid, profile_meta in backfill_accounts:
+        try:
+            with get_connection() as conn:
+                conn.cursor().execute(
+                    """
+                    UPDATE users
+                    SET school_name = ?, department_name = ?, academic_code = ?,
+                        class_name = ?, managed_classes = ?, default_preset = ?
+                    WHERE id = ?;
+                    """,
+                    (
+                        profile_meta["school_name"],
+                        profile_meta["department_name"],
+                        profile_meta["academic_code"],
+                        profile_meta["class_name"],
+                        json.dumps(profile_meta["managed_classes"], ensure_ascii=False),
+                        profile_meta["default_preset"],
+                        uid,
+                    ),
+                )
+                conn.commit()
         except Exception:
             pass
 
@@ -297,6 +417,12 @@ def create_user(
             "auth_provider": auth_provider,
             "is_google_linked": bool(google_id),
             "avatar_url": avatar_url or "",
+            "school_name": "",
+            "department_name": "",
+            "academic_code": "",
+            "class_name": "",
+            "managed_classes": [],
+            "default_preset": "balanced",
             "created_at": row[1].strftime("%Y-%m-%d %H:%M:%S") if row[1] else "",
             "last_login": row[2].strftime("%Y-%m-%d %H:%M:%S") if row[2] else "",
         }
@@ -309,7 +435,8 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT id, email, password_hash, full_name, role, is_active, created_at,
-                   auth_provider, google_id, avatar_url
+                   auth_provider, google_id, avatar_url,
+                   school_name, department_name, academic_code, class_name, managed_classes, default_preset
             FROM users
             WHERE email = ?;
         """, (email_clean,))
@@ -317,7 +444,11 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         if not row:
             return None
 
-        user_id, user_email, pwd_hash, full_name, role, is_active, created_at, provider, google_id, avatar_url = row
+        (
+            user_id, user_email, pwd_hash, full_name, role, is_active, created_at,
+            provider, google_id, avatar_url,
+            school_name, department_name, academic_code, class_name, managed_classes, default_preset,
+        ) = row
         if not is_active:
             return None
 
@@ -332,6 +463,12 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
                 "auth_provider": provider or "local",
                 "is_google_linked": bool(google_id),
                 "avatar_url": avatar_url or "",
+                "school_name": school_name or "",
+                "department_name": department_name or "",
+                "academic_code": academic_code or "",
+                "class_name": class_name or "",
+                "managed_classes": _parse_managed_classes(managed_classes),
+                "default_preset": default_preset or "balanced",
                 "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S") if created_at else "",
                 "last_login": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
@@ -374,17 +511,7 @@ def upsert_google_user(
                 WHERE id = ?;
             """, (google_id, new_avatar, uid))
             conn.commit()
-            return {
-                "id": uid,
-                "email": u_email,
-                "full_name": u_name or name_clean,
-                "role": u_role,
-                "auth_provider": u_provider or "google",
-                "is_google_linked": True,
-                "avatar_url": new_avatar,
-                "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S") if created_at else "",
-                "last_login": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            }
+            return get_user_by_id(uid)
 
     # Tạo tài khoản mới cho người dùng đăng nhập Google lần đầu
     random_pwd = secrets.token_urlsafe(24)
@@ -400,12 +527,13 @@ def upsert_google_user(
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
-    """Lấy thông tin người dùng theo ID."""
+    """Lấy thông tin người dùng theo ID kèm hồ sơ học thuật & danh sách lớp."""
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT id, email, full_name, role, is_active, created_at,
-                   auth_provider, google_id, avatar_url, last_login
+                   auth_provider, google_id, avatar_url, last_login,
+                   school_name, department_name, academic_code, class_name, managed_classes, default_preset
             FROM users WHERE id = ?;
         """, (user_id,))
         row = cursor.fetchone()
@@ -422,23 +550,93 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
             "is_google_linked": bool(row[7]),
             "avatar_url": row[8] or "",
             "last_login": row[9].strftime("%Y-%m-%d %H:%M:%S") if row[9] else "",
+            "school_name": row[10] or "",
+            "department_name": row[11] or "",
+            "academic_code": row[12] or "",
+            "class_name": row[13] or "",
+            "managed_classes": _parse_managed_classes(row[14]),
+            "default_preset": row[15] or "balanced",
         }
 
 
-def update_user_profile(user_id: int, full_name: str, role: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Cập nhật họ tên và vai trò tài khoản trong SQL Server."""
-    clean_name = full_name.strip()
-    if len(clean_name) < 2:
-        raise ValueError("Họ và tên phải có ít nhất 2 ký tự.")
+def update_user_profile(
+    user_id: int,
+    full_name: Optional[str] = None,
+    role: Optional[str] = None,
+    avatar_url: Optional[str] = None,
+    school_name: Optional[str] = None,
+    department_name: Optional[str] = None,
+    academic_code: Optional[str] = None,
+    class_name: Optional[str] = None,
+    managed_classes: Optional[List[Dict[str, Any]]] = None,
+    default_preset: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Cập nhật toàn diện hồ sơ cá nhân, avatar, trường/lớp và lớp quản lý trong SQL Server."""
+    updates: List[str] = []
+    params: List[Any] = []
 
-    with get_connection() as conn:
-        cursor = conn.cursor()
-        if role is not None:
-            role_clean = "teacher" if role.lower() in ["teacher", "giangvien", "giảng viên"] else "student"
-            cursor.execute("UPDATE users SET full_name = ?, role = ? WHERE id = ?;", (clean_name, role_clean, user_id))
-        else:
-            cursor.execute("UPDATE users SET full_name = ? WHERE id = ?;", (clean_name, user_id))
-        conn.commit()
+    if full_name is not None:
+        clean_name = full_name.strip()
+        if len(clean_name) < 2:
+            raise ValueError("Họ và tên phải có ít nhất 2 ký tự.")
+        updates.append("full_name = ?")
+        params.append(clean_name[:120])
+
+    if role is not None:
+        role_clean = "teacher" if role.lower() in ["teacher", "giangvien", "giảng viên"] else "student"
+        updates.append("role = ?")
+        params.append(role_clean)
+
+    if avatar_url is not None:
+        av = avatar_url.strip()
+        if av:
+            if len(av) > 500_000:
+                raise ValueError("Ảnh đại diện vượt quá kích thước cho phép (tối đa 350 KB sau nén).")
+            valid_prefix = (
+                av.startswith("https://")
+                or av.startswith("http://")
+                or av.startswith("/static/")
+                or bool(re.match(r"^data:image/(png|jpeg|jpg|webp|gif|svg\+xml);base64,", av, flags=re.IGNORECASE))
+            )
+            if not valid_prefix:
+                raise ValueError("Định dạng ảnh đại diện không hợp lệ.")
+        updates.append("avatar_url = ?")
+        params.append(av)
+
+    if school_name is not None:
+        updates.append("school_name = ?")
+        params.append(school_name.strip()[:255])
+
+    if department_name is not None:
+        updates.append("department_name = ?")
+        params.append(department_name.strip()[:255])
+
+    if academic_code is not None:
+        updates.append("academic_code = ?")
+        params.append(academic_code.strip()[:60])
+
+    if class_name is not None:
+        updates.append("class_name = ?")
+        params.append(class_name.strip()[:120])
+
+    if managed_classes is not None:
+        cleaned_classes = _parse_managed_classes(managed_classes)
+        updates.append("managed_classes = ?")
+        params.append(json.dumps(cleaned_classes, ensure_ascii=False))
+
+    if default_preset is not None:
+        preset_clean = default_preset.strip().lower()
+        if preset_clean not in ("strict", "balanced", "lenient"):
+            preset_clean = "balanced"
+        updates.append("default_preset = ?")
+        params.append(preset_clean)
+
+    if updates:
+        params.append(user_id)
+        with get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?;", params)
+            conn.commit()
 
     return get_user_by_id(user_id)
 

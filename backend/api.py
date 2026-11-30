@@ -207,8 +207,15 @@ class GoogleAuthRequest(BaseModel):
 
 
 class UpdateProfileRequest(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120, description="Họ và tên mới")
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120, description="Họ và tên mới")
     role: Optional[str] = Field(default=None, description="Cập nhật vai trò ('student' hoặc 'teacher')")
+    avatar_url: Optional[str] = Field(default=None, description="Ảnh đại diện (Data URL ảnh nén hoặc URL hợp lệ)")
+    school_name: Optional[str] = Field(default=None, max_length=255, description="Tên trường học / Đơn vị")
+    department_name: Optional[str] = Field(default=None, max_length=255, description="Khoa / Bộ môn")
+    academic_code: Optional[str] = Field(default=None, max_length=60, description="Mã số Sinh viên / Giảng viên")
+    class_name: Optional[str] = Field(default=None, max_length=120, description="Lớp hành chính / Lớp sinh hoạt")
+    managed_classes: Optional[List[Dict[str, Any]]] = Field(default=None, description="Danh sách lớp đang quản lý / theo học")
+    default_preset: Optional[str] = Field(default=None, description="Ngưỡng chấm mặc định: strict / balanced / lenient")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -314,12 +321,19 @@ def update_my_profile(
     req: UpdateProfileRequest,
     current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Cập nhật Họ tên & Vai trò của người dùng đang đăng nhập, đồng thời cấp lại JWT mới."""
+    """Cập nhật Họ tên, Avatar, Trường/Khoa/Lớp, Danh sách lớp & Vai trò, đồng thời cấp lại JWT mới."""
     try:
         updated = db.update_user_profile(
             user_id=current_user["id"],
             full_name=req.full_name,
             role=req.role,
+            avatar_url=req.avatar_url,
+            school_name=req.school_name,
+            department_name=req.department_name,
+            academic_code=req.academic_code,
+            class_name=req.class_name,
+            managed_classes=req.managed_classes,
+            default_preset=req.default_preset,
         )
         if not updated:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Người dùng không tồn tại.")

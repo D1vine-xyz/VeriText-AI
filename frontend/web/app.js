@@ -31,10 +31,14 @@ function showToast(message, type = "info", duration = 3800) {
   const toast = document.createElement("div");
   const safeType = TOAST_ICONS[type] ? type : "info";
   toast.className = `toast-item toast-${safeType}`;
+  const progressHtml = duration > 0
+    ? `<div class="toast-progress-bar" style="--toast-duration: ${duration}ms"></div>`
+    : "";
   toast.innerHTML = `
     ${TOAST_ICONS[safeType]}
     <div class="toast-msg">${escapeHtml(String(message || ""))}</div>
     <button type="button" class="toast-close" aria-label="Đóng">&times;</button>
+    ${progressHtml}
   `;
 
   const removeToast = () => {
@@ -77,10 +81,94 @@ const labelRoleStudent = document.getElementById("label-role-student");
 const labelRoleTeacher = document.getElementById("label-role-teacher");
 
 // DOM Elements - Navigation
+const navTabsWrap = document.getElementById("nav-tabs");
+const navTabIndicator = document.getElementById("nav-tab-indicator");
 const navTabs = document.querySelectorAll(".nav-tab");
 const tabPanes = document.querySelectorAll(".tab-pane");
 const serverStatusEl = document.getElementById("server-status");
 const serverStatusTextEl = document.getElementById("server-status-text");
+const scanLaserOverlay = document.getElementById("scan-laser-overlay");
+
+const activeCountUpFrames = new WeakMap();
+
+function isReducedMotionPreferred() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function animateNumericValue(el, targetVal, formatter, durationMs = 640) {
+  if (!el) return;
+  const numTarget = Number(targetVal);
+  if (!Number.isFinite(numTarget) || isReducedMotionPreferred()) {
+    el.textContent = formatter(Number.isFinite(numTarget) ? numTarget : 0);
+    return;
+  }
+  const prevRaf = activeCountUpFrames.get(el);
+  if (prevRaf) cancelAnimationFrame(prevRaf);
+
+  const startTime = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / durationMs);
+    const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    el.textContent = formatter(numTarget * eased);
+    if (t < 1) {
+      activeCountUpFrames.set(el, requestAnimationFrame(step));
+    } else {
+      el.textContent = formatter(numTarget);
+      activeCountUpFrames.delete(el);
+    }
+  };
+  activeCountUpFrames.set(el, requestAnimationFrame(step));
+}
+
+function updateNavTabIndicator(activeTabEl) {
+  if (!navTabsWrap || !navTabIndicator) return;
+  const target = activeTabEl || navTabsWrap.querySelector(".nav-tab.active");
+  if (!target || target.offsetWidth === 0) return;
+  navTabIndicator.style.width = `${target.offsetWidth}px`;
+  navTabIndicator.style.transform = `translateX(${target.offsetLeft}px)`;
+  navTabsWrap.classList.add("has-indicator");
+}
+
+function initWorldClassMotion() {
+  // 1. Sliding Active Pill Indicator cho Navbar Tabs (đo ngay lập tức + sau load/font/resize)
+  updateNavTabIndicator();
+  requestAnimationFrame(() => updateNavTabIndicator());
+  window.addEventListener("load", () => updateNavTabIndicator(), { once: true });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => updateNavTabIndicator()).catch(() => {});
+  }
+  if (typeof ResizeObserver !== "undefined" && navTabsWrap) {
+    const ro = new ResizeObserver(() => updateNavTabIndicator());
+    ro.observe(navTabsWrap);
+  }
+  window.addEventListener("resize", () => updateNavTabIndicator(), { passive: true });
+
+  // 2. Glass Elevation khi cuộn trang
+  const navbar = document.querySelector(".navbar");
+  if (navbar) {
+    const syncScrollNav = () => {
+      navbar.classList.toggle("is-scrolled", window.scrollY > 12);
+    };
+    syncScrollNav();
+    window.addEventListener("scroll", syncScrollNav, { passive: true });
+  }
+
+  // 3. Cursor Spotlight trên thẻ nhập liệu chính
+  if (dropZone && !isReducedMotionPreferred()) {
+    let spotRaf = null;
+    dropZone.addEventListener("pointermove", (e) => {
+      if (spotRaf) return;
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      spotRaf = requestAnimationFrame(() => {
+        spotRaf = null;
+        const rect = dropZone.getBoundingClientRect();
+        dropZone.style.setProperty("--spot-x", `${(clientX - rect.left).toFixed(1)}px`);
+        dropZone.style.setProperty("--spot-y", `${(clientY - rect.top).toFixed(1)}px`);
+      });
+    }, { passive: true });
+  }
+}
 
 // DOM Elements - Inspector
 const dropZone = document.getElementById("drop-zone");
@@ -98,6 +186,7 @@ const thresholdRange = document.getElementById("threshold-range");
 const thresholdVal = document.getElementById("threshold-val");
 
 const btnSubmit = document.getElementById("btn-submit");
+const btnQuickScan = document.getElementById("btn-quick-scan");
 const spinner = document.getElementById("spinner");
 const btnUpload = document.getElementById("btn-upload");
 const btnPaste = document.getElementById("btn-paste");
@@ -325,6 +414,7 @@ document.addEventListener("DOMContentLoaded", () => {
       tabPanes.forEach((p) => p.classList.remove("active"));
 
       tab.classList.add("active");
+      updateNavTabIndicator(tab);
       const targetPane = document.getElementById(targetId);
       if (targetPane) targetPane.classList.add("active");
 
@@ -351,13 +441,16 @@ document.addEventListener("DOMContentLoaded", () => {
   initHistoryFilters();
   initVerifyCertificateModal();
   initSampleDropdownAndShortcuts();
+  initAcademicSidebar();
+  initWorldClassMotion();
 
-  // Đóng nhanh các hộp thoại Modal & Dropdown bằng phím Escape
+  // Đóng nhanh các hộp thoại Modal, Thanh trượt & Dropdown bằng phím Escape
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     authModal?.classList.add("hidden");
     document.getElementById("profile-modal")?.classList.add("hidden");
     verifyModal?.classList.add("hidden");
+    closeAcademicDrawer();
     closeSampleDropdown();
   });
 });
@@ -388,6 +481,12 @@ function initSampleDropdownAndShortcuts() {
       if (!sampleDropdownMenu.contains(e.target) && !btnSampleMenu.contains(e.target)) {
         closeSampleDropdown();
       }
+    });
+  }
+
+  if (btnQuickScan) {
+    btnQuickScan.addEventListener("click", () => {
+      if (!btnSubmit.disabled) btnSubmit.click();
     });
   }
 
@@ -438,6 +537,11 @@ function updateTextCounts() {
   statWords.innerHTML = `<b>${words}</b> từ`;
   statChars.innerHTML = `<b>${chars}</b> ký tự`;
   statSentences.innerHTML = `<b>${sents}</b> câu`;
+
+  if (btnQuickScan) {
+    const isReady = Boolean(currentUploadedFile || text.length >= 10);
+    btnQuickScan.classList.toggle("is-ready", isReady);
+  }
 }
 
 thresholdRange.addEventListener("input", () => {
@@ -508,6 +612,7 @@ function handleFileSelected(file) {
   fileNameEl.textContent = file.name;
   fileSizeEl.textContent = `(${(file.size / 1024).toFixed(1)} KB)`;
   fileInfoBar.classList.remove("hidden");
+  if (btnQuickScan) btnQuickScan.classList.add("is-ready");
 
   // Nếu là file .txt thì nạp xem trước ngay vào textarea
   if (ext === "txt") {
@@ -530,6 +635,10 @@ function clearSelectedUploadFile() {
   if (fileInput) fileInput.value = "";
   if (fileInfoBar) fileInfoBar.classList.add("hidden");
   if (textInput) textInput.placeholder = "Nhập văn bản vào đây hoặc tải lên tệp để kiểm tra Nội dung AI.";
+  if (btnQuickScan) {
+    const hasEnoughText = (textInput?.value.trim().length || 0) >= 10;
+    btnQuickScan.classList.toggle("is-ready", hasEnoughText);
+  }
 }
 
 btnRemoveFile.addEventListener("click", (e) => {
@@ -742,8 +851,15 @@ function setLoading(isLoading) {
 
   if (isLoading) {
     btnText.textContent = "Đang phân tích...";
+    if (btnQuickScan) {
+      btnQuickScan.disabled = true;
+      const lbl = btnQuickScan.querySelector(".quick-scan-label");
+      if (lbl) lbl.textContent = "Scanning...";
+    }
     if (kbdHint) kbdHint.classList.add("hidden");
     spinner.classList.remove("hidden");
+    dropZone?.classList.add("is-scanning");
+    scanLaserOverlay?.classList.remove("hidden");
 
     if (analysisProgressBar) {
       analysisProgressBar.classList.remove("hidden");
@@ -764,8 +880,15 @@ function setLoading(isLoading) {
     }
   } else {
     btnText.textContent = "Kiểm tra nội dung AI";
+    if (btnQuickScan) {
+      btnQuickScan.disabled = false;
+      const lbl = btnQuickScan.querySelector(".quick-scan-label");
+      if (lbl) lbl.textContent = "Scan";
+    }
     if (kbdHint) kbdHint.classList.remove("hidden");
     spinner.classList.add("hidden");
+    dropZone?.classList.remove("is-scanning");
+    scanLaserOverlay?.classList.add("hidden");
     if (analysisProgressBar) {
       analysisProgressBar.classList.add("hidden");
       [progStep1, progStep2, progStep3].forEach((el) => el?.classList.remove("active", "done"));
@@ -782,13 +905,18 @@ function renderResults(data) {
   lastRenderedResult = data;
   if (resultPlaceholder) resultPlaceholder.classList.add("hidden");
   resultContent.classList.remove("hidden");
+  resultContent.classList.remove("result-reveal-active");
+  void resultContent.offsetWidth;
+  resultContent.classList.add("result-reveal-active");
   resultActions.classList.remove("hidden");
 
   const overall = data.overall || data;
   const aiProb = Math.max(0, Math.min(1, Number(overall.ai_probability) || 0));
   const isAI = overall.label ? overall.label === "AI-generated" : aiProb >= 0.5;
-  const aiPct = (aiProb * 100).toFixed(1);
-  const humanPct = (overall.human_probability * 100).toFixed(1);
+  const aiPctNum = aiProb * 100;
+  const humanPctNum = (overall.human_probability !== undefined ? Number(overall.human_probability) : (1 - aiProb)) * 100;
+  const aiPct = aiPctNum.toFixed(1);
+  const humanPct = humanPctNum.toFixed(1);
 
   // 1. Language Badge & Verdict Banner
   const isVi = overall.language === "vi";
@@ -812,7 +940,7 @@ function renderResults(data) {
   verdictSubtitle.textContent = isAI
     ? (isVi ? "Phát hiện dấu hiệu văn phong và phân bố token đặc trưng của ChatGPT / LLMs tiếng Việt" : "Phát hiện dấu hiệu cú pháp và thống kê đặc trưng của Mô hình Ngôn ngữ Lớn (LLM)")
     : (isVi ? "Văn phong tự nhiên, mức độ biến thiên từ vựng phong phú, không phát hiện dấu hiệu máy sinh" : "Văn phong tự nhiên, mức độ biến thiên từ vựng cao, không phát hiện dấu vết máy sinh");
-  verdictPercent.textContent = `${aiPct}%`;
+  animateNumericValue(verdictPercent, aiPctNum, (v) => `${v.toFixed(1)}%`, 720);
 
   // Animated Circular SVG Ring Gauge (r=36 -> circumference = 226.195)
   if (verdictRingProgress) {
@@ -827,7 +955,7 @@ function renderResults(data) {
   }
 
   // 2. Metrics Box
-  metricHumanProb.textContent = `${humanPct}%`;
+  animateNumericValue(metricHumanProb, humanPctNum, (v) => `${v.toFixed(1)}%`, 660);
   metricConfidence.textContent = overall.confidence || "Rất cao";
   metricLatency.textContent = `${data.total_processing_time_ms || overall.inference_time_ms || 120} ms`;
   if (overall.text_stats) {
@@ -855,6 +983,20 @@ function renderResults(data) {
       : "Đóng góp từ 3 Mô hình Nền tảng (Ensemble Stacking + Temp Scaling):";
   }
 
+  const animateBarFill = (barEl, widthStr) => {
+    if (!barEl) return;
+    if (isReducedMotionPreferred()) {
+      barEl.style.width = widthStr;
+      return;
+    }
+    barEl.style.width = "0%";
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        barEl.style.width = widthStr;
+      });
+    });
+  };
+
   if (isVi) {
     const chunkInfo = overall.model_breakdown && overall.model_breakdown.chunk_analysis;
     if (chunkInfo && chunkInfo.chunk_count > 1) {
@@ -864,32 +1006,32 @@ function renderResults(data) {
       if (nameModel1) nameModel1.textContent = "PhoBERT v2 (Hợp nhất)";
       if (weightModel1) weightModel1.textContent = `Sliding-Window (${chunkInfo.chunk_count} đoạn)`;
       probLongformer.textContent = `${aiPct}%`;
-      barLongformer.style.width = `${aiPct}%`;
+      animateBarFill(barLongformer, `${aiPct}%`);
 
       if (nameModel2) nameModel2.textContent = "Trung bình các đoạn";
       if (weightModel2) weightModel2.textContent = "Trọng số độ dài (65%)";
       probBert.textContent = `${meanPct}%`;
-      barBert.style.width = `${meanPct}%`;
+      animateBarFill(barBert, `${meanPct}%`);
 
       if (nameModel3) nameModel3.textContent = "Đỉnh cục bộ (Hotspot)";
       if (weightModel3) weightModel3.textContent = "Bắt trộn AI (35%)";
       probRoberta.textContent = `${peakPct}%`;
-      barRoberta.style.width = `${peakPct}%`;
+      animateBarFill(barRoberta, `${peakPct}%`);
     } else {
       if (nameModel1) nameModel1.textContent = "PhoBERT v2";
       if (weightModel1) weightModel1.textContent = "Chuyên biệt 15K (100%)";
       probLongformer.textContent = `${aiPct}%`;
-      barLongformer.style.width = `${aiPct}%`;
+      animateBarFill(barLongformer, `${aiPct}%`);
 
       if (nameModel2) nameModel2.textContent = "PyVi Segmenter";
       if (weightModel2) weightModel2.textContent = "Tách từ ghép";
       probBert.textContent = "Hoàn tất";
-      barBert.style.width = "100%";
+      animateBarFill(barBert, "100%");
 
       if (nameModel3) nameModel3.textContent = "Language Router";
       if (weightModel3) weightModel3.textContent = "Định tuyến tự động";
       probRoberta.textContent = "Tiếng Việt 🇻🇳";
-      barRoberta.style.width = "100%";
+      animateBarFill(barRoberta, "100%");
     }
   } else if (overall.model_breakdown && overall.model_breakdown.individual_models) {
     const m = overall.model_breakdown.individual_models;
@@ -909,13 +1051,13 @@ function renderResults(data) {
     const pRob = (m.roberta.probability * 100).toFixed(1);
 
     probLongformer.textContent = `${pLong}%`;
-    barLongformer.style.width = `${pLong}%`;
+    animateBarFill(barLongformer, `${pLong}%`);
 
     probBert.textContent = `${pBert}%`;
-    barBert.style.width = `${pBert}%`;
+    animateBarFill(barBert, `${pBert}%`);
 
     probRoberta.textContent = `${pRob}%`;
-    barRoberta.style.width = `${pRob}%`;
+    animateBarFill(barRoberta, `${pRob}%`);
   }
 
   // 4. Turnitin-Style Annotated Essay & Sentence List Hotspots
@@ -1004,8 +1146,17 @@ function renderForensicsAndXai(data) {
       const setBar = (el, val) => {
         if (!el) return;
         const pct = Math.max(4, Math.min(100, Number(val) || 0));
-        el.style.width = `${pct}%`;
         el.className = "xai-bar-fill " + (pct < 38 ? "bar-low" : pct < 62 ? "bar-mid" : "bar-high");
+        if (isReducedMotionPreferred()) {
+          el.style.width = `${pct}%`;
+          return;
+        }
+        el.style.width = "0%";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            el.style.width = `${pct}%`;
+          });
+        });
       };
 
       if (xaiBurstinessVal) xaiBurstinessVal.textContent = `${xai.burstiness_score}/100`;
@@ -1347,10 +1498,10 @@ async function loadHistoryAndStats() {
 
     if (statsRes.ok) {
       const stats = await statsRes.json();
-      kpiTotalScans.textContent = stats.total_scans.toLocaleString();
-      kpiAiRate.textContent = `${stats.ai_percentage}%`;
-      kpiTotalWords.textContent = stats.total_words_scanned.toLocaleString();
-      kpiAvgLatency.textContent = `${stats.avg_inference_time_ms} ms`;
+      animateNumericValue(kpiTotalScans, stats.total_scans || 0, (v) => Math.round(v).toLocaleString(), 520);
+      animateNumericValue(kpiAiRate, stats.ai_percentage || 0, (v) => `${v.toFixed(1)}%`, 560);
+      animateNumericValue(kpiTotalWords, stats.total_words_scanned || 0, (v) => Math.round(v).toLocaleString(), 600);
+      animateNumericValue(kpiAvgLatency, stats.avg_inference_time_ms || 0, (v) => `${Math.round(v)} ms`, 540);
     }
 
     if (histRes.ok) {
@@ -1385,8 +1536,10 @@ function renderHistoryTable(items, user) {
     return;
   }
 
-  items.forEach((item) => {
+  items.forEach((item, idx) => {
     const tr = document.createElement("tr");
+    tr.className = "row-stagger-in";
+    tr.style.setProperty("--row-delay", `${Math.min(idx, 12) * 32}ms`);
     const isAi = item.verdict ? item.verdict === "AI-generated" : item.ai_probability >= 0.5;
     const badgeClass = isAi ? "badge-ai-table" : "badge-human-table";
     const badgeText = isAi ? "🤖 AI-Generated" : "👤 Human";
@@ -2026,8 +2179,8 @@ function updateAuthUI(user) {
       }
     }
     if (userRoleBadge) {
-      userRoleBadge.textContent = isTeacher ? "👨‍🏫" : "🎓";
-      userRoleBadge.title = isTeacher ? "Giảng viên" : "Sinh viên";
+      userRoleBadge.textContent = "";
+      userRoleBadge.classList.add("hidden");
     }
     if (userDisplayName) {
       userDisplayName.textContent = user.full_name || user.email;
@@ -2039,6 +2192,9 @@ function updateAuthUI(user) {
     if (avatarImg) avatarImg.classList.add("hidden");
   }
   syncClassroomAccessUI();
+  if (typeof syncAcademicSidebar === "function") {
+    syncAcademicSidebar();
+  }
 }
 
 
@@ -2279,11 +2435,11 @@ function renderBatchDetail(batch, skippedFiles = []) {
     batchResultMeta.textContent = `Mã đợt #${batch.id} • Giảng viên: ${batch.teacher_name} • ${batch.created_at} • AI trung bình lớp: ${(batch.avg_ai_probability * 100).toFixed(1)}%`;
   }
 
-  if (bkpiTotal) bkpiTotal.textContent = batch.total_files;
-  if (bkpiHigh) bkpiHigh.textContent = batch.high_risk_count;
-  if (bkpiMod) bkpiMod.textContent = batch.moderate_risk_count;
-  if (bkpiSafe) bkpiSafe.textContent = batch.safe_count;
-  if (bkpiBypass) bkpiBypass.textContent = batch.bypass_count || 0;
+  animateNumericValue(bkpiTotal, batch.total_files || 0, (v) => String(Math.round(v)), 480);
+  animateNumericValue(bkpiHigh, batch.high_risk_count || 0, (v) => String(Math.round(v)), 520);
+  animateNumericValue(bkpiMod, batch.moderate_risk_count || 0, (v) => String(Math.round(v)), 540);
+  animateNumericValue(bkpiSafe, batch.safe_count || 0, (v) => String(Math.round(v)), 560);
+  animateNumericValue(bkpiBypass, batch.bypass_count || 0, (v) => String(Math.round(v)), 580);
 
   if (batchSkippedBox && batchSkippedText) {
     if (skippedFiles && skippedFiles.length > 0) {
@@ -2315,6 +2471,8 @@ function renderBatchSubmissionsTable(submissions) {
 
   filtered.forEach((s, idx) => {
     const tr = document.createElement("tr");
+    tr.className = "row-stagger-in";
+    tr.style.setProperty("--row-delay", `${Math.min(idx, 12) * 35}ms`);
     const riskClass = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
     const riskText = s.risk_level === "high" ? "🔴 Nguy cơ cao" : s.risk_level === "moderate" ? "🟡 Cần xem xét" : "🟢 An toàn";
     const langTag = s.language === "vi" ? "🇻🇳 VI" : "🇬🇧 EN";
@@ -2552,4 +2710,594 @@ async function verifyAuditCode(rawCode) {
   } finally {
     if (btnSubmitVerify) btnSubmitVerify.disabled = false;
   }
+}
+
+
+// ==============================================================================
+// 9. THANH TRƯỢT HỌC THUẬT TRÁI (HỒ SƠ, AVATAR, TRƯỜNG/LỚP, TIỆN ÍCH & GẦN ĐÂY)
+// ==============================================================================
+
+const AVATAR_PRESET_SVGS = [
+  { label: "Xanh Học Thuật", bg1: "#2563EB", bg2: "#10B981", icon: "🎓" },
+  { label: "Giảng Viên", bg1: "#0F172A", bg2: "#334155", icon: "👨‍🏫" },
+  { label: "Nữ Sinh", bg1: "#7C3AED", bg2: "#EC4899", icon: "👩‍🎓" },
+  { label: "Nghiên Cứu AI", bg1: "#0284C7", bg2: "#06B6D4", icon: "🔬" },
+  { label: "Sách Tri Thức", bg1: "#D97706", bg2: "#F59E0B", icon: "📚" },
+  { label: "Công Nghệ", bg1: "#059669", bg2: "#14B8A6", icon: "💻" },
+];
+
+function buildSvgPresetDataUrl(p) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${p.bg1}"/><stop offset="100%" stop-color="${p.bg2}"/></linearGradient></defs><rect width="128" height="128" rx="64" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="56">${p.icon}</text></svg>`;
+  return "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg)));
+}
+
+let drawerActiveTab = "profile";
+let draftAvatarUrl = null; // null = giữ nguyên currentUser.avatar_url
+
+function openAcademicDrawer(tabName) {
+  const drawer = document.getElementById("academic-drawer");
+  const rail = document.getElementById("academic-rail");
+  const backdrop = document.getElementById("academic-drawer-backdrop");
+  if (!drawer) return;
+
+  if (tabName) switchAcademicDrawerTab(tabName);
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  rail?.classList.add("drawer-is-open");
+  backdrop?.classList.remove("hidden");
+
+  if (drawerActiveTab === "recent") loadSidebarRecentScans();
+  if (drawerActiveTab === "tools") loadSidebarQuickStats();
+}
+
+function closeAcademicDrawer() {
+  const drawer = document.getElementById("academic-drawer");
+  const rail = document.getElementById("academic-rail");
+  const backdrop = document.getElementById("academic-drawer-backdrop");
+  if (!drawer) return;
+
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  rail?.classList.remove("drawer-is-open");
+  backdrop?.classList.add("hidden");
+  document.querySelectorAll(".rail-icon-btn[data-drawer-tab]").forEach((b) => b.classList.remove("active"));
+}
+
+function switchAcademicDrawerTab(tabName) {
+  drawerActiveTab = tabName || "profile";
+  document.querySelectorAll(".drawer-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.drawerTab === drawerActiveTab);
+  });
+  document.querySelectorAll(".rail-icon-btn[data-drawer-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.drawerTab === drawerActiveTab);
+  });
+  document.querySelectorAll(".drawer-pane").forEach((pane) => {
+    pane.classList.toggle("active", pane.id === `drawer-pane-${drawerActiveTab}`);
+  });
+
+  if (drawerActiveTab === "recent") loadSidebarRecentScans();
+  if (drawerActiveTab === "tools") loadSidebarQuickStats();
+}
+
+function compressAvatarImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không thể đọc tệp ảnh."));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Tệp không phải hình ảnh hợp lệ."));
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderAvatarIntoElement(el, avatarUrl, fullName, isTeacher) {
+  if (!el) return;
+  if (avatarUrl) {
+    el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="Avatar" referrerpolicy="no-referrer">`;
+  } else if (fullName) {
+    el.textContent = fullName.trim().charAt(0).toUpperCase();
+  } else {
+    el.textContent = isTeacher ? "👨‍🏫" : "👤";
+  }
+}
+
+function applyPresetOnMainWorkspace(presetKey) {
+  const btn = document.querySelector(`.preset-pill-btn[data-preset="${presetKey}"]`);
+  if (btn) btn.click();
+}
+
+async function saveUserProfilePatch(patchPayload, successMsg = "Đã lưu hồ sơ vào SQL Server!") {
+  if (!currentUser) {
+    showToast("Vui lòng đăng nhập để lưu thông tin cá nhân!", "warning");
+    return false;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/auth/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify(patchPayload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Không thể lưu hồ sơ.");
+
+    localStorage.setItem("veritext_token", data.access_token);
+    localStorage.setItem("veritext_user", JSON.stringify(data.user));
+    currentUser = data.user;
+    draftAvatarUrl = null;
+    updateAuthUI(currentUser);
+    if (successMsg) showToast(successMsg, "success", 2800);
+    return true;
+  } catch (err) {
+    showToast(err.message || "Lỗi lưu hồ sơ.", "error", 4200);
+    return false;
+  }
+}
+
+function syncAcademicSidebar() {
+  const railAvatar = document.getElementById("rail-avatar-content");
+  const headAvatar = document.getElementById("drawer-head-avatar");
+  const headName = document.getElementById("drawer-head-name");
+  const headRolePill = document.getElementById("drawer-head-role-pill");
+  const headSub = document.getElementById("drawer-head-sub");
+  const guestCard = document.getElementById("drawer-guest-card");
+  const profForm = document.getElementById("drawer-profile-form");
+  const classesBadge = document.getElementById("rail-classes-badge");
+  const addClassWrap = document.getElementById("sb-add-class-wrap");
+  const gotoActionBtn = document.getElementById("btn-sb-goto-action");
+
+  const isTeacher = currentUser && currentUser.role === "teacher";
+  const activeAvatar = draftAvatarUrl !== null ? draftAvatarUrl : (currentUser?.avatar_url || "");
+
+  renderAvatarIntoElement(railAvatar, activeAvatar, currentUser?.full_name, isTeacher);
+  renderAvatarIntoElement(headAvatar, activeAvatar, currentUser?.full_name, isTeacher);
+
+  if (currentUser) {
+    if (headName) headName.textContent = currentUser.full_name || currentUser.email;
+    if (headRolePill) {
+      headRolePill.textContent = isTeacher ? "Giảng viên" : "Sinh viên";
+      headRolePill.className = "drawer-role-pill" + (isTeacher ? " role-teacher" : "");
+    }
+    const subParts = [currentUser.class_name, currentUser.school_name].filter(Boolean);
+    if (headSub) headSub.textContent = subParts.length ? subParts.join(" • ") : currentUser.email;
+
+    guestCard?.classList.add("hidden");
+    profForm?.classList.remove("hidden");
+    addClassWrap?.classList.remove("hidden");
+
+    renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), activeAvatar, currentUser.full_name, isTeacher);
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
+    setVal("sb-fullname", currentUser.full_name);
+    setVal("sb-role", currentUser.role || "student");
+    setVal("sb-code", currentUser.academic_code);
+    setVal("sb-school", currentUser.school_name);
+    setVal("sb-dept", currentUser.department_name);
+    setVal("sb-class", currentUser.class_name);
+
+    const codeLbl = document.getElementById("sb-code-label");
+    const classLbl = document.getElementById("sb-class-label");
+    if (codeLbl) codeLbl.textContent = isTeacher ? "Mã Giảng viên (MSGV)" : "Mã Sinh viên (MSSV)";
+    if (classLbl) classLbl.textContent = isTeacher ? "Cố vấn / Lớp phụ trách" : "Lớp sinh hoạt";
+
+    const classes = Array.isArray(currentUser.managed_classes) ? currentUser.managed_classes : [];
+    if (classesBadge) {
+      classesBadge.textContent = String(classes.length);
+      classesBadge.classList.toggle("hidden", classes.length === 0);
+    }
+
+    const defPreset = currentUser.default_preset || "balanced";
+    document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.defaultPreset === defPreset);
+    });
+
+    if (gotoActionBtn) {
+      gotoActionBtn.textContent = isTeacher ? "🏫 Mở Chấm bài Lớp (.ZIP)" : "📄 Tải tệp / Ảnh OCR ngay";
+    }
+  } else {
+    if (headName) headName.textContent = "Khách vãng lai";
+    if (headRolePill) {
+      headRolePill.textContent = "Khách";
+      headRolePill.className = "drawer-role-pill";
+    }
+    if (headSub) headSub.textContent = "Đăng nhập để lưu hồ sơ & lớp học";
+    guestCard?.classList.remove("hidden");
+    profForm?.classList.add("hidden");
+    addClassWrap?.classList.add("hidden");
+    classesBadge?.classList.add("hidden");
+    if (gotoActionBtn) gotoActionBtn.textContent = "📄 Tải tệp / Ảnh OCR ngay";
+  }
+
+  renderSidebarClasses();
+  renderSidebarChecklist();
+  highlightSelectedAvatarPreset(activeAvatar);
+}
+
+function highlightSelectedAvatarPreset(url) {
+  document.querySelectorAll("#sb-avatar-presets .avatar-preset-btn").forEach((btn) => {
+    btn.classList.toggle("selected", Boolean(url && btn.dataset.presetUrl === url));
+  });
+}
+
+function renderSidebarClasses() {
+  const titleEl = document.getElementById("sb-classes-title");
+  const subEl = document.getElementById("sb-classes-subtitle");
+  const listEl = document.getElementById("sb-classes-list");
+  if (!listEl) return;
+
+  const isTeacher = currentUser && currentUser.role === "teacher";
+  if (titleEl) {
+    titleEl.textContent = isTeacher ? "Lớp học phần đang quản lý" : "Môn học / Lớp đang theo học";
+  }
+  if (subEl) {
+    subEl.textContent = isTeacher
+      ? "Bấm 'Chấm lớp này' để tự điền tên môn & ngưỡng sang Tab Chấm Lớp."
+      : "Bấm 'Tự rà bài' để áp dụng đúng ngưỡng môn học trước khi nộp bài.";
+  }
+
+  if (!currentUser) {
+    listEl.innerHTML = `<div class="drawer-empty-note">Đăng nhập tài khoản Giảng viên hoặc Sinh viên để quản lý danh sách lớp học lưu trên SQL Server.</div>`;
+    return;
+  }
+
+  const classes = Array.isArray(currentUser.managed_classes) ? currentUser.managed_classes : [];
+  if (classes.length === 0) {
+    listEl.innerHTML = `<div class="drawer-empty-note">Chưa có lớp học nào. Hãy thêm lớp ở khung bên dưới!</div>`;
+    return;
+  }
+
+  const presetLabel = { strict: "🛡️ 30%", balanced: "⚖️ 50%", lenient: "🔍 70%" };
+  listEl.innerHTML = "";
+  classes.forEach((cls, idx) => {
+    const card = document.createElement("div");
+    card.className = "sb-class-card";
+    const actionLabel = isTeacher ? "🚀 Chấm lớp này" : "✍️ Tự rà bài môn này";
+    const countTxt = cls.student_count ? ` • ${cls.student_count} SV` : "";
+    card.innerHTML = `
+      <div class="sb-class-card-top">
+        <span class="sb-class-code">${escapeHtml(cls.code)}</span>
+        <span style="font-size: 11px; color: var(--text-muted);">${presetLabel[cls.preset] || "⚖️ 50%"}</span>
+      </div>
+      <div class="sb-class-name">${escapeHtml(cls.name)}</div>
+      <div class="sb-class-meta">${escapeHtml(cls.semester || "HK1 2026-2027")}${countTxt}</div>
+      <div class="sb-class-actions">
+        <button type="button" class="btn-drawer-primary" data-class-run="${idx}">${actionLabel}</button>
+        <button type="button" class="btn-drawer-mini text-danger" data-class-del="${idx}" title="Xóa lớp">🗑️</button>
+      </div>
+    `;
+    listEl.appendChild(card);
+  });
+
+  listEl.querySelectorAll("[data-class-run]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.classRun);
+      const cls = (currentUser?.managed_classes || [])[idx];
+      if (!cls) return;
+      if (isTeacher) {
+        if (batchNameInput) batchNameInput.value = `${cls.code} - ${cls.name}`;
+        if (batchPresetSelect) batchPresetSelect.value = cls.preset || "balanced";
+        document.querySelector('[data-tab="tab-classroom"]')?.click();
+        closeAcademicDrawer();
+        showToast(`Đã chọn lớp ${cls.code} (${cls.name}) vào Tab Chấm Bài Lớp Học!`, "success", 3200);
+      } else {
+        applyPresetOnMainWorkspace(cls.preset || "balanced");
+        document.querySelector('[data-tab="tab-inspect"]')?.click();
+        closeAcademicDrawer();
+        textInput?.focus();
+        showToast(`Đã bật ngưỡng ${cls.preset === "strict" ? "30%" : cls.preset === "lenient" ? "70%" : "50%"} cho môn ${cls.code}!`, "info", 3200);
+      }
+    });
+  });
+
+  listEl.querySelectorAll("[data-class-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.classDel);
+      const next = [...(currentUser?.managed_classes || [])];
+      const removed = next.splice(idx, 1)[0];
+      await saveUserProfilePatch({ managed_classes: next }, `Đã xóa lớp ${removed?.code || ""} khỏi danh sách.`);
+    });
+  });
+}
+
+function renderSidebarChecklist() {
+  const titleEl = document.getElementById("sb-checklist-title");
+  const progEl = document.getElementById("sb-checklist-progress");
+  const wrapEl = document.getElementById("sb-checklist-items");
+  if (!wrapEl) return;
+
+  const isTeacher = currentUser && currentUser.role === "teacher";
+  const storageKey = isTeacher ? "veritext_check_teacher" : "veritext_check_student";
+  const items = isTeacher
+    ? [
+        "Bật 'Bỏ Tài liệu tham khảo' trước khi chấm bài",
+        "Kiểm tra cảnh báo Anti-Bypass (Zero-Width / Cyrillic)",
+        "Đối chiếu chỉ số XAI (Burstiness, MATTR, Cliché)",
+        "Xuất Biên bản PDF có mã QR để lưu hồ sơ đối chứng",
+      ]
+    : [
+        "Tách sạch mục Tài liệu tham khảo & Trích dẫn nguồn",
+        "Xem mạch văn tô màu đỏ/vàng để rà các câu quá khuôn mẫu",
+        "Viết lại các ý diễn giải bằng văn phong tự nhiên của bản thân",
+        "Tải tệp / ảnh kiểm tra lần cuối trước khi nộp lên LMS",
+      ];
+
+  if (titleEl) {
+    titleEl.textContent = isTeacher ? "✅ Checklist Thẩm Định (Giảng viên)" : "✅ Checklist Trước Khi Nộp (Sinh viên)";
+  }
+
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch (e) {}
+
+  const updateCount = () => {
+    const done = items.filter((_, i) => Boolean(saved[i])).length;
+    if (progEl) progEl.textContent = `${done}/${items.length}`;
+  };
+
+  wrapEl.innerHTML = "";
+  items.forEach((txt, i) => {
+    const label = document.createElement("label");
+    label.className = "drawer-check-row" + (saved[i] ? " checked" : "");
+    label.innerHTML = `<input type="checkbox" ${saved[i] ? "checked" : ""}><span>${escapeHtml(txt)}</span>`;
+    const cb = label.querySelector("input");
+    cb.addEventListener("change", () => {
+      saved[i] = cb.checked;
+      label.classList.toggle("checked", cb.checked);
+      try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (e) {}
+      updateCount();
+    });
+    wrapEl.appendChild(label);
+  });
+  updateCount();
+}
+
+async function loadSidebarQuickStats() {
+  const sEl = document.getElementById("sb-kpi-scans");
+  const aEl = document.getElementById("sb-kpi-ai");
+  const wEl = document.getElementById("sb-kpi-words");
+  if (!sEl) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/stats`, { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const st = await res.json();
+    sEl.textContent = (st.total_scans || 0).toLocaleString();
+    if (aEl) aEl.textContent = `${Number(st.ai_percentage || 0).toFixed(1)}%`;
+    if (wEl) wEl.textContent = (st.total_words_scanned || 0).toLocaleString();
+  } catch (e) {}
+}
+
+async function loadSidebarRecentScans() {
+  const listEl = document.getElementById("sb-recent-list");
+  if (!listEl) return;
+  listEl.innerHTML = `<div class="drawer-empty-note">Đang tải lượt quét gần đây...</div>`;
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/history?limit=6`, { headers: getAuthHeaders() });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const items = data.history || [];
+    if (items.length === 0) {
+      listEl.innerHTML = `<div class="drawer-empty-note">Chưa có lượt quét nào gần đây.</div>`;
+      return;
+    }
+    listEl.innerHTML = "";
+    items.forEach((it) => {
+      const pct = ((Number(it.ai_probability) || 0) * 100).toFixed(1);
+      const isAi = it.verdict ? it.verdict === "AI-generated" : Number(it.ai_probability) >= 0.5;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sb-recent-item";
+      btn.innerHTML = `
+        <div class="sb-recent-top">
+          <span class="sb-recent-title">${escapeHtml(it.title || it.filename || "Văn bản")}</span>
+          <span class="sb-recent-pct ${isAi ? "badge-ai-table" : "badge-human-table"}">${pct}%</span>
+        </div>
+        <div class="sb-recent-meta">${it.language === "vi" ? "🇻🇳 VI" : "🇬🇧 EN"} • ${it.word_count || 0} từ • ${escapeHtml(it.timestamp || "")}${it.has_bypass_warning ? " • ⚠️ Bypass" : ""}</div>
+      `;
+      btn.addEventListener("click", () => {
+        closeAcademicDrawer();
+        window.viewHistoryItem(it.id);
+      });
+      listEl.appendChild(btn);
+    });
+  } catch (err) {
+    listEl.innerHTML = `<div class="drawer-empty-note">Không thể tải lượt quét gần đây.</div>`;
+  }
+}
+
+function initAcademicSidebar() {
+  const rail = document.getElementById("academic-rail");
+  const drawer = document.getElementById("academic-drawer");
+  const backdrop = document.getElementById("academic-drawer-backdrop");
+  const btnToggle = document.getElementById("btn-rail-toggle");
+  const btnClose = document.getElementById("btn-close-drawer");
+  if (!rail || !drawer) return;
+
+  // Render 6 Avatar Presets
+  const presetsWrap = document.getElementById("sb-avatar-presets");
+  if (presetsWrap) {
+    presetsWrap.innerHTML = "";
+    AVATAR_PRESET_SVGS.forEach((p) => {
+      const dataUrl = buildSvgPresetDataUrl(p);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "avatar-preset-btn";
+      btn.title = p.label;
+      btn.dataset.presetUrl = dataUrl;
+      btn.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(p.label)}">`;
+      btn.addEventListener("click", () => {
+        draftAvatarUrl = dataUrl;
+        renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), dataUrl, currentUser?.full_name, currentUser?.role === "teacher");
+        highlightSelectedAvatarPreset(dataUrl);
+      });
+      presetsWrap.appendChild(btn);
+    });
+  }
+
+  // Rail clicks -> mở drawer đúng tab hoặc đóng nếu bấm lại tab đang mở
+  rail.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetTab = btn.dataset.drawerTab;
+      if (drawer.classList.contains("open") && drawerActiveTab === targetTab) {
+        closeAcademicDrawer();
+      } else {
+        openAcademicDrawer(targetTab);
+      }
+    });
+  });
+
+  btnToggle?.addEventListener("click", () => {
+    if (drawer.classList.contains("open")) {
+      closeAcademicDrawer();
+    } else {
+      openAcademicDrawer(drawerActiveTab || "profile");
+    }
+  });
+  btnClose?.addEventListener("click", closeAcademicDrawer);
+  backdrop?.addEventListener("click", closeAcademicDrawer);
+
+  // Drawer internal tab switching
+  document.querySelectorAll(".drawer-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchAcademicDrawerTab(btn.dataset.drawerTab));
+  });
+
+  // Guest quick actions
+  document.getElementById("btn-drawer-quick-teacher")?.addEventListener("click", () => handleLogin("giangvien@veritext.ai", "123456"));
+  document.getElementById("btn-drawer-quick-student")?.addEventListener("click", () => handleLogin("sinhvien@veritext.ai", "123456"));
+  document.getElementById("btn-drawer-open-auth")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    showAuthModal("login");
+  });
+
+  // Upload custom Avatar image (compressed 160x160 JPEG Data URL)
+  const avatarInput = document.getElementById("sb-avatar-file");
+  document.getElementById("btn-sb-upload-avatar")?.addEventListener("click", () => avatarInput?.click());
+  avatarInput?.addEventListener("change", async () => {
+    const file = avatarInput.files && avatarInput.files[0];
+    if (!file) return;
+    try {
+      const compressed = await compressAvatarImageFile(file);
+      draftAvatarUrl = compressed;
+      renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), compressed, currentUser?.full_name, currentUser?.role === "teacher");
+      highlightSelectedAvatarPreset("");
+      showToast("Đã chọn ảnh đại diện mới — nhấn 'Lưu Hồ Sơ' để lưu!", "info", 2800);
+    } catch (err) {
+      showToast(err.message || "Không thể xử lý ảnh đại diện.", "error");
+    } finally {
+      avatarInput.value = "";
+    }
+  });
+
+  document.getElementById("btn-sb-clear-avatar")?.addEventListener("click", () => {
+    draftAvatarUrl = "";
+    renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), "", currentUser?.full_name, currentUser?.role === "teacher");
+    highlightSelectedAvatarPreset("");
+  });
+
+  // Save Profile Form
+  const profForm = document.getElementById("drawer-profile-form");
+  profForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const saveBtn = document.getElementById("btn-sb-save-profile");
+    if (saveBtn) saveBtn.disabled = true;
+    const payload = {
+      full_name: document.getElementById("sb-fullname")?.value.trim(),
+      role: document.getElementById("sb-role")?.value || "student",
+      academic_code: document.getElementById("sb-code")?.value.trim() || "",
+      school_name: document.getElementById("sb-school")?.value.trim() || "",
+      department_name: document.getElementById("sb-dept")?.value.trim() || "",
+      class_name: document.getElementById("sb-class")?.value.trim() || "",
+    };
+    if (draftAvatarUrl !== null) {
+      payload.avatar_url = draftAvatarUrl;
+    }
+    await saveUserProfilePatch(payload, "Đã cập nhật Hồ sơ & Avatar lên SQL Server!");
+    if (saveBtn) saveBtn.disabled = false;
+  });
+
+  // Open Change Password tab in Profile Modal
+  document.getElementById("btn-sb-open-pwd")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    document.getElementById("btn-open-profile")?.click();
+    setTimeout(() => document.getElementById("tab-btn-prof-pwd")?.click(), 60);
+  });
+
+  // Add New Class
+  document.getElementById("btn-sb-add-class")?.addEventListener("click", async () => {
+    const code = (document.getElementById("sb-new-class-code")?.value || "").trim();
+    const name = (document.getElementById("sb-new-class-name")?.value || "").trim();
+    const semester = (document.getElementById("sb-new-class-sem")?.value || "HK1 2026-2027").trim();
+    const studentCount = Number(document.getElementById("sb-new-class-count")?.value || 0);
+    const preset = document.getElementById("sb-new-class-preset")?.value || "balanced";
+
+    if (!code && !name) {
+      showToast("Vui lòng nhập ít nhất Mã lớp hoặc Tên môn học!", "warning");
+      return;
+    }
+    const next = [...(currentUser?.managed_classes || [])];
+    next.unshift({
+      code: code || "LOP",
+      name: name || code,
+      semester,
+      student_count: Number.isFinite(studentCount) ? Math.max(0, Math.min(999, Math.round(studentCount))) : 0,
+      preset,
+    });
+    const ok = await saveUserProfilePatch({ managed_classes: next }, `Đã thêm lớp ${code || name} thành công!`);
+    if (ok) {
+      if (document.getElementById("sb-new-class-code")) document.getElementById("sb-new-class-code").value = "";
+      if (document.getElementById("sb-new-class-name")) document.getElementById("sb-new-class-name").value = "";
+      if (document.getElementById("sb-new-class-count")) document.getElementById("sb-new-class-count").value = "";
+    }
+  });
+
+  // Default Preset Selector
+  document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const presetKey = btn.dataset.defaultPreset || "balanced";
+      applyPresetOnMainWorkspace(presetKey);
+      document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      if (currentUser) {
+        await saveUserProfilePatch({ default_preset: presetKey }, "Đã lưu chế độ chấm mặc định!");
+      } else {
+        showToast("Đã áp dụng chế độ chấm vào màn hình chính!", "info", 2200);
+      }
+    });
+  });
+
+  // Quick tools actions
+  document.getElementById("btn-sb-goto-verify")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    btnOpenVerify?.click();
+  });
+  document.getElementById("btn-sb-goto-action")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    if (currentUser && currentUser.role === "teacher") {
+      document.querySelector('[data-tab="tab-classroom"]')?.click();
+    } else {
+      document.querySelector('[data-tab="tab-inspect"]')?.click();
+      fileInput?.click();
+    }
+  });
+
+  document.getElementById("btn-sb-refresh-recent")?.addEventListener("click", loadSidebarRecentScans);
+  document.getElementById("btn-sb-view-all-history")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    document.querySelector('[data-tab="tab-history"]')?.click();
+  });
+
+  syncAcademicSidebar();
 }
