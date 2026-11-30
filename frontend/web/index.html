@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.6">
+  <link rel="stylesheet" href="/static/style.css?v=3.7">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
@@ -748,6 +748,587 @@
 
       </div>
 
+      <!-- ================================================================== -->
+      <!-- LANDING SHOWCASE BELOW THE FOLD (SCROLL-REVEAL & INTERACTIVE LAB) -->
+      <!-- ================================================================== -->
+      <div class="vt-showcase-root" id="vt-showcase-root">
+
+        <!-- 1. INFINITE TECH & CAPABILITIES MARQUEE -->
+        <section class="vt-marquee-section vt-reveal" aria-label="Công nghệ cốt lõi của VeriText AI">
+          <div class="vt-marquee-label">NỀN TẢNG CÔNG NGHỆ &amp; MIỀN DỮ LIỆU KIỂM CHỨNG</div>
+          <div class="vt-marquee-viewport">
+            <div class="vt-marquee-track">
+              <div class="vt-marquee-group">
+                <span class="vt-marquee-pill"><span class="vt-dot-vi"></span>PhoBERT base v2 + PyVi</span>
+                <span class="vt-marquee-pill"><span class="vt-dot-en"></span>BERT + RoBERTa + Longformer 1024</span>
+                <span class="vt-marquee-pill">Stacking Meta-Classifier</span>
+                <span class="vt-marquee-pill">Temperature Scaling</span>
+                <span class="vt-marquee-pill">Anti-Bypass Zero-Width &amp; Cyrillic</span>
+                <span class="vt-marquee-pill">EasyOCR + PyMuPDF Offline</span>
+                <span class="vt-marquee-pill">HMAC-SHA256 &amp; QR Verify</span>
+                <span class="vt-marquee-pill">Microsoft SQL Server 2022</span>
+                <span class="vt-marquee-pill">Chrome Extension MV3</span>
+              </div>
+              <div class="vt-marquee-group" aria-hidden="true">
+                <span class="vt-marquee-pill"><span class="vt-dot-vi"></span>PhoBERT base v2 + PyVi</span>
+                <span class="vt-marquee-pill"><span class="vt-dot-en"></span>BERT + RoBERTa + Longformer 1024</span>
+                <span class="vt-marquee-pill">Stacking Meta-Classifier</span>
+                <span class="vt-marquee-pill">Temperature Scaling</span>
+                <span class="vt-marquee-pill">Anti-Bypass Zero-Width &amp; Cyrillic</span>
+                <span class="vt-marquee-pill">EasyOCR + PyMuPDF Offline</span>
+                <span class="vt-marquee-pill">HMAC-SHA256 &amp; QR Verify</span>
+                <span class="vt-marquee-pill">Microsoft SQL Server 2022</span>
+                <span class="vt-marquee-pill">Chrome Extension MV3</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. ASYMMETRIC 2x2 BENTO GRID -->
+        <section class="vt-showcase-section vt-reveal">
+          <div class="vt-bento-header">
+            <div class="vt-bento-head-left">
+              <span class="vt-section-eyebrow">KIỂM ĐỊNH ĐA TẦNG</span>
+              <h2 class="vt-section-title">Phát hiện AI minh bạch,<br>không để lọt tiểu xảo</h2>
+            </div>
+            <p class="vt-bento-head-right">
+              Thay vì chỉ trả về một con số hộp đen, <b>VeriText AI PRO</b> kết hợp học sâu song ngữ, pháp y ký tự Unicode và giải thích ngôn ngữ học XAI để giảng viên và sinh viên đối chứng công bằng từng câu chữ.
+            </p>
+          </div>
+
+          <div class="vt-bento-grid">
+            <!-- Row 1 Left (Wide): XAI & Sentence Highlighting -->
+            <article class="vt-bento-card vt-bento-wide vt-reveal">
+              <div class="vt-bento-visual vt-visual-xai">
+                <div class="vt-mini-essay">
+                  <div class="vt-mini-essay-head">
+                    <span>Mạch văn đối chứng</span>
+                    <span class="vt-mini-tag-ai">Câu nghi vấn AI</span>
+                  </div>
+                  <p class="vt-mini-line">
+                    <span class="vt-hl-human">Hôm qua nhóm mình ngồi sửa lỗi SQL gần hai tiếng mới chạy thông.</span>
+                    <span class="vt-hl-ai">Không thể phủ nhận rằng trí tuệ nhân tạo đang đóng vai trò then chốt trong chuyển đổi số hiện nay.</span>
+                  </p>
+                </div>
+                <div class="vt-mini-xai-panel">
+                  <div class="vt-mini-xai-row">
+                    <span>Burstiness</span><b>21/100</b>
+                  </div>
+                  <div class="vt-mini-track"><div class="vt-mini-fill vt-fill-red" style="--target-w: 21%;"></div></div>
+                  <div class="vt-mini-xai-row">
+                    <span>MATTR Từ vựng</span><b>84%</b>
+                  </div>
+                  <div class="vt-mini-track"><div class="vt-mini-fill vt-fill-green" style="--target-w: 84%;"></div></div>
+                  <div class="vt-mini-cliche-pill">"đóng vai trò then chốt" ×1</div>
+                </div>
+              </div>
+              <div class="vt-bento-copy">
+                <h3>Giải thích từng câu &amp; Bằng chứng XAI</h3>
+                <p>Tô màu trực quan từng câu theo phong cách Turnitin, đo nhịp điệu câu (Burstiness), độ bất ngờ từ vựng (Perplexity Proxy, MATTR) và bắt cụm văn mẫu LLM song ngữ.</p>
+              </div>
+            </article>
+
+            <!-- Row 1 Right (Narrow): Anti-Bypass Forensics -->
+            <article class="vt-bento-card vt-bento-narrow vt-reveal">
+              <div class="vt-bento-visual vt-visual-bypass">
+                <div class="vt-bypass-demo-box">
+                  <div class="vt-bypass-demo-badge">🚨 ANTI-BYPASS ACTIVE</div>
+                  <div class="vt-bypass-code-line">
+                    <span>Trí</span><mark class="vt-zwsp-chip">ZWSP</mark><span>tuệ nh</span><mark class="vt-homo-chip">а→a</mark><span>n t</span><mark class="vt-homo-chip">а→a</mark><span>o</span>
+                  </div>
+                  <div class="vt-bypass-demo-arrow">↓ Tự khôi phục văn bản sạch trước khi chấm</div>
+                  <div class="vt-bypass-clean-line">✓ "Trí tuệ nhân tạo" • Đã gỡ 5 ký tự ẩn &amp; Cyrillic</div>
+                </div>
+              </div>
+              <div class="vt-bento-copy">
+                <h3>Chặn đứng thủ thuật lách luật</h3>
+                <p>Bắt sống ký tự tàng hình Zero-Width và chữ cái Cyrillic/Greek giả Latin, hiển thị cảnh báo độc lập để chống phá vỡ bộ tách từ.</p>
+              </div>
+            </article>
+
+            <!-- Row 2 Left (Narrow): 22 Genres & Multi-Format Matrix -->
+            <article class="vt-bento-card vt-bento-narrow vt-reveal">
+              <div class="vt-bento-visual vt-visual-matrix">
+                <div class="vt-matrix-grid">
+                  <div class="vt-matrix-col">
+                    <span class="vt-matrix-head">Miền VI (22)</span>
+                    <div class="vt-matrix-item">✓ Học thuật</div>
+                    <div class="vt-matrix-item">✓ Pháp luật</div>
+                    <div class="vt-matrix-item">✓ Báo chí</div>
+                    <div class="vt-matrix-item">✓ Kỹ thuật CNTT</div>
+                  </div>
+                  <div class="vt-matrix-col">
+                    <span class="vt-matrix-head">Định dạng</span>
+                    <div class="vt-matrix-item">✓ .DOCX + Bảng</div>
+                    <div class="vt-matrix-item">✓ .PDF Scan OCR</div>
+                    <div class="vt-matrix-item">✓ Ảnh .PNG/.JPG</div>
+                    <div class="vt-matrix-item">✓ .ZIP Cả lớp</div>
+                  </div>
+                  <div class="vt-matrix-col">
+                    <span class="vt-matrix-head">An toàn</span>
+                    <div class="vt-matrix-item">✓ Pre-2022 VI</div>
+                    <div class="vt-matrix-item">✓ Lọc trích dẫn</div>
+                    <div class="vt-matrix-item">✓ Bỏ Tham khảo</div>
+                    <div class="vt-matrix-item">✓ Zero-Shot EN</div>
+                  </div>
+                </div>
+              </div>
+              <div class="vt-bento-copy">
+                <h3>Giảm báo nhầm trên nhiều miền</h3>
+                <p>Huấn luyện trên 15.000 mẫu Tiếng Việt tiền ChatGPT (≤ 2022) và 12.000 mẫu Tiếng Anh đa miền, đi kèm bộ lọc học thuật thông minh.</p>
+              </div>
+            </article>
+
+            <!-- Row 2 Right (Wide): Cascading Bilingual Model Stack -->
+            <article class="vt-bento-card vt-bento-wide vt-reveal">
+              <div class="vt-bento-visual vt-visual-stack">
+                <div class="vt-model-stack-cards">
+                  <div class="vt-stack-layer vt-stack-1">
+                    <div class="vt-stack-head"><span>🇻🇳 PhoBERT base v2 + PyVi</span><strong>98.58% Acc</strong></div>
+                    <div class="vt-stack-sub">15.000 mẫu Tiền ChatGPT • F1 98.59% • AUC 99.89%</div>
+                  </div>
+                  <div class="vt-stack-layer vt-stack-2">
+                    <div class="vt-stack-head"><span>🇬🇧 Stacking Ensemble 3 PLMs</span><strong>95.08% Acc</strong></div>
+                    <div class="vt-stack-sub">BERT (46.6%) + RoBERTa (37.5%) + Longformer 1024 (15.9%)</div>
+                  </div>
+                  <div class="vt-stack-layer vt-stack-3">
+                    <div class="vt-stack-head"><span>🎯 Cross-Domain Zero-Shot TOEFL</span><strong>83.33% Acc</strong></div>
+                    <div class="vt-stack-sub">252 bài luận ngoại miền • F1 85.71% • Hiệu chuẩn Temperature Scaling</div>
+                  </div>
+                </div>
+              </div>
+              <div class="vt-bento-copy">
+                <h3>Kiến trúc Song ngữ &amp; Hiệu chuẩn Xác suất</h3>
+                <p>Định tuyến ngôn ngữ tự động (Dynamic Language Router), trượt cửa sổ Sliding-Window cho tiểu luận dài và hiệu chuẩn Temperature Scaling chống điểm số cực đoan.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 3. INTERACTIVE 2-COLUMN "HOW IT WORKS" DECISION BOUNDARY LAB -->
+        <section class="vt-showcase-section vt-reveal" id="vt-how-it-works">
+          <div class="vt-center-head">
+            <span class="vt-section-eyebrow">TRỰC QUAN HÓA THUẬT TOÁN</span>
+            <h2 class="vt-section-title">Cách VeriText AI phân tách Người &amp; AI</h2>
+            <p class="vt-section-sub">Kéo thanh ranh giới quyết định bên dưới hoặc chọn từng bước để xem cách ngưỡng chấm ảnh hưởng trực tiếp tới độ nhạy và tỷ lệ báo nhầm.</p>
+          </div>
+
+          <div class="vt-how-card">
+            <!-- Left Interactive Distribution Canvas -->
+            <div class="vt-how-visual">
+              <div class="vt-dist-header">
+                <div class="vt-dist-legend">
+                  <span><i class="vt-leg-dot vt-leg-human"></i> Văn bản Người viết</span>
+                  <span><i class="vt-leg-dot vt-leg-ai"></i> Văn bản AI sinh</span>
+                </div>
+                <span class="vt-dist-step-pill" id="vt-dist-stage-badge">Bước 3 • Ranh giới quyết định</span>
+              </div>
+
+              <div class="vt-dist-svg-wrap" id="vt-dist-svg-wrap">
+                <svg id="vt-dist-svg" class="vt-dist-svg" viewBox="0 0 520 230" role="img" aria-label="Biểu đồ phân bố xác suất giữa Người viết và AI sinh">
+                  <defs>
+                    <linearGradient id="vtGradHuman" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#10B981" stop-opacity="0.34"/>
+                      <stop offset="100%" stop-color="#10B981" stop-opacity="0.02"/>
+                    </linearGradient>
+                    <linearGradient id="vtGradAi" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.32"/>
+                      <stop offset="100%" stop-color="#EF4444" stop-opacity="0.02"/>
+                    </linearGradient>
+                  </defs>
+                  <!-- Subtle horizontal guides -->
+                  <line x1="24" y1="196" x2="496" y2="196" class="vt-axis-line"/>
+                  <line x1="24" y1="138" x2="496" y2="138" class="vt-grid-line"/>
+                  <line x1="24" y1="80" x2="496" y2="80" class="vt-grid-line"/>
+
+                  <!-- Dual Bell Curves (Fade in on step 2 & 3) -->
+                  <g id="vt-curves-group" class="vt-curves-group">
+                    <path d="M 24 196 C 65 194, 88 46, 138 46 C 188 46, 220 182, 310 196 Z" fill="url(#vtGradHuman)" stroke="#10B981" stroke-width="2"/>
+                    <path d="M 210 196 C 296 184, 336 44, 388 44 C 436 44, 460 194, 496 196 Z" fill="url(#vtGradAi)" stroke="#EF4444" stroke-width="2"/>
+                  </g>
+
+                  <!-- Animated Sample Dots Layer (Populated by JS) -->
+                  <g id="vt-dots-layer"></g>
+
+                  <!-- Interactive Decision Boundary Line -->
+                  <g id="vt-boundary-group" class="vt-boundary-group">
+                    <line id="vt-boundary-line" x1="260" y1="18" x2="260" y2="196" class="vt-boundary-line"/>
+                    <rect id="vt-boundary-pill" x="228" y="8" width="64" height="22" rx="11" class="vt-boundary-pill"/>
+                    <text id="vt-boundary-text" x="260" y="23" text-anchor="middle" class="vt-boundary-text">50%</text>
+                  </g>
+
+                  <!-- X-axis labels -->
+                  <text x="28" y="216" class="vt-axis-label">0% (Người)</text>
+                  <text x="260" y="216" text-anchor="middle" class="vt-axis-label">50%</text>
+                  <text x="492" y="216" text-anchor="end" class="vt-axis-label">100% (AI)</text>
+                </svg>
+              </div>
+
+              <!-- Interactive Slider + Snap Presets -->
+              <div class="vt-boundary-controls">
+                <div class="vt-slider-row">
+                  <label for="vt-demo-threshold">Kéo ranh giới quyết định:</label>
+                  <input type="range" id="vt-demo-threshold" min="20" max="80" value="50" step="2">
+                  <span id="vt-demo-threshold-val" class="vt-demo-th-badge">50%</span>
+                </div>
+                <div class="vt-snap-pills">
+                  <button type="button" class="vt-snap-btn" data-snap="30">🛡️ Khóa luận 30%</button>
+                  <button type="button" class="vt-snap-btn active" data-snap="50">⚖️ Tiểu luận 50%</button>
+                  <button type="button" class="vt-snap-btn" data-snap="70">🔍 Tham khảo 70%</button>
+                </div>
+              </div>
+
+              <!-- Live Tradeoff Readouts -->
+              <div class="vt-dist-stats">
+                <div class="vt-dist-stat">
+                  <span>Độ chính xác mô phỏng</span>
+                  <strong id="vt-sim-acc">96.8%</strong>
+                </div>
+                <div class="vt-dist-stat">
+                  <span>Báo nhầm Người → AI</span>
+                  <strong id="vt-sim-fp" class="vt-stat-warn">1.6%</strong>
+                </div>
+                <div class="vt-dist-stat">
+                  <span>Bỏ sót văn bản AI</span>
+                  <strong id="vt-sim-fn" class="vt-stat-info">1.6%</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right 3-Step Interactive Narrative -->
+            <div class="vt-how-steps">
+              <button type="button" class="vt-how-step" data-how-step="1">
+                <span class="vt-step-num">01</span>
+                <div class="vt-step-body">
+                  <h4>Tiền xử lý Pháp y &amp; OCR ngoại tuyến</h4>
+                  <p>Bóc tách nội dung sạch từ <code>.DOCX</code> (kể cả bảng biểu), <code>.PDF</code> scan hoặc ảnh chụp bằng EasyOCR; tự động gỡ ký tự ẩn Zero-Width/Cyrillic và lọc bỏ Tài liệu tham khảo.</p>
+                </div>
+              </button>
+
+              <button type="button" class="vt-how-step" data-how-step="2">
+                <span class="vt-step-num">02</span>
+                <div class="vt-step-body">
+                  <h4>Phân cụm xác suất bằng Mô hình Song ngữ</h4>
+                  <p>Bộ định tuyến tự đưa văn bản Việt qua <b>PhoBERT v2 + PyVi</b> và văn bản Anh qua <b>Ensemble 3 PLMs (BERT + RoBERTa + Longformer)</b> với hiệu chuẩn Temperature Scaling để tách rõ hai cụm phân bố.</p>
+                </div>
+              </button>
+
+              <button type="button" class="vt-how-step active" data-how-step="3">
+                <span class="vt-step-num">03</span>
+                <div class="vt-step-body">
+                  <h4>Vẽ ranh giới linh hoạt &amp; Đối chứng XAI</h4>
+                  <p>Giảng viên chọn ngưỡng nghiêm ngặt (30%) cho khóa luận hoặc cân bằng (50%) cho tiểu luận, kết hợp phân loại 4 mức và giải thích ngôn ngữ học minh bạch.</p>
+                </div>
+              </button>
+
+              <button type="button" id="btn-apply-sim-threshold" class="vt-how-apply-btn">
+                <span>⚡ Áp dụng ngưỡng này lên khung kiểm tra chính</span>
+                <span>→</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. BROWSER-TABBED INTERACTIVE TOOLKIT SHOWCASE -->
+        <section class="vt-showcase-section vt-reveal" id="vt-toolkit-showcase">
+          <div class="vt-center-head">
+            <span class="vt-section-eyebrow">HỆ SINH THÁI TOÀN DIỆN</span>
+            <h2 class="vt-section-title">Bộ công cụ trọn vẹn cho Giảng viên &amp; Sinh viên</h2>
+            <p class="vt-section-sub">Từ kiểm tra nhanh từng đoạn văn, ảnh chụp bài làm đến chấm cả lớp qua tệp nén .ZIP và chứng thực biên bản chống giả mạo.</p>
+          </div>
+
+          <div class="vt-browser-frame" id="vt-browser-frame">
+            <!-- Folder-style Interactive Tabs -->
+            <div class="vt-browser-tabs" role="tablist">
+              <button type="button" class="vt-btab active" data-btab="ocr">
+                <span>📷 Quét Chữ &amp; OCR Ảnh</span>
+                <span class="vt-btab-progress"></span>
+              </button>
+              <button type="button" class="vt-btab" data-btab="classroom">
+                <span>🏫 Chấm Lớp (.ZIP → Excel)</span>
+                <span class="vt-btab-progress"></span>
+              </button>
+              <button type="button" class="vt-btab" data-btab="pdfqr">
+                <span>🔐 Biên Bản PDF &amp; QR</span>
+                <span class="vt-btab-progress"></span>
+              </button>
+              <button type="button" class="vt-btab" data-btab="extension">
+                <span>🧩 Chrome Extension v3</span>
+                <span class="vt-btab-progress"></span>
+              </button>
+            </div>
+
+            <!-- macOS Window Chrome -->
+            <div class="vt-browser-chrome">
+              <div class="vt-mac-dots" aria-hidden="true">
+                <span class="vt-dot-r"></span>
+                <span class="vt-dot-y"></span>
+                <span class="vt-dot-g"></span>
+              </div>
+              <div class="vt-browser-url" id="vt-browser-url">http://localhost:8000/ • Thẩm Định Song Ngữ &amp; OCR</div>
+            </div>
+
+            <!-- Tab Panels -->
+            <div class="vt-browser-stage">
+              <!-- Panel 1: Live Typing & OCR Demo -->
+              <div class="vt-bpane active" id="vt-bpane-ocr">
+                <div class="vt-bpane-grid">
+                  <div class="vt-bpane-info">
+                    <span class="vt-bpane-tag">PHOBERT V2 + EASYOCR</span>
+                    <h3>Đọc sạch chữ Việt từ văn bản, ảnh chụp &amp; PDF scan</h3>
+                    <p>Phát hiện sinh viên chụp ảnh bài làm hoặc xuất PDF scan để né kiểm tra. Trích xuất giữ chuẩn dấu tiếng Việt ngoại tuyến và tô màu điểm nóng AI theo từng câu.</p>
+                    <button type="button" class="btn-submit-main vt-bpane-cta" data-showcase-cta="inspect">
+                      <span>Thử quét ngay trên máy →</span>
+                    </button>
+                  </div>
+                  <div class="vt-bpane-mockup">
+                    <div class="vt-live-replay-box">
+                      <div class="vt-replay-head">
+                        <span>⚡ Mô phỏng quét trực tiếp</span>
+                        <span class="vt-replay-badge" id="vt-replay-score">AI: 94.2%</span>
+                      </div>
+                      <div class="vt-replay-text" id="vt-replay-text">
+                        <span id="vt-replay-typed"></span><span class="vt-typing-caret" aria-hidden="true"></span>
+                      </div>
+                      <div class="vt-replay-footer">
+                        <span>📷 Hỗ trợ .PNG, .JPG, .PDF Scan</span>
+                        <span>🇻🇳 PyVi + PhoBERT v2</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Panel 2: Classroom Batch ZIP -> Excel -->
+              <div class="vt-bpane" id="vt-bpane-classroom">
+                <div class="vt-bpane-grid">
+                  <div class="vt-bpane-info">
+                    <span class="vt-bpane-tag">TEACHER RBAC WORKFLOW</span>
+                    <h3>Chấm nguyên lớp bằng 1 tệp .ZIP từ Moodle / Classroom</h3>
+                    <p>Giải nén an toàn chống Zip Slip/Bomb, hỗ trợ tối đa 100 bài nộp đa định dạng, tự xếp hạng rủi ro Đỏ / Vàng / Xanh và xuất thẳng bảng điểm <b>Excel (.XLSX)</b>.</p>
+                    <button type="button" class="btn-submit-main vt-bpane-cta" data-showcase-cta="classroom">
+                      <span>Mở Tab Chấm Bài Lớp Học →</span>
+                    </button>
+                  </div>
+                  <div class="vt-bpane-mockup">
+                    <div class="vt-mini-table-card">
+                      <div class="vt-mini-table-row vt-mtr-head">
+                        <span>Sinh viên</span><span>AI %</span><span>Rủi ro</span>
+                      </div>
+                      <div class="vt-mini-table-row">
+                        <span>22110003 Lê Hoàng Cường <em class="vt-mini-bypass">Bypass</em></span>
+                        <b>96.4%</b>
+                        <span class="risk-pill risk-high">Cao</span>
+                      </div>
+                      <div class="vt-mini-table-row">
+                        <span>22110004 Phạm Minh Đức</span>
+                        <b>58.1%</b>
+                        <span class="risk-pill risk-moderate">Xem xét</span>
+                      </div>
+                      <div class="vt-mini-table-row">
+                        <span>22110001 Nguyễn Văn An</span>
+                        <b>4.2%</b>
+                        <span class="risk-pill risk-safe">An toàn</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Panel 3: PDF Audit Certificate + HMAC QR -->
+              <div class="vt-bpane" id="vt-bpane-pdfqr">
+                <div class="vt-bpane-grid">
+                  <div class="vt-bpane-info">
+                    <span class="vt-bpane-tag">HMAC-SHA256 CRYPTOGRAPHY</span>
+                    <h3>Biên bản PDF A4 ký số chống chỉnh sửa kết quả</h3>
+                    <p>Mỗi lượt kiểm định cấp mã chứng thực duy nhất và mã QR in trên biên bản PDF. Giảng viên quét QR để đối chiếu nguyên vẹn với bản ghi gốc trong SQL Server 2022.</p>
+                    <button type="button" class="btn-submit-main vt-bpane-cta" data-showcase-cta="verify">
+                      <span>Mở Cổng Xác Thực PDF →</span>
+                    </button>
+                  </div>
+                  <div class="vt-bpane-mockup">
+                    <div class="vt-mini-cert">
+                      <div class="vt-mini-cert-left">
+                        <span class="vt-cert-verified">✅ CHỮ KÝ SỐ HỢP LỆ 100%</span>
+                        <strong>Biên Bản Giám Định VeriText AI</strong>
+                        <code>VT-000108-A8F912BC</code>
+                        <small>Khớp dữ liệu gốc trên SQL Server VeriTextAI</small>
+                      </div>
+                      <div class="vt-mini-qr" aria-hidden="true">
+                        <svg viewBox="0 0 36 36" width="58" height="58" fill="currentColor">
+                          <rect x="2" y="2" width="10" height="10" rx="1.5"/>
+                          <rect x="4" y="4" width="6" height="6" fill="var(--bg-card)"/>
+                          <rect x="5.5" y="5.5" width="3" height="3"/>
+                          <rect x="24" y="2" width="10" height="10" rx="1.5"/>
+                          <rect x="26" y="4" width="6" height="6" fill="var(--bg-card)"/>
+                          <rect x="27.5" y="5.5" width="3" height="3"/>
+                          <rect x="2" y="24" width="10" height="10" rx="1.5"/>
+                          <rect x="4" y="26" width="6" height="6" fill="var(--bg-card)"/>
+                          <rect x="5.5" y="27.5" width="3" height="3"/>
+                          <rect x="15" y="4" width="3" height="3"/><rect x="19" y="8" width="3" height="3"/>
+                          <rect x="15" y="14" width="6" height="6" rx="1"/><rect x="24" y="16" width="4" height="3"/>
+                          <rect x="16" y="24" width="4" height="4"/><rect x="24" y="24" width="4" height="4"/>
+                          <rect x="30" y="26" width="4" height="8"/><rect x="22" y="30" width="5" height="4"/>
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Panel 4: Chrome Extension MV3 -->
+              <div class="vt-bpane" id="vt-bpane-extension">
+                <div class="vt-bpane-grid">
+                  <div class="vt-bpane-info">
+                    <span class="vt-bpane-tag">CHROME EXTENSION MV3 v3.0</span>
+                    <h3>Quét trực tiếp ngay trên Moodle, Google Docs &amp; LMS</h3>
+                    <p>Bôi đen đoạn văn bất kỳ hoặc bấm quét toàn trang bài nộp trên trình duyệt mà không cần copy sang tab khác — đồng bộ JWT &amp; lịch sử trực tiếp về tài khoản trường.</p>
+                    <button type="button" class="btn-submit-main vt-bpane-cta" data-showcase-cta="architecture">
+                      <span>Xem Sơ đồ Kiến trúc 3 Tầng →</span>
+                    </button>
+                  </div>
+                  <div class="vt-bpane-mockup">
+                    <div class="vt-mini-ext">
+                      <div class="vt-ext-bar">
+                        <span>🧩 VeriText AI PRO Extension</span>
+                        <span class="vt-ext-sync">● Đã đồng bộ JWT</span>
+                      </div>
+                      <div class="vt-ext-body">
+                        <div class="vt-ext-sel">"Bôi đen đoạn văn trên LMS → Chuột phải → Quét với VeriText AI"</div>
+                        <div class="vt-ext-res">
+                          <span>Kết quả tức thì: <b>92.6% AI</b></span>
+                          <span>Anti-Bypass: <b>Sạch</b></span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. ON-PREMISE SECURITY & ACADEMIC INTEGRITY BAND -->
+        <section class="vt-showcase-section vt-reveal">
+          <div class="vt-trust-band">
+            <div class="vt-trust-band-head">
+              <span class="vt-section-eyebrow">BẢO MẬT &amp; ĐẠO ĐỨC HỌC THUẬT</span>
+              <h2 class="vt-section-title">An toàn tuyệt đối cho Nhà trường &amp; Nghiên cứu</h2>
+            </div>
+
+            <div class="vt-trust-pillars">
+              <div class="vt-pillar-item">
+                <span class="vt-pillar-check">✓</span>
+                <div>
+                  <h4>100% On-Premise • Tự chủ dữ liệu</h4>
+                  <p>Toàn bộ lõi AI, OCR và CSDL SQL Server 2022 chạy cục bộ — bài khóa luận, báo cáo nghiên cứu không gửi ra máy chủ nước ngoài.</p>
+                </div>
+              </div>
+              <div class="vt-pillar-item">
+                <span class="vt-pillar-check">✓</span>
+                <div>
+                  <h4>Phân quyền RBAC &amp; Chống giả mạo</h4>
+                  <p>Cô lập dữ liệu Giảng viên / Sinh viên bằng JWT + Bcrypt 12 vòng + Google OAuth 2.0 và khóa toàn vẹn biên bản bằng HMAC-SHA256.</p>
+                </div>
+              </div>
+              <div class="vt-pillar-item">
+                <span class="vt-pillar-check">✓</span>
+                <div>
+                  <h4>Công bằng, minh bạch &amp; không phán quyết mù</h4>
+                  <p>Hiển thị đầy đủ bằng chứng ngôn ngữ học XAI và tách riêng cảnh báo Anti-Bypass để giảng viên trao đổi khách quan với sinh viên.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="vt-trust-ctas">
+              <button type="button" class="btn-submit-main" data-showcase-cta="inspect">
+                <span>🚀 Bắt đầu thẩm định ngay</span>
+              </button>
+              <button type="button" class="btn-action-pill" data-showcase-cta="architecture">
+                <span>Xem Bảng đối chứng Benchmark →</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 2-COLUMN FAQ ACCORDION -->
+        <section class="vt-showcase-section vt-reveal">
+          <div class="vt-faq-card">
+            <div class="vt-faq-left">
+              <span class="vt-section-eyebrow">GIẢI ĐÁP NHANH</span>
+              <h2 class="vt-section-title">Câu hỏi thường gặp</h2>
+              <p>Những điều giảng viên và sinh viên quan tâm nhất khi sử dụng VeriText AI PRO trong học tập và giảng dạy.</p>
+              <button type="button" class="btn-action-pill" id="btn-faq-open-sidebar">
+                <span>📖 Mở Cẩm nang bên thanh trượt trái</span>
+              </button>
+            </div>
+
+            <div class="vt-faq-list" id="vt-faq-list">
+              <div class="vt-faq-item open">
+                <button type="button" class="vt-faq-q" aria-expanded="true">
+                  <span>VeriText AI nhận diện tiếng Việt chính xác đến mức nào?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Tuyến Tiếng Việt sử dụng <b>PhoBERT base v2 + tách từ PyVi</b> huấn luyện trên <b>15.000 mẫu chuẩn Tiền ChatGPT (≤ 2022)</b> thuộc 22 phân nhóm thể loại Việt Nam, đạt <b>98.58% Accuracy</b>, <b>98.59% F1-Score</b> và <b>99.89% AUC-ROC</b> — giảm rõ rệt lỗi báo nhầm văn bản hành chính, pháp luật và báo chí.</p></div>
+                </div>
+              </div>
+
+              <div class="vt-faq-item">
+                <button type="button" class="vt-faq-q" aria-expanded="false">
+                  <span>Sinh viên chụp ảnh màn hình hoặc nộp PDF ảnh scan có kiểm tra được không?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Có. Bạn chỉ cần kéo thả trực tiếp ảnh <code>.PNG/.JPG/.WEBP</code> hoặc tệp <code>.PDF</code> dạng ảnh scan vào khung kiểm tra (hoặc nằm trong tệp <code>.ZIP</code> chấm lớp). Hệ thống tự kích hoạt <b>EasyOCR + PyMuPDF</b> chạy ngoại tuyến để bóc tách chữ Việt có dấu và tiếng Anh.</p></div>
+                </div>
+              </div>
+
+              <div class="vt-faq-item">
+                <button type="button" class="vt-faq-q" aria-expanded="false">
+                  <span>Nếu sinh viên chèn ký tự tàng hình hoặc đổi chữ cái Cyrillic để lách AI thì sao?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Module pháp y <b>Anti-Bypass</b> sẽ quét trước khi suy luận, phát hiện ngay ký tự Zero-Width (<code>U+200B</code>...) và ký tự đồng hình Cyrillic/Greek giả Latin, bật Banner cảnh báo màu cam nổi bật đồng thời tự khôi phục văn bản sạch để lõi AI chấm đúng thực chất.</p></div>
+                </div>
+              </div>
+
+              <div class="vt-faq-item">
+                <button type="button" class="vt-faq-q" aria-expanded="false">
+                  <span>Giảng viên chấm cả lớp hàng chục bài nộp bằng cách nào?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Đăng nhập tài khoản Giảng viên, mở Tab <b>Chấm Bài Lớp Học</b> (hoặc bấm <b>"Chấm lớp này"</b> ngay trong Thanh trượt trái), kéo thả 1 tệp <code>.ZIP</code> tải từ Moodle/Google Classroom. Hệ thống tự xếp hạng rủi ro Đỏ/Vàng/Xanh và xuất bảng điểm <b>Excel (.XLSX)</b> hoặc CSV chuẩn UTF-8.</p></div>
+                </div>
+              </div>
+
+              <div class="vt-faq-item">
+                <button type="button" class="vt-faq-q" aria-expanded="false">
+                  <span>Làm sao biết biên bản PDF sinh viên nộp chưa bị chỉnh sửa Photoshop?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Mỗi biên bản PDF có in <b>Mã chứng thực HMAC-SHA256</b> (dạng <code>VT-XXXXXX-XXXXXXXX</code>) cùng <b>Mã QR động</b>. Bấm nút <b>Xác Thực PDF</b> trên thanh Navbar hoặc quét QR để đối chiếu trực tiếp với bản ghi gốc bất biến trong SQL Server 2022.</p></div>
+                </div>
+              </div>
+
+              <div class="vt-faq-item">
+                <button type="button" class="vt-faq-q" aria-expanded="false">
+                  <span>Có nên dùng điểm AI làm bằng chứng kỷ luật duy nhất không?</span>
+                  <span class="vt-faq-plus" aria-hidden="true">+</span>
+                </button>
+                <div class="vt-faq-a">
+                  <div><p>Không. Giống các chuẩn quốc tế về liêm chính học thuật, điểm AI mang tính xác suất và nên được dùng như <b>tín hiệu cảnh báo kết hợp bằng chứng XAI, lịch sử soạn thảo và trao đổi vấn đáp trực tiếp</b> với người viết.</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
     </section>
 
     <!-- ==================================================================== -->
@@ -1371,6 +1952,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.5"></script>
+  <script src="/static/app.js?v=3.7"></script>
 </body>
 </html>

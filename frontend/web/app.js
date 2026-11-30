@@ -443,6 +443,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initSampleDropdownAndShortcuts();
   initAcademicSidebar();
   initWorldClassMotion();
+  initLandingShowcase();
 
   // Đóng nhanh các hộp thoại Modal, Thanh trượt & Dropdown bằng phím Escape
   document.addEventListener("keydown", (e) => {
@@ -3300,4 +3301,316 @@ function initAcademicSidebar() {
   });
 
   syncAcademicSidebar();
+}
+
+
+// ==============================================================================
+// 10. LANDING SHOWCASE BELOW THE FOLD (SCROLL-REVEAL, INTERACTIVE LAB & TOOLKIT)
+// ==============================================================================
+
+function initLandingShowcase() {
+  const root = document.getElementById("vt-showcase-root");
+  if (!root) return;
+
+  // 1. Scroll-Reveal via IntersectionObserver
+  const revealEls = root.querySelectorAll(".vt-reveal");
+  if ("IntersectionObserver" in window && !isReducedMotionPreferred()) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("vt-revealed");
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
+    );
+    revealEls.forEach((el) => io.observe(el));
+  } else {
+    revealEls.forEach((el) => el.classList.add("vt-revealed"));
+  }
+
+  // 2. Interactive Decision Boundary Lab ("Cách VeriText AI hoạt động")
+  initDistributionLab();
+
+  // 3. Browser-Tabbed Interactive Toolkit + Auto-Cycling & Live Typing Replay
+  initToolkitShowcase();
+
+  // 4. FAQ Accordion
+  const faqList = document.getElementById("vt-faq-list");
+  if (faqList) {
+    faqList.querySelectorAll(".vt-faq-q").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = btn.closest(".vt-faq-item");
+        if (!item) return;
+        const willOpen = !item.classList.contains("open");
+        faqList.querySelectorAll(".vt-faq-item").forEach((other) => {
+          other.classList.remove("open");
+          other.querySelector(".vt-faq-q")?.setAttribute("aria-expanded", "false");
+        });
+        if (willOpen) {
+          item.classList.add("open");
+          btn.setAttribute("aria-expanded", "true");
+        }
+      });
+    });
+  }
+
+  // 5. Showcase CTA Routing Buttons
+  root.querySelectorAll("[data-showcase-cta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.showcaseCta;
+      if (action === "inspect") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        setTimeout(() => textInput?.focus(), 380);
+      } else if (action === "classroom") {
+        document.querySelector('[data-tab="tab-classroom"]')?.click();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (action === "verify") {
+        btnOpenVerify?.click();
+      } else if (action === "architecture") {
+        document.querySelector('[data-tab="tab-architecture"]')?.click();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  });
+
+  document.getElementById("btn-faq-open-sidebar")?.addEventListener("click", () => {
+    openAcademicDrawer("guide");
+  });
+}
+
+function initDistributionLab() {
+  const svgWrap = document.getElementById("vt-dist-svg-wrap");
+  const dotsLayer = document.getElementById("vt-dots-layer");
+  const slider = document.getElementById("vt-demo-threshold");
+  const sliderVal = document.getElementById("vt-demo-threshold-val");
+  const bLine = document.getElementById("vt-boundary-line");
+  const bPill = document.getElementById("vt-boundary-pill");
+  const bText = document.getElementById("vt-boundary-text");
+  const stageBadge = document.getElementById("vt-dist-stage-badge");
+  const simAcc = document.getElementById("vt-sim-acc");
+  const simFp = document.getElementById("vt-sim-fp");
+  const simFn = document.getElementById("vt-sim-fn");
+  const stepBtns = document.querySelectorAll(".vt-how-step");
+  const snapBtns = document.querySelectorAll(".vt-snap-btn");
+
+  if (!dotsLayer || !slider) return;
+
+  // Deterministic synthetic samples: 24 Human (score 6..58) + 24 AI (score 42..96)
+  const humanScores = [8, 10, 12, 14, 15, 17, 18, 19, 21, 22, 24, 25, 26, 28, 30, 31, 33, 35, 37, 39, 42, 46, 51, 56];
+  const aiScores = [44, 49, 53, 57, 60, 63, 66, 68, 70, 72, 74, 76, 78, 79, 81, 83, 84, 86, 88, 90, 91, 93, 94, 96];
+
+  const dots = [];
+  const scoreToX = (pct) => 24 + (pct / 100) * 472;
+
+  const createSampleDot = (score, isAi, idx) => {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("r", "4.3");
+    circle.setAttribute("class", "vt-sim-dot");
+    // Step 1 scattered coordinates vs Step 2/3 bell-curve clustered coordinates
+    const rawX = 44 + ((idx * 37 + (isAi ? 19 : 7)) % 432);
+    const rawY = 58 + ((idx * 29 + (isAi ? 13 : 3)) % 126);
+    const center = isAi ? 76 : 24;
+    const spread = Math.exp(-Math.pow((score - center) / 21, 2));
+    const clusX = scoreToX(score);
+    const clusY = 186 - spread * 124 + (((idx % 5) - 2) * 7);
+
+    dotsLayer.appendChild(circle);
+    return { el: circle, score, isAi, rawX, rawY, clusX, clusY };
+  };
+
+  humanScores.forEach((s, i) => dots.push(createSampleDot(s, false, i)));
+  aiScores.forEach((s, i) => dots.push(createSampleDot(s, true, i)));
+
+  let currentStage = 3;
+  const stageLabels = {
+    1: "Bước 1 • Văn bản thô & Pháp y",
+    2: "Bước 2 • Tách cụm PhoBERT / Ensemble",
+    3: "Bước 3 • Ranh giới quyết định",
+  };
+
+  function renderLabState() {
+    const th = Number(slider.value) || 50;
+    const bx = scoreToX(th);
+
+    if (svgWrap) svgWrap.setAttribute("data-stage", String(currentStage));
+    if (stageBadge) stageBadge.textContent = stageLabels[currentStage] || stageLabels[3];
+    if (sliderVal) sliderVal.textContent = `${th}%`;
+    if (bLine) {
+      bLine.setAttribute("x1", bx.toFixed(1));
+      bLine.setAttribute("x2", bx.toFixed(1));
+    }
+    if (bPill) bPill.setAttribute("x", (bx - 32).toFixed(1));
+    if (bText) {
+      bText.setAttribute("x", bx.toFixed(1));
+      bText.textContent = `${th}%`;
+    }
+
+    let fpCount = 0;
+    let fnCount = 0;
+    dots.forEach((d) => {
+      const targetX = currentStage === 1 ? d.rawX : d.clusX;
+      const targetY = currentStage === 1 ? d.rawY : d.clusY;
+      d.el.setAttribute("cx", targetX.toFixed(1));
+      d.el.setAttribute("cy", targetY.toFixed(1));
+
+      const isWrong = (d.isAi && d.score < th) || (!d.isAi && d.score >= th);
+      if (d.isAi && d.score < th) fnCount += 1;
+      if (!d.isAi && d.score >= th) fpCount += 1;
+
+      if (currentStage === 3 && isWrong) {
+        d.el.setAttribute("fill", "#F59E0B");
+        d.el.setAttribute("opacity", "0.95");
+      } else {
+        d.el.setAttribute("fill", d.isAi ? "#EF4444" : "#10B981");
+        d.el.setAttribute("opacity", currentStage === 1 ? "0.72" : "0.88");
+      }
+    });
+
+    const total = dots.length;
+    const acc = ((total - fpCount - fnCount) / total) * 100;
+    const fpRate = (fpCount / humanScores.length) * 100;
+    const fnRate = (fnCount / aiScores.length) * 100;
+
+    if (simAcc) simAcc.textContent = `${acc.toFixed(1)}%`;
+    if (simFp) simFp.textContent = `${fpRate.toFixed(1)}%`;
+    if (simFn) simFn.textContent = `${fnRate.toFixed(1)}%`;
+
+    snapBtns.forEach((b) => b.classList.toggle("active", Number(b.dataset.snap) === th));
+    stepBtns.forEach((b) => b.classList.toggle("active", Number(b.dataset.howStep) === currentStage));
+  }
+
+  slider.addEventListener("input", () => {
+    currentStage = 3;
+    renderLabState();
+  });
+
+  snapBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      slider.value = btn.dataset.snap;
+      currentStage = 3;
+      renderLabState();
+    });
+  });
+
+  stepBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentStage = Number(btn.dataset.howStep) || 3;
+      renderLabState();
+    });
+  });
+
+  document.getElementById("btn-apply-sim-threshold")?.addEventListener("click", () => {
+    const val = Math.round((Number(slider.value) || 50) / 5) * 5;
+    const clamped = Math.max(10, Math.min(90, val));
+    if (thresholdRange) {
+      thresholdRange.value = String(clamped);
+      thresholdRange.dispatchEvent(new Event("input"));
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast(`Đã áp dụng ngưỡng ${clamped}% lên bảng thẩm định chính!`, "success", 2800);
+  });
+
+  renderLabState();
+}
+
+function initToolkitShowcase() {
+  const frame = document.getElementById("vt-browser-frame");
+  const tabs = Array.from(document.querySelectorAll(".vt-btab"));
+  const panes = document.querySelectorAll(".vt-bpane");
+  const urlBar = document.getElementById("vt-browser-url");
+  if (!frame || tabs.length === 0) return;
+
+  const urlMap = {
+    ocr: "http://localhost:8000/ • Thẩm Định Song Ngữ & OCR Ngoại Tuyến",
+    classroom: "http://localhost:8000/ • Chấm Bài Lớp Học (.ZIP → Excel)",
+    pdfqr: "http://localhost:8000/?verify=VT-000108-A8F912BC • Chứng Thực PDF QR",
+    extension: "chrome-extension://veritext-ai-pro/ • Quét Toàn Trang LMS",
+  };
+
+  let activeIdx = 0;
+  let cycleTimer = null;
+  let userPinned = false;
+
+  function activateTab(idx) {
+    activeIdx = idx % tabs.length;
+    const key = tabs[activeIdx].dataset.btab;
+    tabs.forEach((t, i) => {
+      t.classList.remove("active");
+      if (i === activeIdx) {
+        void t.offsetWidth;
+        t.classList.add("active");
+      }
+    });
+    panes.forEach((p) => p.classList.toggle("active", p.id === `vt-bpane-${key}`));
+    if (urlBar && urlMap[key]) urlBar.textContent = urlMap[key];
+  }
+
+  function startCycle() {
+    if (isReducedMotionPreferred() || userPinned) return;
+    clearInterval(cycleTimer);
+    cycleTimer = setInterval(() => {
+      if (!frame.classList.contains("is-paused")) {
+        activateTab(activeIdx + 1);
+      }
+    }, 6500);
+  }
+
+  tabs.forEach((t, idx) => {
+    t.addEventListener("click", () => {
+      userPinned = true;
+      clearInterval(cycleTimer);
+      activateTab(idx);
+    });
+  });
+
+  frame.addEventListener("mouseenter", () => frame.classList.add("is-paused"));
+  frame.addEventListener("mouseleave", () => frame.classList.remove("is-paused"));
+  startCycle();
+
+  // Live Typing Replay inside Tab 1 (OCR & Sentence Highlight)
+  const typedEl = document.getElementById("vt-replay-typed");
+  const scoreEl = document.getElementById("vt-replay-score");
+  if (typedEl) {
+    const samples = [
+      {
+        text: "Trí tuệ nhân tạo đang đóng vai trò then chốt trong đổi mới giáo dục đại học. Tuy nhiên, việc kiểm định minh bạch là vô cùng cấp thiết.",
+        badge: "AI: 96.8%",
+        isAi: true,
+      },
+      {
+        text: "Chiều nay mình đi thư viện tìm tài liệu đồ án, vừa ngồi ghi chú tay vừa sửa lại phần trích dẫn cho gọn gàng hơn hẳn.",
+        badge: "Người: 97.4%",
+        isAi: false,
+      },
+    ];
+    if (isReducedMotionPreferred()) {
+      typedEl.textContent = samples[0].text;
+    } else {
+      let sIdx = 0;
+      let cIdx = 0;
+      let pauseTicks = 0;
+      setInterval(() => {
+        if (document.hidden) return;
+        const cur = samples[sIdx];
+        if (cIdx <= cur.text.length) {
+          typedEl.textContent = cur.text.slice(0, cIdx);
+          if (scoreEl && cIdx === 1) {
+            scoreEl.textContent = cur.badge;
+            scoreEl.style.background = cur.isAi ? "var(--tag-ai-bg)" : "var(--tag-human-bg)";
+            scoreEl.style.color = cur.isAi ? "var(--tag-ai-text)" : "var(--tag-human-text)";
+          }
+          cIdx += 2;
+        } else if (pauseTicks < 28) {
+          pauseTicks += 1;
+        } else {
+          pauseTicks = 0;
+          cIdx = 0;
+          sIdx = (sIdx + 1) % samples.length;
+        }
+      }, 65);
+    }
+  }
 }
