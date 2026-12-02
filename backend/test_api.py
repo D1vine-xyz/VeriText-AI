@@ -868,6 +868,101 @@ class TestDetectionAPI(unittest.TestCase):
                 conn.cursor().execute("DELETE FROM users WHERE email = ?;", (test_email,))
                 conn.commit()
 
+    def test_19_personalization_class_review_and_pdf_note(self):
+        """Kiểm tra Đợt 1: Preferences SQL Server, Domain Whitelist, gắn Lớp học, Phê duyệt/Lời phê Giảng viên & PDF QR."""
+        t_token = self.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+        s_token = self.client.post("/api/v1/auth/login", json={
+            "email": "sinhvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+
+        t_headers = {"Authorization": f"Bearer {t_token}"}
+        s_headers = {"Authorization": f"Bearer {s_token}"}
+
+        # Lưu lại preferences gốc để khôi phục sạch sau test
+        orig_prefs = self.client.get("/api/v1/auth/preferences", headers=t_headers).json()["preferences"]
+        created_scan_id = None
+
+        try:
+            # 1. Cập nhật preferences cá nhân hoá (ngưỡng 40%, cỡ chữ lớn, từ điển miễn trừ, mẫu lời phê)
+            upd = self.client.put("/api/v1/auth/preferences", json={
+                "default_threshold": 0.40,
+                "default_filter_quotes": True,
+                "default_filter_references": True,
+                "default_language": "vi",
+                "reading_font_size": "large",
+                "domain_whitelist": ["tối ưu hóa hiệu suất"],
+                "quick_comment_templates": ["Đạt yêu cầu môn SE347.", "Vui lòng bổ sung dẫn chứng thực nghiệm."],
+            }, headers=t_headers)
+            self.assertEqual(upd.status_code, 200)
+            prefs = upd.json()["preferences"]
+            self.assertAlmostEqual(prefs["default_threshold"], 0.40)
+            self.assertEqual(prefs["reading_font_size"], "large")
+            self.assertIn("tối ưu hóa hiệu suất", prefs["domain_whitelist"])
+
+            # 2. Quét bài gắn mã lớp SE347-K16 -> kiểm tra Domain Whitelist miễn trừ & trả về self_check_tips
+            scan_res = self.client.post("/api/v1/detect/web", json={
+                "text": (
+                    "Nghiên cứu tập trung tối ưu hóa hiệu suất cho hệ thống cơ sở dữ liệu phân tán trong doanh nghiệp. "
+                    "Không thể phủ nhận rằng giải pháp này đóng vai trò then chốt trong bối cảnh hiện nay."
+                ),
+                "threshold": 0.40,
+                "title": "Bài tiểu luận test Đợt 1",
+                "class_code": "SE347-K16",
+                "filter_references": True,
+            }, headers=t_headers)
+            self.assertEqual(scan_res.status_code, 200)
+            sd = scan_res.json()
+            created_scan_id = sd["scan_id"]
+            self.assertEqual(sd["class_code"], "SE347-K16")
+            self.assertIn("tối ưu hóa hiệu suất", sd["xai_metrics"]["whitelisted_excluded"])
+            self.assertIsInstance(sd["self_check_tips"], list)
+            self.assertGreaterEqual(len(sd["self_check_tips"]), 1)
+
+            # 3. Kiểm tra thống kê lớp học & lọc lịch sử theo class_code
+            csum = self.client.get("/api/v1/classes/summary", headers=t_headers)
+            self.assertEqual(csum.status_code, 200)
+            self.assertIn("SE347-K16", csum.json()["classes"])
+
+            h_cls = self.client.get("/api/v1/history?class_code=SE347-K16", headers=t_headers)
+            self.assertEqual(h_cls.status_code, 200)
+            self.assertTrue(any(it["id"] == created_scan_id for it in h_cls.json()["history"]))
+
+            # 4. RBAC: Sinh viên KHÔNG được gọi PATCH /review (403)
+            s_rev = self.client.patch(f"/api/v1/history/{created_scan_id}/review", json={
+                "review_status": "approved",
+                "teacher_note": "Tự duyệt lậu",
+            }, headers=s_headers)
+            self.assertEqual(s_rev.status_code, 403)
+
+            # 5. Giảng viên lưu trạng thái duyệt & lời phê -> đồng bộ chi tiết & xuất PDF hợp lệ
+            t_rev = self.client.patch(f"/api/v1/history/{created_scan_id}/review", json={
+                "review_status": "revise",
+                "teacher_note": "Cần viết lại đoạn 2 bằng số liệu thực nghiệm của nhóm.",
+                "class_code": "SE347-K16",
+            }, headers=t_headers)
+            self.assertEqual(t_rev.status_code, 200)
+            self.assertEqual(t_rev.json()["review"]["review_status"], "revise")
+
+            detail = self.client.get(f"/api/v1/history/{created_scan_id}", headers=t_headers).json()
+            self.assertEqual(detail["review_status"], "revise")
+            self.assertIn("thực nghiệm", detail["teacher_note"])
+
+            pdf_res = self.client.get(f"/api/v1/report/pdf/{created_scan_id}", headers=t_headers)
+            self.assertEqual(pdf_res.status_code, 200)
+            self.assertTrue(pdf_res.content.startswith(b"%PDF-"))
+            self.assertGreater(len(pdf_res.content), 2000)
+
+            # 6. Ghim/bỏ ghim bài quét (is_pinned)
+            pin_res = self.client.patch(f"/api/v1/history/{created_scan_id}/pin", json={"is_pinned": True}, headers=t_headers)
+            self.assertEqual(pin_res.status_code, 200)
+            self.assertTrue(pin_res.json()["is_pinned"])
+        finally:
+            if created_scan_id:
+                self.client.delete(f"/api/v1/history/{created_scan_id}", headers=t_headers)
+            self.client.put("/api/v1/auth/preferences", json=orig_prefs, headers=t_headers)
+
 
 if __name__ == "__main__":
     unittest.main()

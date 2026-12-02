@@ -463,13 +463,17 @@ def _compute_mattr(tokens: List[str], window: int = 50) -> float:
     return total_ttr / (steps + 1)
 
 
-def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
+def analyze_linguistic_xai(
+    text: str,
+    language: str = "en",
+    domain_whitelist: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """
     Tính toán các chỉ số bằng chứng ngôn ngữ học (XAI) dễ hiểu cho Giảng viên:
     - Burstiness Score (0 - 100): Biến thiên nhịp điệu câu (cao = giống người, thấp = đều như máy).
     - Lexical Diversity / MATTR (0 - 100): Độ đa dạng vốn từ.
     - Perplexity Proxy (0 - 100): Chỉ số độ bất ngờ từ vựng & cấu trúc (thấp = dễ đoán kiểu LLM).
-    - AI Cliché Matches: Danh sách cụm từ sáo rỗng đặc trưng AI tìm thấy trong bài.
+    - AI Cliché Matches: Danh sách cụm từ sáo rỗng đặc trưng AI tìm thấy trong bài (hỗ trợ miễn trừ theo Domain Whitelist).
     """
     clean = text.strip()
     if not clean:
@@ -486,6 +490,7 @@ def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
             },
             "ai_cliches": [],
             "ai_cliche_count": 0,
+            "whitelisted_excluded": [],
             "explanation_bullets": [],
         }
 
@@ -536,15 +541,21 @@ def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
     else:
         norm_entropy = 0.5
 
-    # 3. Bắt cụm từ khuôn mẫu (AI Clichés)
+    # 3. Bắt cụm từ khuôn mẫu (AI Clichés) có loại trừ Từ điển chuyên ngành cá nhân (Domain Whitelist)
     lower_text = clean.lower()
     cliche_bank = AI_CLICHES_VI if language == "vi" else AI_CLICHES_EN
+    wl_norm = [str(w).strip().lower() for w in (domain_whitelist or []) if str(w or "").strip()]
     matched_cliches: List[Dict[str, Any]] = []
+    whitelisted_excluded: List[str] = []
     total_cliche_hits = 0
 
     for phrase in cliche_bank:
         occurrences = len(re.findall(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", lower_text))
         if occurrences > 0:
+            is_whitelisted = any(w == phrase or w in phrase or phrase in w for w in wl_norm)
+            if is_whitelisted:
+                whitelisted_excluded.append(phrase)
+                continue
             matched_cliches.append({"phrase": phrase, "count": occurrences})
             total_cliche_hits += occurrences
 
@@ -581,6 +592,11 @@ def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
     else:
         bullets.append("Không phát hiện cụm từ sáo rỗng khuôn mẫu đặc trưng của LLM trong văn bản.")
 
+    if whitelisted_excluded:
+        bullets.append(
+            f"Đã miễn trừ {len(whitelisted_excluded)} cụm từ chuyên ngành theo từ điển cá nhân ({', '.join(whitelisted_excluded[:3])})."
+        )
+
     if starter_rep_rate >= 30.0:
         bullets.append(f"Tỷ lệ lặp từ mở đầu câu khá cao ({starter_rep_rate}%), dấu hiệu cấu trúc liệt kê máy móc.")
 
@@ -601,8 +617,103 @@ def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
         },
         "ai_cliches": matched_cliches[:10],
         "ai_cliche_count": total_cliche_hits,
+        "whitelisted_excluded": whitelisted_excluded[:10],
         "explanation_bullets": bullets,
     }
+
+
+def build_student_self_check_tips(
+    overall_ai_prob: float,
+    xai_metrics: Optional[Dict[str, Any]],
+    sentences: List[Dict[str, Any]],
+    threshold: float = 0.5,
+) -> List[Dict[str, str]]:
+    """
+    Sinh danh sách gợi ý cải thiện diễn đạt học thuật lành mạnh cho Sinh viên
+    dựa hoàn toàn trên chỉ số thực tế của bài viết (không viết lại hộ, không hướng dẫn lách luật).
+    """
+    tips: List[Dict[str, str]] = []
+    xm = xai_metrics or {}
+    burstiness = float(xm.get("burstiness_score") or 50.0)
+    lexical = float(xm.get("lexical_diversity") or 60.0)
+    sent_stats = xm.get("sentence_stats") or {}
+    starter_rep = float(sent_stats.get("starter_repetition_rate") or 0.0)
+    cliches = xm.get("ai_cliches") or []
+
+    flagged_sents = [s for s in (sentences or []) if s.get("highlight_color") in ("red", "yellow")]
+    flagged_sents.sort(key=lambda s: float(s.get("ai_probability") or 0.0), reverse=True)
+
+    if flagged_sents:
+        top_nums = ", ".join(f"Câu #{int(s.get('sentence_index', 0))}" for s in flagged_sents[:3])
+        tips.append({
+            "category": "Câu cần rà soát lại diễn đạt",
+            "severity": "high" if any(s.get("highlight_color") == "red" for s in flagged_sents) else "medium",
+            "detail": (
+                f"Có {len(flagged_sents)} câu mang sắc thái máy móc (nổi bật: {top_nums}). "
+                "Hãy đọc lại từng câu này và diễn đạt bằng ngôn từ của chính bạn kèm ví dụ hoặc số liệu thực tế của bài làm."
+            ),
+        })
+
+    if burstiness < 38.0 and int(sent_stats.get("count") or 0) >= 3:
+        tips.append({
+            "category": "Nhịp điệu câu đều đặn",
+            "severity": "medium",
+            "detail": (
+                f"Chỉ số Burstiness hiện ở mức thấp ({burstiness:.1f}/100, độ dài trung bình {sent_stats.get('avg_length', 0)} từ/câu). "
+                "Nên kết hợp linh hoạt giữa câu nhận định ngắn gọn và câu phân tích chuyên sâu để mạch văn tự nhiên hơn."
+            ),
+        })
+
+    if cliches:
+        sample_phrases = ", ".join(f'"{c["phrase"]}"' for c in cliches[:3])
+        tips.append({
+            "category": "Cụm từ sáo rỗng khuôn mẫu",
+            "severity": "medium",
+            "detail": (
+                f"Phát hiện {len(cliches)} mẫu câu hay xuất hiện trong văn bản AI ({sample_phrases}). "
+                "Thay vì mở đầu chung chung, hãy đi thẳng vào luận điểm, phương pháp hoặc kết quả bạn tự khảo sát."
+            ),
+        })
+
+    if lexical < 58.0 and int(sent_stats.get("count") or 0) >= 3:
+        tips.append({
+            "category": "Lặp từ vựng",
+            "severity": "low",
+            "detail": (
+                f"Độ đa dạng từ vựng (MATTR) đạt {lexical:.1f}%. Nên rà lại các đoạn lặp cùng một cấu trúc từ nối "
+                "và bổ sung trích dẫn nguồn học thuật chuẩn xác."
+            ),
+        })
+
+    if starter_rep >= 30.0:
+        tips.append({
+            "category": "Lặp cách mở đầu câu",
+            "severity": "low",
+            "detail": (
+                f"{starter_rep:.1f}% số câu có từ mở đầu giống nhau. Hãy thử liên kết các ý bằng mạch nhân-quả thay vì liệt kê đồng dạng."
+            ),
+        })
+
+    if not tips:
+        if overall_ai_prob < threshold:
+            tips.append({
+                "category": "Văn phong tự nhiên",
+                "severity": "ok",
+                "detail": (
+                    "Bài viết có nhịp điệu câu và vốn từ tự nhiên, chưa thấy cụm từ sáo rỗng đặc trưng của AI. "
+                    "Hãy kiểm tra lại trích dẫn tài liệu tham khảo lần cuối trước khi nộp."
+                ),
+            })
+        else:
+            tips.append({
+                "category": "Rà soát tính nguyên bản",
+                "severity": "medium",
+                "detail": (
+                    "Điểm AI tổng thể vượt ngưỡng cảnh báo. Hãy đối chiếu các đoạn có độ tương đồng cấu trúc cao với tài liệu tham khảo và ghi rõ nguồn trích dẫn."
+                ),
+            })
+
+    return tips[:5]
 
 
 # ==============================================================================

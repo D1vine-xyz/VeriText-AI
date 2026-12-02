@@ -131,6 +131,36 @@ class TestTextForensics(unittest.TestCase):
         self.assertEqual(sents[3], "2. Kết luận")
         self.assertEqual(len(sents), 5)
 
+    def test_09_domain_whitelist_and_student_coach(self):
+        """Từ điển thuật ngữ miễn trừ (Domain Whitelist) loại đúng cụm chuyên ngành khỏi AI Clichés & sinh gợi ý Sinh viên."""
+        vi_text = (
+            "Nghiên cứu tập trung tối ưu hóa hiệu suất của thuật toán lập lịch trong hệ thống phân tán. "
+            "Không thể phủ nhận rằng giải pháp này mang lại nhiều lợi ích vượt trội trong thực tế."
+        )
+        raw_xai = tfx.analyze_linguistic_xai(vi_text, language="vi")
+        raw_phrases = {c["phrase"] for c in raw_xai["ai_cliches"]}
+        self.assertIn("tối ưu hóa hiệu suất", raw_phrases)
+        self.assertIn("không thể phủ nhận", raw_phrases)
+
+        wl_xai = tfx.analyze_linguistic_xai(
+            vi_text,
+            language="vi",
+            domain_whitelist=["tối ưu hóa hiệu suất"],
+        )
+        wl_phrases = {c["phrase"] for c in wl_xai["ai_cliches"]}
+        self.assertNotIn("tối ưu hóa hiệu suất", wl_phrases)
+        self.assertIn("không thể phủ nhận", wl_phrases)
+        self.assertIn("tối ưu hóa hiệu suất", wl_xai["whitelisted_excluded"])
+
+        tips = tfx.build_student_self_check_tips(
+            overall_ai_prob=0.82,
+            xai_metrics=wl_xai,
+            sentences=[{"sentence_index": 1, "highlight_color": "red", "ai_probability": 0.88}],
+            threshold=0.5,
+        )
+        self.assertGreaterEqual(len(tips), 1)
+        self.assertTrue(any("Câu #1" in t["detail"] for t in tips))
+
 
 if __name__ == "__main__":
     unittest.main()

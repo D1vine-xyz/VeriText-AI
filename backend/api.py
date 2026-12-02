@@ -183,6 +183,7 @@ class WebDetectRequest(BaseModel):
     strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
     filter_references: bool = Field(default=False, description="Bỏ qua phần Tài liệu tham khảo cuối bài")
+    class_code: Optional[str] = Field(default=None, max_length=60, description="Mã lớp học phần gắn với lượt quét")
 
 
 class SentenceAnalysisRequest(BaseModel):
@@ -198,6 +199,7 @@ class SentenceAnalysisRequest(BaseModel):
     strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
     filter_references: bool = Field(default=False, description="Bỏ qua phần Tài liệu tham khảo cuối bài")
+    class_code: Optional[str] = Field(default=None, max_length=60, description="Mã lớp học phần gắn với lượt quét")
 
 
 class BatchDetectRequest(BaseModel):
@@ -254,6 +256,28 @@ class ResetPasswordRequest(BaseModel):
     otp_code: str = Field(..., min_length=6, max_length=12, description="Mã xác nhận OTP 6 chữ số")
     new_password: str = Field(..., min_length=6, max_length=72, description="Mật khẩu mới (6-72 ký tự)")
     confirm_password: Optional[str] = Field(default=None, max_length=72, description="Xác nhận mật khẩu mới")
+
+
+class UpdatePreferencesRequest(BaseModel):
+    default_threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95, description="Ngưỡng chấm mặc định cá nhân (0.05 - 0.95)")
+    default_filter_quotes: Optional[bool] = Field(default=None, description="Mặc định bỏ qua trích dẫn trong ngoặc kép")
+    default_filter_references: Optional[bool] = Field(default=None, description="Mặc định bỏ qua mục Tài liệu tham khảo")
+    default_language: Optional[str] = Field(default=None, description="Ngôn ngữ ưu tiên: auto / vi / en")
+    domain_whitelist: Optional[List[str]] = Field(default=None, description="Danh sách thuật ngữ chuyên ngành miễn trừ khỏi văn mẫu AI")
+    theme: Optional[str] = Field(default=None, description="Giao diện mặc định: system / dark / light")
+    reading_font_size: Optional[str] = Field(default=None, description="Cỡ chữ đọc bài: standard / large")
+    default_result_view: Optional[str] = Field(default=None, description="Kiểu xem kết quả mặc định: sentences / summary")
+    quick_comment_templates: Optional[List[str]] = Field(default=None, description="Danh sách mẫu lời phê nhanh cá nhân của giảng viên")
+
+
+class UpdateScanReviewRequest(BaseModel):
+    review_status: Optional[str] = Field(default="", description="Trạng thái duyệt: approved / revise / interview / ''")
+    teacher_note: Optional[str] = Field(default="", max_length=2000, description="Lời phê / nhận xét của giảng viên")
+    class_code: Optional[str] = Field(default=None, max_length=60, description="Gán hoặc cập nhật mã lớp học phần")
+
+
+class TogglePinRequest(BaseModel):
+    is_pinned: bool = Field(..., description="Trạng thái ghim/đánh dấu sao bài quét")
 
 
 # ==============================================================================
@@ -374,6 +398,33 @@ def update_my_profile(
         return _build_auth_response(updated, "Cập nhật hồ sơ thành công!")
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@app.get("/api/v1/auth/preferences", tags=["Authentication"])
+def get_my_preferences(current_user: Dict[str, Any] = Depends(auth.get_current_user)):
+    """Lấy toàn bộ cấu hình cá nhân hoá (ngưỡng mặc định, từ điển miễn trừ, cỡ chữ, mẫu lời phê)."""
+    user = db.get_user_by_id(current_user["id"])
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Người dùng không tồn tại.")
+    return {"preferences": user.get("preferences") or {}}
+
+
+@app.put("/api/v1/auth/preferences", tags=["Authentication"])
+def update_my_preferences(
+    req: UpdatePreferencesRequest,
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Lưu đồng bộ cấu hình cá nhân hoá của người dùng vào SQL Server VeriTextAI."""
+    patch = req.model_dump(exclude_none=True)
+    updated = db.update_user_preferences(current_user["id"], patch)
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Người dùng không tồn tại.")
+    return {
+        "success": True,
+        "message": "Đã lưu cấu hình cá nhân hoá vào SQL Server!",
+        "preferences": updated.get("preferences") or {},
+        "user": updated,
+    }
 
 
 @app.post("/api/v1/auth/change-password", tags=["Authentication"])
@@ -630,12 +681,23 @@ def _execute_full_analysis_and_save(
     batch_id: Optional[int] = None,
     student_label: Optional[str] = None,
     ocr_report: Optional[Dict[str, Any]] = None,
+    class_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Helper dùng chung: Tiền kiểm Anti-Bypass -> Lọc học thuật -> Suy luận Song ngữ (AI + Cấp câu)
-    -> Phân tích bằng chứng XAI -> Phân loại 4 cấp độ -> Lưu SQL Server VeriTextAI.
+    -> Phân tích bằng chứng XAI (kèm Từ điển chuyên ngành miễn trừ cá nhân) -> Phân loại 4 cấp độ -> Lưu SQL Server VeriTextAI.
     """
     t0 = time.time()
+
+    # Tải Từ điển thuật ngữ miễn trừ cá nhân nếu người dùng đã đăng nhập
+    user_whitelist: List[str] = []
+    if current_user and current_user.get("id"):
+        try:
+            full_user = db.get_user_by_id(int(current_user["id"]))
+            if full_user and isinstance(full_user.get("preferences"), dict):
+                user_whitelist = list(full_user["preferences"].get("domain_whitelist") or [])
+        except Exception:
+            user_whitelist = []
 
     # 1. Ngưỡng & Tiền kiểm tra Anti-Bypass (phát hiện + khôi phục văn bản sạch)
     eff_threshold, preset_label = tfx.resolve_threshold(threshold, strictness_preset)
@@ -664,14 +726,24 @@ def _execute_full_analysis_and_save(
         force_language=detected_lang,
     )
 
-    # 4. Phân tích bằng chứng ngôn ngữ học (XAI) & phân loại 4 mức can thiệp
-    xai_metrics = tfx.analyze_linguistic_xai(eval_text, language=detected_lang)
+    # 4. Phân tích bằng chứng ngôn ngữ học (XAI) & phân loại 4 mức can thiệp + gợi ý tự rà soát
+    xai_metrics = tfx.analyze_linguistic_xai(
+        eval_text,
+        language=detected_lang,
+        domain_whitelist=user_whitelist,
+    )
     authorship_tier = tfx.classify_authorship_tier(
         overall_ai_prob=overall_pred["ai_probability"],
         sentences=sentences,
         threshold=eff_threshold,
         has_bypass_warning=bypass_raw["has_bypass_warning"],
         xai_metrics=xai_metrics,
+    )
+    self_check_tips = tfx.build_student_self_check_tips(
+        overall_ai_prob=overall_pred["ai_probability"],
+        xai_metrics=xai_metrics,
+        sentences=sentences,
+        threshold=eff_threshold,
     )
 
     total_time_ms = round((time.time() - t0) * 1000, 2)
@@ -731,6 +803,7 @@ def _execute_full_analysis_and_save(
         batch_id=batch_id,
         student_label=student_label,
         risk_level=risk_level,
+        class_code=class_code,
     )
 
     overall_pred["preset_used"] = preset_label
@@ -744,6 +817,10 @@ def _execute_full_analysis_and_save(
     return {
         "scan_id": scan_id,
         "audit_code": audit_code,
+        "class_code": (class_code or "").strip(),
+        "review_status": "",
+        "teacher_note": "",
+        "is_pinned": False,
         "saved_by_user": bool(current_user),
         "saved_user_name": current_user.get("full_name") if current_user else None,
         "overall": overall_pred,
@@ -753,6 +830,7 @@ def _execute_full_analysis_and_save(
         "filter_report": filter_public,
         "ocr_report": ocr_report,
         "xai_metrics": xai_metrics,
+        "self_check_tips": self_check_tips,
         "sentence_summary": {
             "total_sentences": len(sentences),
             "ai_hotspots_red": red_count,
@@ -796,6 +874,7 @@ async def detect_sentences(
             filter_quotes=req.filter_quotes,
             filter_references=req.filter_references,
             current_user=current_user,
+            class_code=req.class_code,
         )
     except Exception as e:
         raise HTTPException(
@@ -822,6 +901,7 @@ async def detect_web(
             strictness_preset=req.strictness_preset,
             filter_quotes=req.filter_quotes,
             filter_references=req.filter_references,
+            class_code=req.class_code,
         ),
         current_user=current_user,
     )
@@ -834,6 +914,8 @@ async def detect_uploaded_file(
     strictness_preset: Optional[str] = Form(None),
     filter_quotes: bool = Form(False),
     filter_references: bool = Form(False),
+    language: Optional[str] = Form(None),
+    class_code: Optional[str] = Form(None),
     current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
 ):
     """
@@ -889,8 +971,10 @@ async def detect_uploaded_file(
         strictness_preset=strictness_preset,
         filter_quotes=filter_quotes,
         filter_references=filter_references,
+        language=(language if language in ("vi", "en") else None),
         current_user=current_user,
         ocr_report=ocr_report if ocr_report["ocr_used"] else None,
+        class_code=class_code,
     )
     res["filename"] = file.filename
     res["extracted_text"] = extracted_text
@@ -948,6 +1032,9 @@ def get_scan_history(
     language: Optional[str] = Query(None, description="Lọc ngôn ngữ: 'vi' hoặc 'en'"),
     verdict: Optional[str] = Query(None, description="Lọc nhãn: 'AI-generated' hoặc 'Human-written'"),
     bypass_only: bool = Query(False, description="Chỉ lấy các bài phát hiện tiểu xảo Anti-Bypass"),
+    class_code: Optional[str] = Query(None, description="Lọc theo mã lớp học phần"),
+    review_status: Optional[str] = Query(None, description="Lọc theo trạng thái duyệt: approved / revise / interview / unreviewed"),
+    pinned_only: bool = Query(False, description="Chỉ lấy các bài đã ghim sao"),
     current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
 ):
     """Lấy danh sách các lần thẩm định từ CSDL Microsoft SQL Server theo RBAC kèm tìm kiếm & lọc."""
@@ -962,6 +1049,9 @@ def get_scan_history(
         language=language,
         verdict=verdict,
         bypass_only=bypass_only,
+        class_code=class_code,
+        review_status=review_status,
+        pinned_only=pinned_only,
     )
     for it in items:
         it["audit_code"] = auth.compute_audit_code(
@@ -970,6 +1060,16 @@ def get_scan_history(
             word_count=it["word_count"],
         )
     return {"total": len(items), "history": items, "current_user": current_user}
+
+
+@app.get("/api/v1/classes/summary", tags=["History"])
+def get_classes_scan_summary(
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+):
+    """Thống kê số bài đã chấm & tỷ lệ AI trung bình theo từng lớp học phần (RBAC)."""
+    user_id = current_user["id"] if current_user else None
+    role = current_user["role"] if current_user else None
+    return {"classes": db.get_class_summaries(user_id=user_id, role=role)}
 
 
 @app.get("/api/v1/history/{scan_id}", tags=["History"])
@@ -988,7 +1088,53 @@ def get_scan_detail(
         ai_probability=item["ai_probability"],
         word_count=item["word_count"],
     )
+    item["self_check_tips"] = tfx.build_student_self_check_tips(
+        overall_ai_prob=float(item.get("ai_probability") or 0.0),
+        xai_metrics=item.get("xai_metrics"),
+        sentences=(item.get("details") or {}).get("sentences") or [],
+    )
     return item
+
+
+@app.patch("/api/v1/history/{scan_id}/review", tags=["History"])
+def save_teacher_review(
+    scan_id: int,
+    req: UpdateScanReviewRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên ghi trạng thái duyệt & lời phê cho lượt quét (lưu SQL Server và đồng bộ ra PDF QR)."""
+    full_user = db.get_user_by_id(current_user["id"]) or current_user
+    org_parts = [p for p in [full_user.get("department_name"), full_user.get("school_name")] if p]
+    reviewer_org = " — ".join(org_parts)
+    try:
+        updated = db.update_scan_review(
+            scan_id=scan_id,
+            reviewer_name=full_user.get("full_name") or "Giảng viên",
+            reviewer_org=reviewer_org,
+            review_status=req.review_status,
+            teacher_note=req.teacher_note,
+            class_code=req.class_code,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét để đánh giá.")
+    return {"success": True, "message": "Đã lưu đánh giá và lời phê vào biên bản!", "review": updated}
+
+
+@app.patch("/api/v1/history/{scan_id}/pin", tags=["History"])
+def toggle_scan_bookmark(
+    scan_id: int,
+    req: TogglePinRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+):
+    """Đánh dấu sao (ghim) hoặc bỏ ghim một lượt quét quan trọng (kiểm tra RBAC)."""
+    user_id = current_user["id"] if current_user else None
+    role = current_user["role"] if current_user else None
+    result = db.toggle_scan_pin(scan_id=scan_id, is_pinned=req.is_pinned, user_id=user_id, role=role)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét hoặc bạn không có quyền ghim.")
+    return {"success": True, "scan_id": scan_id, "is_pinned": result}
 
 
 @app.delete("/api/v1/history/{scan_id}", tags=["History"])
@@ -1112,6 +1258,7 @@ def verify_audit_certificate(audit_code: str):
 @app.post("/api/v1/classroom/batch-scan", tags=["Classroom Grading"])
 async def classroom_batch_scan(
     batch_name: str = Form("Đợt chấm bài lớp học", max_length=200),
+    class_code: Optional[str] = Form(None),
     threshold: float = Form(0.5, ge=0.0, le=1.0),
     strictness_preset: Optional[str] = Form(None),
     filter_quotes: bool = Form(False),
@@ -1170,9 +1317,11 @@ async def classroom_batch_scan(
         )
 
     def _run_classroom_pipeline():
+        clean_cc = (class_code or "").strip()[:60] or None
         batch_id = db.create_classroom_batch(
             teacher_id=current_user["id"],
             batch_name=batch_name.strip() or "Đợt chấm bài lớp học",
+            class_code=clean_cc,
         )
 
         high_risk = 0
@@ -1206,6 +1355,7 @@ async def classroom_batch_scan(
                     batch_id=batch_id,
                     student_label=doc["student_label"],
                     ocr_report=doc_ocr_report,
+                    class_code=clean_cc,
                 )
                 r_level = res["risk_level"]
                 if r_level == "high":

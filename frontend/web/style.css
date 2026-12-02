@@ -7308,6 +7308,530 @@ textarea.main-textarea::placeholder {
   margin-top: -4px;
 }
 
+/* ==============================================================================
+   PHASE 1 PERSONALIZATION: PREFERENCES, CLASS SELECTORS, ROLE PANELS & FONT SIZE
+============================================================================== */
+[data-reading-size="large"] textarea.main-textarea {
+  font-size: 17.5px;
+  line-height: 1.78;
+}
+
+[data-reading-size="large"] .annotated-doc-box,
+[data-reading-size="large"] .sentence-item {
+  font-size: 16.5px;
+  line-height: 1.85;
+}
+
+[data-reading-size="large"] .xai-bullet-list li,
+[data-reading-size="large"] .student-coach-detail,
+[data-reading-size="large"] .teacher-note-textarea {
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+.inline-meta-select {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 175px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.inline-meta-select:hover,
+.inline-meta-select:focus {
+  border-color: var(--text-muted);
+  outline: none;
+}
+
+.drawer-range-input {
+  width: 100%;
+  margin: 8px 0 6px;
+  accent-color: var(--accent-emerald, #10B981);
+  cursor: pointer;
+}
+
+.drawer-pref-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.drawer-pref-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-sub);
+  cursor: pointer;
+}
+
+.drawer-pref-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.drawer-input-compact {
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+
+.drawer-seg-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+}
+
+.drawer-seg-btn {
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.drawer-seg-btn.active {
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .drawer-seg-btn.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+}
+
+.drawer-tool-hint {
+  margin: 4px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.drawer-whitelist-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.drawer-whitelist-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer-whitelist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.whitelist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.whitelist-chip-del {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.whitelist-chip-del:hover {
+  color: #EF4444;
+}
+
+.sb-class-live-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-sub);
+  font-family: var(--font-mono);
+}
+
+/* Role-Adaptive Evaluation & Student Coach Panels */
+.role-panel-card {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+}
+
+.role-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.role-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.role-panel-title-group h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text-main);
+}
+
+.role-class-pill,
+.coach-subtitle-tag {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  color: var(--text-sub);
+}
+
+.review-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.review-status-pill.status-approved {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10B981;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.review-status-pill.status-revise {
+  background: rgba(245, 158, 11, 0.12);
+  color: #D97706;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.review-status-pill.status-interview {
+  background: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.review-status-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.review-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-sub);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.review-status-btn:hover {
+  border-color: var(--text-muted);
+  color: var(--text-main);
+}
+
+.review-status-btn.active[data-review-status="approved"] {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #10B981;
+  font-weight: 600;
+}
+
+.review-status-btn.active[data-review-status="revise"] {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #F59E0B;
+  font-weight: 600;
+}
+
+.review-status-btn.active[data-review-status="interview"] {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #EF4444;
+  font-weight: 600;
+}
+
+.quick-templates-wrap {
+  margin-bottom: 12px;
+}
+
+.quick-templates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.quick-templates-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tpl-chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-sub);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.tpl-chip-apply {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tpl-chip-apply:hover {
+  color: var(--text-main);
+}
+
+.tpl-chip-del {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tpl-chip-del:hover {
+  color: #EF4444;
+}
+
+.teacher-add-tpl-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.teacher-add-tpl-row .auth-input {
+  flex: 1;
+}
+
+.teacher-note-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  resize: vertical;
+  transition: border-color 0.15s ease;
+}
+
+.teacher-note-textarea:focus {
+  outline: none;
+  border-color: var(--text-muted);
+}
+
+.teacher-review-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.teacher-review-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.btn-save-review {
+  padding: 8px 16px;
+  font-size: 13px;
+}
+
+/* Student Self-Check Coach & Read-only Teacher Feedback */
+.student-teacher-feedback {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+}
+
+.student-feedback-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.student-feedback-note {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-main);
+}
+
+.student-feedback-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.student-coach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-coach-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+}
+
+.student-coach-item .ui-dot {
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.student-coach-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.student-coach-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.student-coach-detail {
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--text-sub);
+}
+
+.batch-form-grid-3 {
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) 1fr minmax(210px, 250px);
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .batch-form-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.history-class-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  color: var(--text-main);
+}
+
+.history-review-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.history-review-mini.status-approved {
+  color: #10B981;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.history-review-mini.status-revise {
+  color: #D97706;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.history-review-mini.status-interview {
+  color: #EF4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+
 /* 8. Accessibility: Respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   .vt-reveal {

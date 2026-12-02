@@ -238,6 +238,14 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
             Paragraph(f"{xml_escape(str(author_name)[:26])} ({proc_time} ms)", body_style),
         ],
     ]
+    class_code_meta = str(scan_data.get("class_code") or "").strip()
+    if class_code_meta:
+        meta_inner_data.append([
+            Paragraph("<b>Lớp học phần:</b>", body_style),
+            Paragraph(xml_escape(class_code_meta[:40]), body_bold),
+            Paragraph("<b>Ngôn ngữ:</b>", body_style),
+            Paragraph("Tiếng Việt" if is_vi else "Tiếng Anh", body_style),
+        ])
     meta_inner_table = Table(meta_inner_data, colWidths=[78, 145, 72, 136])
     meta_inner_table.setStyle(TableStyle([
         ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
@@ -569,11 +577,63 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         ]))
         story.append(sent_table)
 
-    # 6. Đoạn văn bản mẫu thẩm định (Text Excerpt)
+    # 6. Nhận xét & Phê duyệt chính thức của Giảng viên (nếu giảng viên đã đánh giá bài nộp)
+    review_status = str(scan_data.get("review_status") or "").strip().lower()
+    teacher_note = str(scan_data.get("teacher_note") or "").strip()
+    reviewed_by = str(scan_data.get("reviewed_by") or "").strip()
+    reviewed_by_org = str(scan_data.get("reviewed_by_org") or "").strip()
+    reviewed_at = str(scan_data.get("reviewed_at") or "").strip()
+    section_idx = 4
+    if review_status or teacher_note:
+        status_map = {
+            "approved": ("ĐẠT YÊU CẦU HỌC THUẬT", "#047857", "#ECFDF5", "#6EE7B7"),
+            "revise": ("CẦN CHỈNH SỬA LẠI BÀI VIẾT", "#B45309", "#FFFBEB", "#FCD34D"),
+            "interview": ("YÊU CẦU GIẢI TRÌNH TRỰC TIẾP", "#B91C1C", "#FEF2F2", "#FCA5A5"),
+        }
+        st_label, st_color, st_bg, st_border = status_map.get(
+            review_status,
+            ("ĐÃ GHI NHẬN ĐÁNH GIÁ", "#1E293B", "#F8FAFC", "#CBD5E1"),
+        )
+        story.append(Spacer(1, 10))
+        story.append(Paragraph(f"<b>{section_idx}. Nhận Xét &amp; Phê Duyệt Của Giảng Viên</b>", section_heading))
+        section_idx += 1
+
+        meta_line_parts = []
+        if reviewed_by:
+            meta_line_parts.append(f"<b>Giảng viên:</b> {xml_escape(reviewed_by)}")
+        if reviewed_by_org:
+            meta_line_parts.append(f"<b>Đơn vị:</b> {xml_escape(reviewed_by_org)}")
+        if class_code_meta:
+            meta_line_parts.append(f"<b>Lớp học phần:</b> {xml_escape(class_code_meta)}")
+        if reviewed_at:
+            meta_line_parts.append(f"<b>Thời điểm:</b> {xml_escape(reviewed_at)}")
+
+        review_rows = [
+            [Paragraph(f"<b>Trạng thái duyệt:</b> <font color='{st_color}'><b>{st_label}</b></font>", body_style)]
+        ]
+        if meta_line_parts:
+            review_rows.append([Paragraph(" &nbsp;|&nbsp; ".join(meta_line_parts), body_style)])
+        if teacher_note:
+            review_rows.append([
+                Paragraph(f"<b>Lời phê / Nhận xét:</b> {_safe_pdf_text(teacher_note, max_len=1500)}", body_style)
+            ])
+
+        review_table = Table(review_rows, colWidths=[515])
+        review_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(st_bg)),
+            ("BOX", (0, 0), (-1, -1), 0.9, colors.HexColor(st_border)),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(review_table)
+
+    # 7. Đoạn văn bản mẫu thẩm định (Text Excerpt)
     full_text = scan_data.get("full_text") or scan_data.get("text_snippet") or ""
     if full_text:
         story.append(Spacer(1, 10))
-        story.append(Paragraph("<b>4. Trích Đoạn Văn Bản Được Thẩm Định</b>", section_heading))
+        story.append(Paragraph(f"<b>{section_idx}. Trích Đoạn Văn Bản Được Thẩm Định</b>", section_heading))
         excerpt = _safe_pdf_text(full_text, max_len=700)
         quote_p = Paragraph(f"<i>\"{excerpt}\"</i>", body_style)
         quote_table = Table([[quote_p]], colWidths=[515])

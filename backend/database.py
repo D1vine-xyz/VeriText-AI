@@ -115,6 +115,7 @@ def init_db(force: bool = False):
             ("class_name", "NVARCHAR(120) NULL"),
             ("managed_classes", "NVARCHAR(MAX) NULL"),
             ("default_preset", "NVARCHAR(30) NULL"),
+            ("preferences", "NVARCHAR(MAX) NULL"),
         ]:
             cursor.execute(f"""
                 IF COL_LENGTH('users', '{col_name}') IS NULL
@@ -203,6 +204,7 @@ def init_db(force: bool = False):
         for col_name, col_def in [
             ("bypass_count", "INT NOT NULL DEFAULT 0"),
             ("avg_ai_probability", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("class_code", "NVARCHAR(60) NULL"),
         ]:
             cursor.execute(f"""
                 IF COL_LENGTH('classroom_batches', '{col_name}') IS NULL
@@ -215,6 +217,13 @@ def init_db(force: bool = False):
             ("batch_id", "INT NULL"),
             ("student_label", "NVARCHAR(255) NULL"),
             ("risk_level", "NVARCHAR(20) NULL"),
+            ("class_code", "NVARCHAR(60) NULL"),
+            ("review_status", "NVARCHAR(30) NULL"),
+            ("teacher_note", "NVARCHAR(MAX) NULL"),
+            ("reviewed_by", "NVARCHAR(255) NULL"),
+            ("reviewed_by_org", "NVARCHAR(255) NULL"),
+            ("reviewed_at", "DATETIME2 NULL"),
+            ("is_pinned", "BIT NOT NULL DEFAULT 0"),
         ]:
             cursor.execute(f"""
                 IF COL_LENGTH('detection_history', '{col_name}') IS NULL
@@ -227,6 +236,12 @@ def init_db(force: bool = False):
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_detection_history_batch_id' AND object_id = OBJECT_ID('detection_history'))
             BEGIN
                 CREATE INDEX IX_detection_history_batch_id ON detection_history(batch_id);
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_detection_history_class_code' AND object_id = OBJECT_ID('detection_history'))
+            BEGIN
+                CREATE INDEX IX_detection_history_class_code ON detection_history(class_code, id DESC);
             END;
         """)
         conn.commit()
@@ -319,6 +334,114 @@ def _parse_managed_classes(raw_val: Any) -> List[Dict[str, Any]]:
             "preset": preset,
         })
     return cleaned
+
+
+DEFAULT_QUICK_COMMENTS: List[str] = [
+    "Bài làm đạt yêu cầu học thuật, lập luận rõ ràng và văn phong tự nhiên.",
+    "Đề nghị tự viết lại các đoạn được đánh dấu đỏ bằng diễn đạt cá nhân kèm dẫn chứng cụ thể.",
+    "Mời sinh viên trao đổi trực tiếp với giảng viên để giải trình quy trình thực hiện và nguồn tài liệu.",
+    "Cần bổ sung trích dẫn nguồn chuẩn xác và kiểm tra lại mục Tài liệu tham khảo.",
+]
+
+VALID_REVIEW_STATUSES = {"approved", "revise", "interview", ""}
+
+
+def _parse_user_preferences(raw_val: Any, default_preset: Optional[str] = "balanced") -> Dict[str, Any]:
+    """Chuẩn hóa đối tượng cấu hình cá nhân hoá (preferences) từ JSON lưu trong SQL Server."""
+    preset_thresh_map = {"strict": 0.30, "balanced": 0.50, "lenient": 0.70}
+    fallback_thresh = preset_thresh_map.get((default_preset or "balanced").strip().lower(), 0.50)
+
+    defaults: Dict[str, Any] = {
+        "default_threshold": fallback_thresh,
+        "default_filter_quotes": False,
+        "default_filter_references": False,
+        "default_language": "auto",
+        "domain_whitelist": [],
+        "theme": "system",
+        "reading_font_size": "standard",
+        "default_result_view": "sentences",
+        "quick_comment_templates": list(DEFAULT_QUICK_COMMENTS),
+    }
+
+    parsed: Dict[str, Any] = {}
+    if isinstance(raw_val, dict):
+        parsed = raw_val
+    elif isinstance(raw_val, str) and raw_val.strip():
+        try:
+            loaded = json.loads(raw_val)
+            if isinstance(loaded, dict):
+                parsed = loaded
+        except Exception:
+            parsed = {}
+
+    # 1. Ngưỡng mặc định (0.05 .. 0.95)
+    try:
+        t_val = float(parsed.get("default_threshold", defaults["default_threshold"]))
+        if t_val > 1.0:
+            t_val = t_val / 100.0
+        t_val = round(max(0.05, min(0.95, t_val)), 2)
+    except Exception:
+        t_val = defaults["default_threshold"]
+
+    # 2. Ngôn ngữ, giao diện, cỡ chữ, chế độ xem
+    lang = str(parsed.get("default_language", "auto")).strip().lower()
+    if lang not in ("auto", "vi", "en"):
+        lang = "auto"
+
+    theme = str(parsed.get("theme", "system")).strip().lower()
+    if theme not in ("system", "dark", "light"):
+        theme = "system"
+
+    font_size = str(parsed.get("reading_font_size", "standard")).strip().lower()
+    if font_size not in ("standard", "large"):
+        font_size = "standard"
+
+    result_view = str(parsed.get("default_result_view", "sentences")).strip().lower()
+    if result_view not in ("sentences", "summary"):
+        result_view = "sentences"
+
+    # 3. Từ điển thuật ngữ chuyên ngành miễn trừ (tối đa 60 cụm từ)
+    raw_wl = parsed.get("domain_whitelist", [])
+    if isinstance(raw_wl, str):
+        raw_wl = [p.strip() for p in re.split(r"[,;\n]+", raw_wl) if p.strip()]
+    wl_clean: List[str] = []
+    seen_wl = set()
+    if isinstance(raw_wl, list):
+        for item in raw_wl:
+            s = str(item or "").strip()[:80]
+            k = s.lower()
+            if len(s) >= 2 and k not in seen_wl:
+                seen_wl.add(k)
+                wl_clean.append(s)
+            if len(wl_clean) >= 60:
+                break
+
+    # 4. Mẫu lời phê nhanh cá nhân (tối đa 12 mẫu)
+    raw_tpl = parsed.get("quick_comment_templates")
+    if isinstance(raw_tpl, list):
+        tpl_clean: List[str] = []
+        seen_tpl = set()
+        for item in raw_tpl:
+            s = str(item or "").strip()[:280]
+            if len(s) >= 3 and s.lower() not in seen_tpl:
+                seen_tpl.add(s.lower())
+                tpl_clean.append(s)
+            if len(tpl_clean) >= 12:
+                break
+    else:
+        tpl_clean = list(DEFAULT_QUICK_COMMENTS)
+
+    return {
+        "default_threshold": t_val,
+        "default_filter_quotes": bool(parsed.get("default_filter_quotes", False)),
+        "default_filter_references": bool(parsed.get("default_filter_references", False)),
+        "default_language": lang,
+        "domain_whitelist": wl_clean,
+        "theme": theme,
+        "reading_font_size": font_size,
+        "default_result_view": result_view,
+        "quick_comment_templates": tpl_clean,
+    }
 
 
 def seed_sample_users():
@@ -484,6 +607,7 @@ def create_user(
             "class_name": "",
             "managed_classes": [],
             "default_preset": "balanced",
+            "preferences": _parse_user_preferences(None, "balanced"),
             "created_at": row[1].strftime("%Y-%m-%d %H:%M:%S") if row[1] else "",
             "last_login": row[2].strftime("%Y-%m-%d %H:%M:%S") if row[2] else "",
         }
@@ -497,7 +621,7 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         cursor.execute("""
             SELECT id, email, password_hash, full_name, role, is_active, created_at,
                    auth_provider, google_id, avatar_url,
-                   school_name, department_name, academic_code, class_name, managed_classes, default_preset
+                   school_name, department_name, academic_code, class_name, managed_classes, default_preset, preferences
             FROM users
             WHERE email = ?;
         """, (email_clean,))
@@ -508,7 +632,7 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
         (
             user_id, user_email, pwd_hash, full_name, role, is_active, created_at,
             provider, google_id, avatar_url,
-            school_name, department_name, academic_code, class_name, managed_classes, default_preset,
+            school_name, department_name, academic_code, class_name, managed_classes, default_preset, preferences_raw,
         ) = row
         if not is_active:
             return None
@@ -530,6 +654,7 @@ def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
                 "class_name": class_name or "",
                 "managed_classes": _parse_managed_classes(managed_classes),
                 "default_preset": default_preset or "balanced",
+                "preferences": _parse_user_preferences(preferences_raw, default_preset or "balanced"),
                 "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S") if created_at else "",
                 "last_login": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
@@ -588,18 +713,19 @@ def upsert_google_user(
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
-    """Lấy thông tin người dùng theo ID kèm hồ sơ học thuật & danh sách lớp."""
+    """Lấy thông tin người dùng theo ID kèm hồ sơ học thuật, danh sách lớp & cấu hình cá nhân hoá."""
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT id, email, full_name, role, is_active, created_at,
                    auth_provider, google_id, avatar_url, last_login,
-                   school_name, department_name, academic_code, class_name, managed_classes, default_preset
+                   school_name, department_name, academic_code, class_name, managed_classes, default_preset, preferences
             FROM users WHERE id = ?;
         """, (user_id,))
         row = cursor.fetchone()
         if not row:
             return None
+        preset_val = row[15] or "balanced"
         return {
             "id": row[0],
             "email": row[1],
@@ -616,8 +742,43 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
             "academic_code": row[12] or "",
             "class_name": row[13] or "",
             "managed_classes": _parse_managed_classes(row[14]),
-            "default_preset": row[15] or "balanced",
+            "default_preset": preset_val,
+            "preferences": _parse_user_preferences(row[16], preset_val),
         }
+
+
+def update_user_preferences(user_id: int, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Cập nhật (merge) cấu hình cá nhân hoá của người dùng vào SQL Server."""
+    user = get_user_by_id(user_id)
+    if not user:
+        return None
+
+    merged = dict(user.get("preferences") or _parse_user_preferences(None, user.get("default_preset")))
+    for k, v in (patch or {}).items():
+        if v is not None:
+            merged[k] = v
+
+    normalized = _parse_user_preferences(merged, user.get("default_preset"))
+    prefs_json = json.dumps(normalized, ensure_ascii=False)
+
+    # Đồng bộ ngược default_preset nếu người dùng chọn khớp 30 / 50 / 70%
+    thresh_pct = int(round(normalized["default_threshold"] * 100))
+    synced_preset = (
+        "strict" if thresh_pct == 30
+        else "balanced" if thresh_pct == 50
+        else "lenient" if thresh_pct == 70
+        else user.get("default_preset") or "balanced"
+    )
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET preferences = ?, default_preset = ? WHERE id = ?;",
+            (prefs_json, synced_preset, user_id),
+        )
+        conn.commit()
+
+    return get_user_by_id(user_id)
 
 
 def update_user_profile(
@@ -907,8 +1068,9 @@ def save_scan(
     batch_id: Optional[int] = None,
     student_label: Optional[str] = None,
     risk_level: Optional[str] = None,
+    class_code: Optional[str] = None,
 ) -> int:
-    """Lưu trữ một lượt quét mới vào CSDL SQL Server gắn liền với tài khoản (và đợt chấm lớp học nếu có)."""
+    """Lưu trữ một lượt quét mới vào CSDL SQL Server gắn liền với tài khoản (và đợt chấm / lớp học phần nếu có)."""
     snippet = full_text[:180] + ("..." if len(full_text) > 180 else "")
     sentences_data_json = json.dumps(details_json.get("sentences", []), ensure_ascii=False)
     mb_payload = dict(details_json.get("model_breakdown") or {})
@@ -927,6 +1089,7 @@ def save_scan(
     safe_title = str(title or safe_filename or "Văn bản không tên").strip()[:255]
     safe_confidence = str(confidence or "")[:100]
     safe_student_label = str(student_label).strip()[:120] if student_label else None
+    safe_class_code = str(class_code).strip()[:60] if class_code and str(class_code).strip() else None
 
     with get_connection() as conn:
         cursor = conn.cursor()
@@ -939,11 +1102,11 @@ def save_scan(
                 perplexity_score, burstiness_score,
                 has_bypass_warning, bypass_details,
                 authorship_tier, xai_metrics,
-                batch_id, student_label, risk_level,
+                batch_id, student_label, risk_level, class_code,
                 inference_time_ms
             )
             OUTPUT INSERTED.id
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (
             user_id,
             safe_title,
@@ -968,6 +1131,7 @@ def save_scan(
             batch_id,
             safe_student_label,
             risk_level,
+            safe_class_code,
             round(float(inference_time_ms), 2),
         ))
         inserted_id = cursor.fetchone()[0]
@@ -984,6 +1148,9 @@ def get_history(
     language: Optional[str] = None,
     verdict: Optional[str] = None,
     bypass_only: bool = False,
+    class_code: Optional[str] = None,
+    review_status: Optional[str] = None,
+    pinned_only: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Truy xuất danh sách lịch sử thẩm định theo phân quyền RBAC kết hợp tìm kiếm & lọc đa tiêu chí:
@@ -998,7 +1165,8 @@ def get_history(
                 SELECT h.id, h.created_at, h.title, h.text_snippet, h.word_count, h.char_count,
                        h.ai_probability, h.label, h.confidence, h.inference_time_ms,
                        h.language, h.perplexity_score, h.burstiness_score, h.has_bypass_warning,
-                       u.full_name as author_name, u.role as author_role, h.authorship_tier
+                       u.full_name as author_name, u.role as author_role, h.authorship_tier,
+                       h.class_code, h.review_status, h.teacher_note, h.reviewed_by, h.reviewed_at, h.is_pinned
                 FROM detection_history h
                 LEFT JOIN users u ON h.user_id = u.id
         """
@@ -1030,9 +1198,9 @@ def get_history(
                 params.extend([int(q_raw.lstrip("#")), like_pat, like_pat])
             else:
                 conditions.append(
-                    "(h.title LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR h.student_label LIKE ? ESCAPE '\\')"
+                    "(h.title LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR h.student_label LIKE ? ESCAPE '\\' OR h.class_code LIKE ? ESCAPE '\\')"
                 )
-                params.extend([like_pat, like_pat, like_pat])
+                params.extend([like_pat, like_pat, like_pat, like_pat])
 
         if language in ("vi", "en"):
             conditions.append("h.language = ?")
@@ -1045,12 +1213,27 @@ def get_history(
         if bypass_only:
             conditions.append("h.has_bypass_warning = 1")
 
+        if class_code and class_code.strip():
+            conditions.append("h.class_code = ?")
+            params.append(class_code.strip()[:60])
+
+        if review_status and review_status.strip():
+            rs = review_status.strip().lower()
+            if rs == "unreviewed":
+                conditions.append("(h.review_status IS NULL OR h.review_status = '')")
+            elif rs in ("approved", "revise", "interview"):
+                conditions.append("h.review_status = ?")
+                params.append(rs)
+
+        if pinned_only:
+            conditions.append("h.is_pinned = 1")
+
         where_sql = (" WHERE " + " AND ".join(conditions)) if conditions else ""
         query = (
             select_cols
             + where_sql
             + """
-                ORDER BY h.id DESC
+                ORDER BY h.is_pinned DESC, h.id DESC
                 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
             """
         )
@@ -1078,6 +1261,12 @@ def get_history(
                 "author_name": r[14] or "Khách",
                 "author_role": r[15] or "guest",
                 "authorship_tier": r[16] or "",
+                "class_code": r[17] or "",
+                "review_status": r[18] or "",
+                "teacher_note": r[19] or "",
+                "reviewed_by": r[20] or "",
+                "reviewed_at": r[21].strftime("%Y-%m-%d %H:%M:%S") if r[21] else "",
+                "is_pinned": bool(r[22]) if r[22] is not None else False,
             })
         return result
 
@@ -1137,6 +1326,8 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
         created_str = row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else ""
         full_text_val = getattr(row, "full_text", None) or row.text_snippet
         authorship_tier_val = getattr(row, "authorship_tier", None)
+        reviewed_at_raw = getattr(row, "reviewed_at", None)
+        reviewed_at_str = reviewed_at_raw.strftime("%Y-%m-%d %H:%M:%S") if reviewed_at_raw else ""
 
         saved_meta = model_breakdown.get("_meta", {}) if isinstance(model_breakdown, dict) else {}
 
@@ -1167,6 +1358,13 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
             "filter_report": saved_meta.get("filter_report"),
             "ocr_report": saved_meta.get("ocr_report"),
             "detected_model": saved_meta.get("detected_model"),
+            "class_code": getattr(row, "class_code", None) or "",
+            "review_status": getattr(row, "review_status", None) or "",
+            "teacher_note": getattr(row, "teacher_note", None) or "",
+            "reviewed_by": getattr(row, "reviewed_by", None) or "",
+            "reviewed_by_org": getattr(row, "reviewed_by_org", None) or "",
+            "reviewed_at": reviewed_at_str,
+            "is_pinned": bool(getattr(row, "is_pinned", False)),
             "inference_time_ms": row.inference_time_ms,
             "timestamp": created_str,
             "created_at": created_str,
@@ -1182,6 +1380,141 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
                 "authorship_tier": saved_meta.get("authorship_tier"),
             }
         }
+
+
+def update_scan_review(
+    scan_id: int,
+    reviewer_name: str,
+    reviewer_org: str = "",
+    review_status: Optional[str] = None,
+    teacher_note: Optional[str] = None,
+    class_code: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Giảng viên cập nhật trạng thái duyệt, lời phê và mã lớp học phần cho lượt quét."""
+    clean_status = ""
+    if review_status is not None:
+        rs = str(review_status).strip().lower()
+        if rs not in VALID_REVIEW_STATUSES:
+            raise ValueError("Trạng thái duyệt không hợp lệ (chấp nhận: approved, revise, interview hoặc rỗng).")
+        clean_status = rs
+
+    clean_note = str(teacher_note or "").strip()[:2000]
+    clean_reviewer = str(reviewer_name or "Giảng viên").strip()[:255]
+    clean_org = str(reviewer_org or "").strip()[:255]
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, class_code FROM detection_history WHERE id = ?;", (scan_id,))
+        existing = cursor.fetchone()
+        if not existing:
+            return None
+
+        final_class_code = (
+            str(class_code).strip()[:60]
+            if class_code is not None
+            else (existing[1] or "")
+        ) or None
+
+        cursor.execute(
+            """
+            UPDATE detection_history
+            SET review_status = ?,
+                teacher_note = ?,
+                reviewed_by = ?,
+                reviewed_by_org = ?,
+                reviewed_at = GETDATE(),
+                class_code = ?
+            WHERE id = ?;
+            """,
+            (
+                clean_status or None,
+                clean_note or None,
+                clean_reviewer,
+                clean_org or None,
+                final_class_code,
+                int(scan_id),
+            ),
+        )
+        conn.commit()
+
+        return {
+            "scan_id": int(scan_id),
+            "review_status": clean_status,
+            "teacher_note": clean_note,
+            "reviewed_by": clean_reviewer,
+            "reviewed_by_org": clean_org,
+            "class_code": final_class_code or "",
+            "reviewed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+
+def toggle_scan_pin(
+    scan_id: int,
+    is_pinned: bool,
+    user_id: Optional[int] = None,
+    role: Optional[str] = None,
+) -> Optional[bool]:
+    """Đánh dấu sao / ghim lượt quét quan trọng (kiểm tra RBAC chặt chẽ)."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        pin_val = 1 if is_pinned else 0
+        if role in ("teacher", "admin"):
+            cursor.execute("UPDATE detection_history SET is_pinned = ? WHERE id = ?;", (pin_val, int(scan_id)))
+        elif role == "student" and user_id is not None:
+            cursor.execute(
+                "UPDATE detection_history SET is_pinned = ? WHERE id = ? AND user_id = ?;",
+                (pin_val, int(scan_id), int(user_id)),
+            )
+        else:
+            cursor.execute(
+                "UPDATE detection_history SET is_pinned = ? WHERE id = ? AND user_id IS NULL;",
+                (pin_val, int(scan_id)),
+            )
+        conn.commit()
+        if cursor.rowcount <= 0:
+            return None
+        return bool(is_pinned)
+
+
+def get_class_summaries(user_id: Optional[int] = None, role: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """Thống kê số bài đã chấm và tỷ lệ AI trung bình theo từng mã lớp học phần (RBAC)."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        conditions = ["class_code IS NOT NULL AND class_code <> ''"]
+        params: List[Any] = []
+        if role in ("teacher", "admin"):
+            pass
+        elif role == "student" and user_id is not None:
+            conditions.append("user_id = ?")
+            params.append(int(user_id))
+        else:
+            conditions.append("user_id IS NULL")
+
+        where_sql = " WHERE " + " AND ".join(conditions)
+        cursor.execute(
+            f"""
+            SELECT class_code,
+                   COUNT(*) AS total_scans,
+                   AVG(ai_probability) AS avg_ai,
+                   SUM(CASE WHEN label = 'AI-generated' THEN 1 ELSE 0 END) AS ai_cnt
+            FROM detection_history
+            {where_sql}
+            GROUP BY class_code;
+            """,
+            tuple(params),
+        )
+        summary: Dict[str, Dict[str, Any]] = {}
+        for r in cursor.fetchall():
+            code = str(r[0] or "").strip()
+            if not code:
+                continue
+            summary[code] = {
+                "class_code": code,
+                "total_scans": int(r[1] or 0),
+                "avg_ai_pct": round(float(r[2] or 0.0) * 100.0, 1),
+                "ai_count": int(r[3] or 0),
+            }
+        return summary
 
 
 def get_scan_public_verification(scan_id: int) -> Optional[Dict[str, Any]]:
@@ -1288,16 +1621,17 @@ def get_statistics(user_id: Optional[int] = None, role: Optional[str] = None) ->
 # 3. QUẢN LÝ ĐỢT CHẤM BÀI LỚP HỌC (CLASSROOM BATCHES)
 # ==============================================================================
 
-def create_classroom_batch(teacher_id: int, batch_name: str) -> int:
-    """Tạo một đợt chấm bài lớp học mới trong SQL Server."""
+def create_classroom_batch(teacher_id: int, batch_name: str, class_code: Optional[str] = None) -> int:
+    """Tạo một đợt chấm bài lớp học mới trong SQL Server (có thể gắn mã lớp học phần)."""
     clean_name = (batch_name or "Đợt chấm bài lớp học").strip()[:250]
+    clean_code = str(class_code).strip()[:60] if class_code and str(class_code).strip() else None
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO classroom_batches (teacher_id, batch_name)
+            INSERT INTO classroom_batches (teacher_id, batch_name, class_code)
             OUTPUT INSERTED.id
-            VALUES (?, ?);
-        """, (teacher_id, clean_name))
+            VALUES (?, ?, ?);
+        """, (teacher_id, clean_name, clean_code))
         batch_id = cursor.fetchone()[0]
         conn.commit()
         return int(batch_id)
@@ -1343,7 +1677,7 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
         base_sql = """
             SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                    b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                   b.bypass_count, b.avg_ai_probability, b.created_at
+                   b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
             FROM classroom_batches b
             LEFT JOIN users u ON b.teacher_id = u.id
         """
@@ -1372,6 +1706,7 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
                 "bypass_count": int(r[8] or 0),
                 "avg_ai_probability": round(float(r[9] or 0.0), 4),
                 "created_at": r[10].strftime("%Y-%m-%d %H:%M:%S") if r[10] else "",
+                "class_code": r[11] or "",
             })
         return batches
 
@@ -1384,7 +1719,7 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
             cursor.execute("""
                 SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                        b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                       b.bypass_count, b.avg_ai_probability, b.created_at
+                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
                 FROM classroom_batches b
                 LEFT JOIN users u ON b.teacher_id = u.id
                 WHERE b.id = ? AND b.teacher_id = ?;
@@ -1393,7 +1728,7 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
             cursor.execute("""
                 SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                        b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                       b.bypass_count, b.avg_ai_probability, b.created_at
+                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
                 FROM classroom_batches b
                 LEFT JOIN users u ON b.teacher_id = u.id
                 WHERE b.id = ?;
@@ -1447,6 +1782,7 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
             "bypass_count": int(b[8] or 0),
             "avg_ai_probability": round(float(b[9] or 0.0), 4),
             "created_at": b[10].strftime("%Y-%m-%d %H:%M:%S") if b[10] else "",
+            "class_code": b[11] or "",
             "submissions": submissions,
         }
 

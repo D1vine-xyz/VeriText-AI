@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.26">
+  <link rel="stylesheet" href="/static/style.css?v=3.27">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
@@ -293,12 +293,59 @@
         </div>
 
         <div class="drawer-tool-box">
-          <div class="drawer-tool-title">Chế độ chấm mặc định</div>
+          <div class="drawer-tool-head">
+            <span class="drawer-tool-title">Ngưỡng chấm mặc định</span>
+            <span id="sb-pref-threshold-val" class="drawer-check-badge">50%</span>
+          </div>
           <div class="drawer-preset-row" id="sb-default-preset-group">
             <button type="button" class="drawer-preset-btn" data-default-preset="strict">30%</button>
             <button type="button" class="drawer-preset-btn active" data-default-preset="balanced">50%</button>
             <button type="button" class="drawer-preset-btn" data-default-preset="lenient">70%</button>
           </div>
+          <input type="range" id="sb-pref-threshold-range" class="drawer-range-input" min="10" max="90" step="5" value="50" aria-label="Ngưỡng cảnh báo mặc định">
+          <div class="drawer-pref-checks">
+            <label class="drawer-pref-check">
+              <input type="checkbox" id="sb-pref-filter-quotes">
+              <span>Mặc định bỏ trích dẫn "..."</span>
+            </label>
+            <label class="drawer-pref-check">
+              <input type="checkbox" id="sb-pref-filter-refs" checked>
+              <span>Mặc định bỏ Tài liệu tham khảo</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="drawer-tool-box">
+          <div class="drawer-tool-title">Trải nghiệm đọc &amp; Ngôn ngữ</div>
+          <div class="drawer-pref-row">
+            <label for="sb-pref-language">Ngôn ngữ ưu tiên</label>
+            <select id="sb-pref-language" class="drawer-input drawer-input-compact">
+              <option value="auto">Tự động nhận diện</option>
+              <option value="vi">Tiếng Việt (PhoBERT)</option>
+              <option value="en">Tiếng Anh (Ensemble)</option>
+            </select>
+          </div>
+          <div class="drawer-pref-row">
+            <span>Cỡ chữ đọc bài</span>
+            <div class="drawer-seg-toggle" id="sb-pref-font-group">
+              <button type="button" class="drawer-seg-btn active" data-font-size="standard">Tiêu chuẩn</button>
+              <button type="button" class="drawer-seg-btn" data-font-size="large">Lớn dễ đọc</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-tool-box">
+          <div class="drawer-tool-head">
+            <span class="drawer-tool-title">Từ điển thuật ngữ miễn trừ</span>
+            <span id="sb-whitelist-count" class="drawer-check-badge">0</span>
+          </div>
+          <p class="drawer-tool-hint">Các cụm thuật ngữ chuyên ngành ở đây sẽ không bị XAI đánh dấu nhầm là văn mẫu AI.</p>
+          <div class="drawer-whitelist-add">
+            <input type="text" id="sb-whitelist-input" class="drawer-input drawer-input-compact" placeholder="VD: tối ưu hóa hiệu suất" maxlength="80">
+            <button type="button" id="btn-sb-add-whitelist" class="btn-drawer-mini">Thêm</button>
+          </div>
+          <div id="sb-whitelist-chips" class="drawer-whitelist-chips"></div>
+          <button type="button" id="btn-sb-save-prefs" class="btn-drawer-primary" style="width: 100%; margin-top: 8px;">Lưu cấu hình cá nhân</button>
         </div>
 
         <div class="drawer-tool-box">
@@ -416,6 +463,14 @@
             <button type="button" class="preset-pill-btn" data-preset="lenient" data-val="70" title="Bài tập tham khảo: Ngưỡng 70% (Nới lỏng)">Tham khảo (70%)</button>
           </div>
           <div class="filter-toggles-group">
+            <select id="scan-class-select" class="inline-meta-select hidden" title="Gắn lượt kiểm tra này vào Lớp học phần">
+              <option value="">Không gắn lớp</option>
+            </select>
+            <select id="scan-lang-select" class="inline-meta-select" title="Ngôn ngữ phân tích">
+              <option value="auto">Ngôn ngữ: Tự động</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="en">Tiếng Anh</option>
+            </select>
             <label class="filter-checkbox-label" title="Tự động bỏ qua các đoạn trích dẫn nguyên văn dài (>= 8 từ) trong ngoặc kép để tránh chấm oan">
               <input type="checkbox" id="chk-filter-quotes">
               <span>Bỏ trích dẫn "..."</span>
@@ -723,6 +778,75 @@
           </div>
         </div>
 
+        <!-- Role-Adaptive Panel A: Teacher Review & Official Feedback (Synced to PDF QR) -->
+        <div id="teacher-review-card" class="role-panel-card hidden">
+          <div class="role-panel-header">
+            <div class="role-panel-title-group">
+              <h4>Nhận xét &amp; Phê duyệt của Giảng viên</h4>
+              <span id="teacher-review-class-tag" class="role-class-pill hidden"></span>
+            </div>
+            <span id="teacher-review-saved-badge" class="review-status-pill hidden"></span>
+          </div>
+
+          <div class="review-status-group" id="teacher-review-status-group" role="group" aria-label="Trạng thái phê duyệt">
+            <button type="button" class="review-status-btn" data-review-status="approved">
+              <span class="ui-dot ui-dot-green"></span>
+              <span>Đạt yêu cầu</span>
+            </button>
+            <button type="button" class="review-status-btn" data-review-status="revise">
+              <span class="ui-dot ui-dot-amber"></span>
+              <span>Cần chỉnh sửa lại</span>
+            </button>
+            <button type="button" class="review-status-btn" data-review-status="interview">
+              <span class="ui-dot ui-dot-red"></span>
+              <span>Yêu cầu giải trình</span>
+            </button>
+          </div>
+
+          <div class="quick-templates-wrap">
+            <div class="quick-templates-head">
+              <span>Mẫu lời phê nhanh cá nhân</span>
+              <button type="button" id="btn-toggle-add-tpl" class="auth-inline-link">+ Thêm mẫu mới</button>
+            </div>
+            <div id="teacher-quick-templates" class="quick-templates-chips"></div>
+            <div id="teacher-add-tpl-row" class="teacher-add-tpl-row hidden">
+              <input type="text" id="teacher-new-tpl-input" class="auth-input" placeholder="Nhập câu nhận xét hay dùng của bạn..." maxlength="280">
+              <button type="button" id="btn-save-new-tpl" class="btn-action-pill">Lưu mẫu</button>
+            </div>
+          </div>
+
+          <div class="teacher-note-wrap">
+            <textarea id="teacher-note-input" class="teacher-note-textarea" rows="3" maxlength="2000" placeholder="Nhập nhận xét chi tiết cho sinh viên (sẽ được in trực tiếp lên Biên bản PDF có mã QR)..."></textarea>
+          </div>
+
+          <div class="teacher-review-footer">
+            <span id="teacher-review-meta" class="teacher-review-meta">Lời phê được lưu vào SQL Server và in thẳng vào Biên bản PDF khi xuất.</span>
+            <button type="button" id="btn-save-teacher-review" class="btn-submit-main btn-save-review">
+              <span>Lưu đánh giá</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Role-Adaptive Panel B: Student Self-Check Coach & Read-only Lecturer Note -->
+        <div id="student-coach-card" class="role-panel-card hidden">
+          <div id="student-teacher-feedback-box" class="student-teacher-feedback hidden">
+            <div class="student-feedback-head">
+              <strong>Nhận xét từ Giảng viên</strong>
+              <span id="student-feedback-status" class="review-status-pill"></span>
+            </div>
+            <p id="student-feedback-note" class="student-feedback-note"></p>
+            <div id="student-feedback-meta" class="student-feedback-meta"></div>
+          </div>
+
+          <div class="role-panel-header">
+            <div class="role-panel-title-group">
+              <h4>Gợi ý Tự rà soát &amp; Cải thiện Diễn đạt</h4>
+              <span class="coach-subtitle-tag">Dựa trên số liệu phân tích văn bản</span>
+            </div>
+          </div>
+          <div id="student-coach-list" class="student-coach-list"></div>
+        </div>
+
         <!-- Footer Actions with Cryptographic Audit Code, Copy Summary & PDF Export -->
         <div id="result-actions" class="result-footer-actions">
           <button id="btn-copy-audit-code" class="audit-code-pill hidden" type="button" title="Nhấp để kiểm chứng chống giả mạo và sao chép mã">
@@ -869,7 +993,13 @@
               </div>
             </div>
 
-            <div class="batch-form-grid">
+            <div class="batch-form-grid batch-form-grid-3">
+              <div class="batch-field">
+                <label for="batch-class-select">Lớp học phần:</label>
+                <select id="batch-class-select" class="auth-input">
+                  <option value="">Không gắn lớp</option>
+                </select>
+              </div>
               <div class="batch-field">
                 <label for="batch-name-input">Tên môn học / Đợt nộp bài:</label>
                 <input type="text" id="batch-name-input" class="auth-input" placeholder="Ví dụ: Lớp K16 - Kỹ thuật Phần mềm - Tiểu luận giữa kỳ" value="Lớp K16 - Tiểu luận Giữa kỳ">
@@ -1035,6 +1165,9 @@
           </div>
           <div class="history-filter-toolbar">
             <input type="text" id="hist-search-input" class="auth-input hist-search-input" placeholder="Tìm theo tên tài liệu, sinh viên hoặc mã #ID...">
+            <select id="hist-filter-class" class="auth-input hist-select">
+              <option value="">Mọi lớp học</option>
+            </select>
             <select id="hist-filter-lang" class="auth-input hist-select">
               <option value="">Mọi ngôn ngữ</option>
               <option value="vi">Tiếng Việt</option>
@@ -1537,6 +1670,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.22"></script>
+  <script src="/static/app.js?v=3.25"></script>
 </body>
 </html>
