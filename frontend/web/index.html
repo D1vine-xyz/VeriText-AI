@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.20">
+  <link rel="stylesheet" href="/static/style.css?v=3.26">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
@@ -97,7 +97,7 @@
 
   <aside id="academic-rail" class="academic-rail" aria-label="Thanh công cụ cá nhân &amp; học thuật">
     <button type="button" id="rail-avatar-btn" class="rail-avatar-btn" data-drawer-tab="profile" data-tooltip="Hồ sơ &amp; Avatar" title="Hồ sơ cá nhân &amp; Avatar">
-      <span id="rail-avatar-content" class="rail-avatar-content">👤</span>
+      <span id="rail-avatar-content" class="rail-avatar-content">U</span>
       <span class="rail-online-dot" aria-hidden="true"></span>
     </button>
 
@@ -138,7 +138,7 @@
   <section id="academic-drawer" class="academic-drawer" aria-label="Bảng không gian học thuật" aria-hidden="true">
     <div class="drawer-header">
       <div class="drawer-user-summary">
-        <div id="drawer-head-avatar" class="drawer-head-avatar">👤</div>
+        <div id="drawer-head-avatar" class="drawer-head-avatar">U</div>
         <div class="drawer-head-info">
           <div class="drawer-head-name-row">
             <strong id="drawer-head-name">Khách vãng lai</strong>
@@ -387,7 +387,7 @@
         <!-- File selected bar (Revealed when file uploaded) -->
         <div id="file-info" class="file-info-bar hidden">
           <div class="file-info-left">
-            <span>📄</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
             <span id="file-name" class="file-name">document.pdf</span>
             <span id="file-size" class="file-size">(0 KB)</span>
           </div>
@@ -542,11 +542,11 @@
         <!-- Top Verdict Bar -->
         <div class="result-top-bar">
           <div id="verdict-banner" class="verdict-header verdict-ai">
-            <div id="verdict-icon" class="verdict-icon-box">🤖</div>
+            <div id="verdict-icon" class="verdict-icon-box"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg></div>
             <div class="verdict-title-text">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <h3 id="verdict-title" style="margin: 0;">VĂN BẢN DO AI SINH (AI-GENERATED)</h3>
-                <span id="verdict-lang-badge" class="lang-badge" style="background: rgba(37, 99, 235, 0.12); color: #2563eb; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(37, 99, 235, 0.25);">🇬🇧 Tiếng Anh (Ensemble 3 PLMs)</span>
+                <span id="verdict-lang-badge" class="lang-badge" style="background: rgba(37, 99, 235, 0.12); color: #2563eb; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(37, 99, 235, 0.25);">Tiếng Anh (Ensemble 3 PLMs)</span>
               </div>
               <p id="verdict-subtitle">Phát hiện dấu hiệu cú pháp và thống kê đặc trưng của Mô hình Ngôn ngữ Lớn (LLM)</p>
             </div>
@@ -569,7 +569,7 @@
         <!-- Anti-Bypass Alert Banner (Hidden unless anomalies found) -->
         <div id="bypass-warning-banner" class="bypass-warning-banner hidden">
           <div class="bypass-banner-head">
-            <span class="bypass-icon">🚨</span>
+            <span class="bypass-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
             <strong id="bypass-banner-title">CẢNH BÁO TIỂU XẢO QUA MẶT AI (ANTI-BYPASS DETECTED)</strong>
             <span id="bypass-risk-badge" class="bypass-risk-badge">HIGH</span>
           </div>
@@ -579,19 +579,19 @@
 
         <!-- Academic Filter Info Notice -->
         <div id="filter-info-banner" class="filter-info-banner hidden">
-          <span>🧹</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
           <span id="filter-info-text"></span>
         </div>
 
         <!-- OCR Extraction Info Notice -->
         <div id="ocr-info-banner" class="filter-info-banner hidden">
-          <span>📷</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
           <span id="ocr-info-text"></span>
         </div>
 
         <!-- 4-Tier Authorship Classification Box -->
         <div id="authorship-tier-box" class="authorship-tier-box hidden">
-          <span id="authorship-tier-badge" class="authorship-tier-badge">🤖 AI sinh toàn phần</span>
+          <span id="authorship-tier-badge" class="authorship-tier-badge">AI sinh toàn phần</span>
           <span id="authorship-tier-reason" class="authorship-tier-reason"></span>
         </div>
 
@@ -618,7 +618,7 @@
         <!-- Explainable AI (XAI) Linguistic Evidence Box -->
         <div id="xai-evidence-box" class="xai-evidence-box hidden">
           <div class="xai-header">
-            <span class="xai-title">🔬 Bằng Chứng Giải Thích Ngôn Ngữ Học (Explainable AI - XAI)</span>
+            <span class="xai-title">Giải thích đặc trưng ngôn ngữ (XAI)</span>
             <span class="xai-subtitle">Dành cho Giảng viên đối chứng minh bạch</span>
           </div>
           <div class="xai-grid">
@@ -648,7 +648,7 @@
             </div>
           </div>
           <div id="xai-cliches-wrap" class="xai-cliches-wrap hidden">
-            <span class="xai-cliches-title">📌 Cụm từ khuôn mẫu đặc trưng LLM phát hiện:</span>
+            <span class="xai-cliches-title">Cụm từ khuôn mẫu đặc trưng AI phát hiện:</span>
             <div id="xai-cliches-row" class="xai-cliches-row"></div>
           </div>
           <ul id="xai-bullets-list" class="xai-bullets-list"></ul>
@@ -841,7 +841,7 @@
 
         <!-- RBAC Gate (Hiển thị nếu chưa đăng nhập bằng tài khoản Giảng viên) -->
         <div id="classroom-teacher-gate" class="teacher-gate-card">
-          <div class="gate-icon">👨‍🏫</div>
+          <div class="gate-icon"><svg class="ui-icon" style="width:28px;height:28px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
           <h2>Khu Vực Chấm Bài Hàng Loạt Dành Riêng Cho Giảng Viên</h2>
           <p>
             Tính năng tải lên tệp <b>.ZIP</b> bài nộp cả lớp (từ Moodle / Google Classroom), chấm tự động hàng loạt,
@@ -849,10 +849,10 @@
           </p>
           <div class="gate-actions">
             <button type="button" id="btn-gate-teacher-login" class="btn-submit-main">
-              <span>⚡ Đăng nhập nhanh Giảng viên mẫu (TS. Hoàng Văn Thầy)</span>
+              <span>Đăng nhập nhanh Giảng viên mẫu (TS. Hoàng Văn Thầy)</span>
             </button>
             <button type="button" id="btn-gate-open-modal" class="btn-action-pill">
-              <span>🔐 Mở hộp thoại Đăng nhập</span>
+              <span>Mở hộp thoại Đăng nhập</span>
             </button>
           </div>
         </div>
@@ -864,7 +864,7 @@
           <div class="classroom-card">
             <div class="classroom-card-header">
               <div>
-                <h3>🏫 Tạo Đợt Chấm Bài Cả Lớp (.ZIP hoặc Nhiều Tệp)</h3>
+                <h3>Tạo Đợt Chấm Bài Cả Lớp (.ZIP hoặc Nhiều Tệp)</h3>
                 <p>Kéo thả 1 tệp nén <b>.ZIP</b> tải từ LMS hoặc chọn nhiều bài (.docx, .doc, .pdf, PDF scan, ảnh .png/.jpg, .txt).</p>
               </div>
             </div>
@@ -877,9 +877,9 @@
               <div class="batch-field">
                 <label for="batch-preset-select">Chế độ ngưỡng chấm:</label>
                 <select id="batch-preset-select" class="auth-input">
-                  <option value="strict">🛡️ Khóa luận / Nghiên cứu (Nghiêm ngặt - 30%)</option>
-                  <option value="balanced" selected>⚖️ Tiểu luận môn học (Cân bằng - 50%)</option>
-                  <option value="lenient">🔍 Bài tập tham khảo (Nới lỏng - 70%)</option>
+                  <option value="strict">Khóa luận / Nghiên cứu (Nghiêm ngặt - 30%)</option>
+                  <option value="balanced" selected>Tiểu luận môn học (Cân bằng - 50%)</option>
+                  <option value="lenient">Bài tập tham khảo (Nới lỏng - 70%)</option>
                 </select>
               </div>
             </div>
@@ -897,7 +897,7 @@
 
             <div id="batch-drop-zone" class="batch-drop-zone">
               <input type="file" id="batch-file-input" accept=".zip,.docx,.doc,.pdf,.txt,.png,.jpg,.jpeg,.webp,.bmp" multiple class="hidden">
-              <div class="batch-drop-icon">📦</div>
+              <div class="batch-drop-icon"><svg class="ui-icon" style="width:26px;height:26px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
               <div class="batch-drop-title">Kéo thả tệp <b>.ZIP</b> cả lớp hoặc nhấp để chọn nhiều tệp bài nộp</div>
               <div class="batch-drop-sub">Hỗ trợ .ZIP, .DOCX, .DOC, .PDF (cả Scan OCR), Ảnh (.PNG/.JPG), .TXT • Tối đa 100 tệp/đợt</div>
             </div>
@@ -905,14 +905,14 @@
             <div id="batch-selected-wrap" class="batch-selected-wrap hidden">
               <div class="batch-selected-head">
                 <span id="batch-selected-count">Đã chọn 0 tệp</span>
-                <button type="button" id="btn-clear-batch-files" class="btn-text-only text-danger">🗑️ Xóa danh sách chọn</button>
+                <button type="button" id="btn-clear-batch-files" class="btn-text-only text-danger"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg> <span>Xóa danh sách chọn</span></button>
               </div>
               <div id="batch-selected-chips" class="batch-selected-chips"></div>
             </div>
 
             <div class="batch-submit-bar">
               <button type="button" id="btn-start-batch-scan" class="btn-submit-main">
-                <span class="btn-text">🚀 Bắt Đầu Chấm Cả Lớp</span>
+                <span class="btn-text">Bắt Đầu Chấm Cả Lớp</span>
                 <div id="batch-spinner" class="spinner hidden"></div>
               </button>
             </div>
@@ -926,8 +926,8 @@
                 <span id="batch-result-meta" class="batch-result-meta"></span>
               </div>
               <div class="batch-export-actions">
-                <button type="button" id="btn-export-xlsx" class="btn-export-excel">📊 Xuất Excel (.XLSX)</button>
-                <button type="button" id="btn-export-csv" class="btn-action-pill">📄 Xuất CSV</button>
+                <button type="button" id="btn-export-xlsx" class="btn-export-excel"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span>Xuất Excel (.XLSX)</span></button>
+                <button type="button" id="btn-export-csv" class="btn-action-pill"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span>Xuất CSV</span></button>
               </div>
             </div>
 
@@ -937,35 +937,35 @@
                 <strong id="bkpi-total">0</strong>
               </div>
               <div class="batch-kpi-box kpi-high">
-                <span class="batch-kpi-label">🔴 Nguy cơ cao</span>
+                <span class="batch-kpi-label"><span class="ui-dot ui-dot-red"></span>Nguy cơ cao</span>
                 <strong id="bkpi-high">0</strong>
               </div>
               <div class="batch-kpi-box kpi-mod">
-                <span class="batch-kpi-label">🟡 Cần xem xét</span>
+                <span class="batch-kpi-label"><span class="ui-dot ui-dot-amber"></span>Cần xem xét</span>
                 <strong id="bkpi-mod">0</strong>
               </div>
               <div class="batch-kpi-box kpi-safe">
-                <span class="batch-kpi-label">🟢 An toàn</span>
+                <span class="batch-kpi-label"><span class="ui-dot ui-dot-green"></span>An toàn</span>
                 <strong id="bkpi-safe">0</strong>
               </div>
               <div class="batch-kpi-box kpi-bypass">
-                <span class="batch-kpi-label">⚠️ Dính Bypass</span>
+                <span class="batch-kpi-label">Ký tự bất thường</span>
                 <strong id="bkpi-bypass">0</strong>
               </div>
             </div>
 
             <div id="batch-skipped-box" class="filter-info-banner hidden">
-              <span>⚠️</span>
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
               <span id="batch-skipped-text"></span>
             </div>
 
             <div class="batch-filter-bar">
               <span class="controls-label">Lọc danh sách:</span>
               <button type="button" class="preset-pill-btn batch-risk-filter active" data-risk="all">Tất cả</button>
-              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="high">🔴 Nguy cơ cao</button>
-              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="moderate">🟡 Cần xem xét</button>
-              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="bypass">⚠️ Dính Bypass</button>
-              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="safe">🟢 An toàn</button>
+              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="high"><span class="ui-dot ui-dot-red"></span>Nguy cơ cao</button>
+              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="moderate"><span class="ui-dot ui-dot-amber"></span>Cần xem xét</button>
+              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="bypass">Ký tự bất thường</button>
+              <button type="button" class="preset-pill-btn batch-risk-filter" data-risk="safe"><span class="ui-dot ui-dot-green"></span>An toàn</button>
             </div>
 
             <div class="table-wrapper">
@@ -990,8 +990,8 @@
           <!-- Card 3: Danh sách các đợt chấm lớp học đã lưu -->
           <div class="classroom-card">
             <div class="history-card-header" style="padding: 0 0 14px 0; border-bottom: 1px solid var(--border-light); margin-bottom: 14px;">
-              <h3>📚 Các Đợt Chấm Lớp Học Đã Lưu (SQL Server)</h3>
-              <button type="button" id="btn-refresh-batches" class="btn-action-pill">🔄 Làm mới</button>
+              <h3>Các Đợt Chấm Lớp Học Đã Lưu</h3>
+              <button type="button" id="btn-refresh-batches" class="btn-action-pill"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> <span>Làm mới</span></button>
             </div>
             <div id="saved-batches-list" class="saved-batches-list">
               <p style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 18px;">Chưa có đợt chấm bài lớp học nào.</p>
@@ -1031,23 +1031,23 @@
         <div class="history-card-box">
           <div class="history-card-header">
             <h3>Nhật Ký Các Lần Thẩm Định (Microsoft SQL Server 2022 - VeriTextAI)</h3>
-            <button id="btn-refresh-history" class="btn-action-pill" type="button">🔄 Làm mới</button>
+            <button id="btn-refresh-history" class="btn-action-pill" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> <span>Làm mới</span></button>
           </div>
           <div class="history-filter-toolbar">
-            <input type="text" id="hist-search-input" class="auth-input hist-search-input" placeholder="🔍 Tìm theo tên tài liệu, sinh viên hoặc mã #ID...">
+            <input type="text" id="hist-search-input" class="auth-input hist-search-input" placeholder="Tìm theo tên tài liệu, sinh viên hoặc mã #ID...">
             <select id="hist-filter-lang" class="auth-input hist-select">
-              <option value="">🌐 Mọi ngôn ngữ</option>
-              <option value="vi">🇻🇳 Tiếng Việt</option>
-              <option value="en">🇬🇧 Tiếng Anh</option>
+              <option value="">Mọi ngôn ngữ</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="en">Tiếng Anh</option>
             </select>
             <select id="hist-filter-verdict" class="auth-input hist-select">
-              <option value="">📊 Mọi kết luận</option>
-              <option value="AI-generated">🤖 Do AI sinh</option>
-              <option value="Human-written">👤 Do Người viết</option>
+              <option value="">Mọi kết luận</option>
+              <option value="AI-generated">Do AI sinh</option>
+              <option value="Human-written">Do Người viết</option>
             </select>
             <label class="filter-checkbox-label hist-bypass-chk">
               <input type="checkbox" id="hist-filter-bypass">
-              <span>⚠️ Chỉ bài dính Bypass</span>
+              <span>Chỉ bài có ký tự bất thường</span>
             </label>
           </div>
           <div class="table-wrapper">
@@ -1085,37 +1085,37 @@
         <div class="arch-layer-box">
           <h4>1. TẦNG KHÁCH HÀNG (CLIENT APPLICATION LAYER)</h4>
           <div class="arch-chips-row">
-            <span class="arch-chip-item">🌐 Web Dashboard SPA (Dark/Light • Chấm lớp .ZIP • Xác thực QR)</span>
-            <span class="arch-chip-item">🧩 Chrome Extension v3.0 (Quét toàn trang LMS &amp; Đồng bộ JWT)</span>
-            <span class="arch-chip-item">💻 CLI Interface (inference.py interactive &amp; benchmark)</span>
+            <span class="arch-chip-item">Web Workspace SPA &amp; Showcase Editorial (/ &amp; /workspace)</span>
+            <span class="arch-chip-item">Chrome Extension v3.0 (Quét toàn trang LMS &amp; Đồng bộ JWT)</span>
+            <span class="arch-chip-item">CLI Interface (inference.py interactive &amp; benchmark)</span>
           </div>
         </div>
 
-        <div class="arch-arrow-divider">⬇️ HTTP / JSON RESTful Endpoints (FastAPI Non-blocking Threadpool)</div>
+        <div class="arch-arrow-divider">↓ HTTP / JSON RESTful Endpoints (FastAPI Non-blocking Threadpool)</div>
 
         <div class="arch-layer-box">
           <h4>2. TẦNG DỊCH VỤ BACKEND &amp; PHÁP Y VĂN BẢN (FASTAPI GATEWAY)</h4>
           <div class="arch-chips-row">
-            <span class="arch-chip-item">🛡️ Anti-Bypass &amp; Smart Academic Filter</span>
-            <span class="arch-chip-item">📷 Offline OCR Song Ngữ (PyMuPDF + EasyOCR)</span>
-            <span class="arch-chip-item">🔬 Explainable AI (Burstiness • MATTR • Clichés)</span>
-            <span class="arch-chip-item">🏫 Classroom Batch (.ZIP ➔ Excel .XLSX / .CSV)</span>
-            <span class="arch-chip-item">🔐 JWT + Bcrypt + Google OAuth 2.0 RBAC</span>
-            <span class="arch-chip-item">🗄️ Microsoft SQL Server 2022 (VeriTextAI)</span>
-            <span class="arch-chip-item">📄 ReportLab PDF + Chữ ký số HMAC-SHA256 QR</span>
+            <span class="arch-chip-item">Anti-Bypass &amp; Smart Academic Filter</span>
+            <span class="arch-chip-item">Offline OCR Song Ngữ (PyMuPDF + EasyOCR)</span>
+            <span class="arch-chip-item">Explainable AI (Burstiness • MATTR • Clichés)</span>
+            <span class="arch-chip-item">Classroom Batch (.ZIP → Excel .XLSX / .CSV)</span>
+            <span class="arch-chip-item">JWT + Bcrypt + Google OAuth 2.0 RBAC</span>
+            <span class="arch-chip-item">Microsoft SQL Server 2022 (VeriTextAI)</span>
+            <span class="arch-chip-item">ReportLab PDF + Chữ ký số HMAC-SHA256 QR</span>
           </div>
         </div>
 
-        <div class="arch-arrow-divider">⬇️ Dynamic Language Router &amp; Sliding-Window Multi-Chunk Tensors (CUDA/CPU)</div>
+        <div class="arch-arrow-divider">↓ Dynamic Language Router &amp; Sliding-Window Multi-Chunk Tensors (CUDA/CPU)</div>
 
         <div class="arch-layer-box">
           <h4>3. TẦNG SUY LUẬN TRÍ TUỆ NHÂN TẠO (SONG NGỮ EN v2 12K / VI v3.1 15K)</h4>
           <div class="arch-chips-row">
-            <span class="arch-chip-item">🇻🇳 PhoBERT-base-v2 + PyVi (v3.1 15.000 mẫu Pre-2022 • 22 nhóm • 98.58% Acc)</span>
-            <span class="arch-chip-item">🏆 Ensemble Stacking + Temp Scaling EN (12.000 mẫu Đa miền • 95.08% Acc)</span>
-            <span class="arch-chip-item">📘 BERT-base-uncased (512 context • 46.61% Weight)</span>
-            <span class="arch-chip-item">📕 RoBERTa-base (512 context • 37.50% Weight)</span>
-            <span class="arch-chip-item">🦅 Longformer-base-4096 (1024 Sliding-Window • 15.89% Weight)</span>
+            <span class="arch-chip-item">PhoBERT-base-v2 + PyVi (v3.1 · 15.000 mẫu Pre-2022 · 98.58% Acc)</span>
+            <span class="arch-chip-item">Ensemble Stacking + Temp Scaling EN (12.000 mẫu Đa miền · 95.08% Acc)</span>
+            <span class="arch-chip-item">BERT-base-uncased (512 context · 46.61% Weight)</span>
+            <span class="arch-chip-item">RoBERTa-base (512 context · 37.50% Weight)</span>
+            <span class="arch-chip-item">Longformer-base-4096 (1024 Sliding-Window · 15.89% Weight)</span>
           </div>
         </div>
 
@@ -1197,7 +1197,7 @@
                   <td><b>96.82%</b></td>
                 </tr>
                 <tr class="row-highlight-vi">
-                  <td><b>PhoBERT v2 + PyVi (Tiếng Việt 🇻🇳 - v3.1 15K Pre-2022, 22 nhóm)</b></td>
+                  <td><b>PhoBERT v2 + PyVi (Tiếng Việt — v3.1 15K Pre-2022, 22 nhóm)</b></td>
                   <td>135M</td>
                   <td><b>256 (SW)</b></td>
                   <td><b>98.58%</b></td>
@@ -1216,22 +1216,25 @@
   </main>
 
   <!-- ==================================================================== -->
-  <!-- AUTH MODAL: ĐĂNG NHẬP / ĐĂNG KÝ PHÂN QUYỀN (GIẢNG VIÊN & SINH VIÊN) -->
+  <!-- AUTH MODAL: ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MẬT KHẨU (GIẢNG VIÊN & SINH VIÊN) -->
   <!-- ==================================================================== -->
-  <div id="auth-modal" class="auth-modal-overlay hidden">
-    <div class="auth-modal-card">
-      <div class="auth-modal-header">
-        <div class="auth-brand">
-          <img src="/static/logo.png?v=2" alt="VeriText AI" class="brand-logo-sm">
-          <span class="auth-modal-title">Tài khoản VeriText AI</span>
+  <div id="auth-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="auth-modal-card auth-modal-clean">
+      <div class="auth-modal-header auth-modal-header-clean">
+        <div class="auth-brand-stack">
+          <div class="auth-brand">
+            <img src="/static/logo.png?v=2" alt="VeriText AI" class="brand-logo-sm">
+            <span id="auth-modal-title" class="auth-modal-title">Đăng nhập VeriText AI</span>
+          </div>
+          <p id="auth-modal-subtitle" class="auth-modal-subtitle">Dành cho Giảng viên và Sinh viên</p>
         </div>
         <button id="btn-close-auth-modal" class="auth-close-btn" type="button" aria-label="Đóng">&times;</button>
       </div>
 
       <!-- Auth Tabs: Đăng nhập vs Đăng ký -->
-      <div class="auth-tabs">
-        <button id="tab-btn-login" class="auth-tab-btn active" type="button">Đăng Nhập</button>
-        <button id="tab-btn-register" class="auth-tab-btn" type="button">Đăng Ký Mới</button>
+      <div id="auth-tabs-bar" class="auth-tabs">
+        <button id="tab-btn-login" class="auth-tab-btn active" type="button">Đăng nhập</button>
+        <button id="tab-btn-register" class="auth-tab-btn" type="button">Đăng ký</button>
       </div>
 
       <!-- Alert thông báo -->
@@ -1240,53 +1243,47 @@
       <!-- FORM 1: ĐĂNG NHẬP -->
       <form id="form-login" class="auth-form">
         <div class="auth-form-group">
-          <label for="login-email">Email tài khoản:</label>
-          <input type="email" id="login-email" class="auth-input" placeholder="nhapemail@veritext.ai" required autocomplete="username">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" class="auth-input" placeholder="ten@truong.edu.vn" required autocomplete="username">
         </div>
         <div class="auth-form-group">
-          <label for="login-password">Mật khẩu:</label>
+          <div class="auth-label-row">
+            <label for="login-password">Mật khẩu</label>
+            <button type="button" id="btn-open-forgot" class="auth-inline-link">Quên mật khẩu?</button>
+          </div>
           <div class="pwd-input-wrap">
-            <input type="password" id="login-password" class="auth-input" placeholder="••••••••" required autocomplete="current-password">
-            <button type="button" class="btn-toggle-pwd" data-target="login-password" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <input type="password" id="login-password" class="auth-input" placeholder="Nhập mật khẩu" required autocomplete="current-password">
+            <button type="button" class="btn-toggle-pwd" data-target="login-password" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
         <button type="submit" id="btn-submit-login" class="btn-auth-primary">
-          <span>🚀 Đăng Nhập Hệ Thống</span>
+          <span>Đăng nhập</span>
         </button>
 
         <!-- Google Sign-In Section -->
-        <div class="auth-divider"><span>hoặc tiếp tục với Google</span></div>
+        <div class="auth-divider"><span>hoặc</span></div>
         <div id="google-signin-container" class="google-signin-container">
           <div id="google-gis-button" class="google-gis-button hidden"></div>
           <button type="button" id="btn-google-fallback" class="btn-google-signin">
-            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
               <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
               <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
               <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
             </svg>
-            <span>Đăng nhập bằng tài khoản Google</span>
+            <span>Tiếp tục với Google</span>
           </button>
           <div id="google-setup-hint" class="google-setup-hint hidden">
-            <strong>⚙️ Hướng dẫn bật Google Sign-In thật (1 phút):</strong>
-            <ol>
-              <li>Vào <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console → Credentials</a> → Tạo <b>OAuth 2.0 Client ID (Web application)</b>.</li>
-              <li>Thêm Authorized JavaScript origin: <code>http://localhost:8000</code></li>
-              <li>Dán vào tệp <code>.env</code>: <code>GOOGLE_CLIENT_ID=...apps.googleusercontent.com</code> rồi chạy lại server!</li>
-            </ol>
+            Chưa cấu hình <code>GOOGLE_CLIENT_ID</code> trong tệp <code>.env</code>. Thêm OAuth Client ID (origin <code>http://localhost:8000</code>) rồi khởi động lại máy chủ để bật đăng nhập Google.
           </div>
         </div>
 
-        <!-- Nút Đăng nhập mẫu cho Demo Vấn đáp -->
-        <div class="quick-demo-login-box">
-          <span class="quick-demo-title">⚡ Đăng nhập mẫu nhanh để thử nghiệm:</span>
-          <div class="quick-demo-btns">
-            <button type="button" class="btn-quick-demo" id="btn-quick-teacher">
-              👨‍🏫 TS. Hoàng Văn Thầy (Giảng viên)
-            </button>
-            <button type="button" class="btn-quick-demo" id="btn-quick-student">
-              🎓 Nguyễn Văn Sinh Viên (Sinh viên)
-            </button>
+        <!-- 1 dòng gọn cho tài khoản mẫu demo vấn đáp -->
+        <div class="quick-demo-inline">
+          <span class="quick-demo-inline-label">Tài khoản mẫu:</span>
+          <div class="quick-demo-inline-actions">
+            <button type="button" class="btn-demo-chip" id="btn-quick-teacher">Giảng viên</button>
+            <button type="button" class="btn-demo-chip" id="btn-quick-student">Sinh viên</button>
           </div>
         </div>
       </form>
@@ -1294,18 +1291,18 @@
       <!-- FORM 2: ĐĂNG KÝ -->
       <form id="form-register" class="auth-form hidden">
         <div class="auth-form-group">
-          <label for="reg-fullname">Họ và tên đầy đủ:</label>
-          <input type="text" id="reg-fullname" class="auth-input" placeholder="Ví dụ: Nguyễn Văn A" minlength="2" required>
+          <label for="reg-fullname">Họ và tên</label>
+          <input type="text" id="reg-fullname" class="auth-input" placeholder="Ví dụ: Nguyễn Văn An" minlength="2" required>
         </div>
         <div class="auth-form-group">
-          <label for="reg-email">Email:</label>
-          <input type="email" id="reg-email" class="auth-input" placeholder="email@veritext.ai" required autocomplete="email">
+          <label for="reg-email">Email</label>
+          <input type="email" id="reg-email" class="auth-input" placeholder="ten@truong.edu.vn" required autocomplete="email">
         </div>
         <div class="auth-form-group">
-          <label for="reg-password">Mật khẩu (tối thiểu 6 ký tự):</label>
+          <label for="reg-password">Mật khẩu (tối thiểu 6 ký tự)</label>
           <div class="pwd-input-wrap">
-            <input type="password" id="reg-password" class="auth-input" placeholder="••••••••" minlength="6" required autocomplete="new-password">
-            <button type="button" class="btn-toggle-pwd" data-target="reg-password" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <input type="password" id="reg-password" class="auth-input" placeholder="Tạo mật khẩu" minlength="6" required autocomplete="new-password">
+            <button type="button" class="btn-toggle-pwd" data-target="reg-password" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
           <div class="pwd-strength-wrap">
             <div class="pwd-strength-track"><div id="reg-pwd-strength-bar" class="pwd-strength-bar"></div></div>
@@ -1313,29 +1310,101 @@
           </div>
         </div>
         <div class="auth-form-group">
-          <label for="reg-password-confirm">Xác nhận lại mật khẩu:</label>
+          <label for="reg-password-confirm">Xác nhận mật khẩu</label>
           <div class="pwd-input-wrap">
             <input type="password" id="reg-password-confirm" class="auth-input" placeholder="Nhập lại mật khẩu" minlength="6" required autocomplete="new-password">
-            <button type="button" class="btn-toggle-pwd" data-target="reg-password-confirm" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <button type="button" class="btn-toggle-pwd" data-target="reg-password-confirm" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
         <div class="auth-form-group">
-          <label>Vai trò người dùng (Phân quyền):</label>
+          <label>Vai trò</label>
           <div class="role-selector-group">
             <label class="role-radio-label active" id="label-role-student">
               <input type="radio" name="reg-role" value="student" checked>
-              <span>🎓 Sinh viên</span>
+              <span>Sinh viên</span>
             </label>
             <label class="role-radio-label" id="label-role-teacher">
               <input type="radio" name="reg-role" value="teacher">
-              <span>👨‍🏫 Giảng viên</span>
+              <span>Giảng viên</span>
             </label>
           </div>
         </div>
         <button type="submit" id="btn-submit-register" class="btn-auth-primary">
-          <span>✨ Tạo Tài Khoản Mới</span>
+          <span>Tạo tài khoản</span>
         </button>
       </form>
+
+      <!-- FORM 3: QUÊN MẬT KHẨU (2 BƯỚC: NHẬP EMAIL -> MÃ OTP 6 SỐ & MẬT KHẨU MỚI) -->
+      <div id="forgot-password-view" class="auth-form hidden">
+        <button type="button" id="btn-back-to-login" class="auth-back-link">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span>Quay lại đăng nhập</span>
+        </button>
+
+        <!-- Bước 1: Nhập Email nhận mã OTP -->
+        <form id="form-forgot-request" class="auth-form-step">
+          <p class="forgot-helper-text">
+            Nhập email tài khoản Giảng viên hoặc Sinh viên đã đăng ký. Hệ thống sẽ gửi <b>mã xác nhận OTP 6 số</b> (hiệu lực 10 phút) để đặt lại mật khẩu.
+          </p>
+          <div class="auth-form-group">
+            <label for="forgot-email">Email tài khoản</label>
+            <input type="email" id="forgot-email" class="auth-input" placeholder="ten@truong.edu.vn" required autocomplete="email">
+          </div>
+          <button type="submit" id="btn-forgot-send" class="btn-auth-primary">
+            <span>Gửi mã xác nhận OTP</span>
+          </button>
+        </form>
+
+        <!-- Bước 2: Nhập OTP 6 số & đặt mật khẩu mới -->
+        <form id="form-forgot-reset" class="auth-form-step hidden">
+          <div id="forgot-otp-info" class="forgot-otp-info"></div>
+
+          <!-- Hộp mã OTP dự phòng khi chạy cục bộ chưa cấu hình SMTP -->
+          <div id="forgot-demo-otp-box" class="forgot-demo-otp-box hidden">
+            <div class="forgot-demo-otp-meta">
+              <span class="forgot-demo-otp-label">Chế độ cục bộ (chưa cấu hình SMTP)</span>
+              <code id="forgot-demo-otp-code" class="forgot-demo-otp-code">000000</code>
+            </div>
+            <button type="button" id="btn-fill-demo-otp" class="btn-fill-otp">Điền nhanh</button>
+          </div>
+
+          <div class="auth-form-group">
+            <div class="auth-label-row">
+              <label for="forgot-otp">Mã xác nhận OTP (6 số)</label>
+              <button type="button" id="btn-forgot-resend" class="auth-inline-link">Gửi lại mã</button>
+            </div>
+            <input type="text" id="forgot-otp" class="auth-input auth-otp-input" placeholder="• • • • • •" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">
+          </div>
+
+          <div class="auth-form-group">
+            <label for="forgot-new-password">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+            <div class="pwd-input-wrap">
+              <input type="password" id="forgot-new-password" class="auth-input" placeholder="Nhập mật khẩu mới" minlength="6" required autocomplete="new-password">
+              <button type="button" class="btn-toggle-pwd" data-target="forgot-new-password" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+            <div class="pwd-strength-wrap">
+              <div class="pwd-strength-track"><div id="forgot-pwd-strength-bar" class="pwd-strength-bar"></div></div>
+              <span id="forgot-pwd-strength-text" class="pwd-strength-text">Độ mạnh mật khẩu</span>
+            </div>
+          </div>
+
+          <div class="auth-form-group">
+            <label for="forgot-new-password-confirm">Xác nhận mật khẩu mới</label>
+            <div class="pwd-input-wrap">
+              <input type="password" id="forgot-new-password-confirm" class="auth-input" placeholder="Nhập lại mật khẩu mới" minlength="6" required autocomplete="new-password">
+              <button type="button" class="btn-toggle-pwd" data-target="forgot-new-password-confirm" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+          </div>
+
+          <button type="submit" id="btn-forgot-confirm" class="btn-auth-primary">
+            <span>Đặt lại mật khẩu</span>
+          </button>
+
+          <div class="forgot-step2-footer">
+            <button type="button" id="btn-forgot-change-email" class="auth-inline-link">Nhập lại email khác</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -1353,7 +1422,7 @@
       </div>
 
       <div class="profile-summary-card">
-        <div id="profile-avatar-box" class="profile-avatar-lg">👤</div>
+        <div id="profile-avatar-box" class="profile-avatar-lg">U</div>
         <div class="profile-summary-info">
           <strong id="profile-summary-name">Người dùng</strong>
           <span id="profile-summary-email">email@veritext.ai</span>
@@ -1362,8 +1431,8 @@
       </div>
 
       <div class="auth-tabs">
-        <button id="tab-btn-prof-info" class="auth-tab-btn active" type="button">👤 Thông Tin</button>
-        <button id="tab-btn-prof-pwd" class="auth-tab-btn" type="button">🔐 Đổi Mật Khẩu</button>
+        <button id="tab-btn-prof-info" class="auth-tab-btn active" type="button">Thông Tin</button>
+        <button id="tab-btn-prof-pwd" class="auth-tab-btn" type="button">Đổi Mật Khẩu</button>
       </div>
 
       <div id="profile-alert" class="auth-alert hidden"></div>
@@ -1377,13 +1446,13 @@
         <div class="auth-form-group">
           <label for="prof-role">Vai trò sử dụng (Phân quyền RBAC):</label>
           <select id="prof-role" class="auth-input">
-            <option value="student">🎓 Sinh viên (Quét cá nhân &amp; xem lịch sử riêng)</option>
-            <option value="teacher">👨‍🏫 Giảng viên (Chấm cả lớp .ZIP, Xuất Excel &amp; xem toàn bộ)</option>
+            <option value="student">Sinh viên (Quét cá nhân &amp; xem lịch sử riêng)</option>
+            <option value="teacher">Giảng viên (Chấm cả lớp .ZIP, Xuất Excel &amp; xem toàn bộ)</option>
           </select>
         </div>
         <div id="profile-timestamps" class="profile-timestamps"></div>
         <button type="submit" id="btn-save-profile" class="btn-auth-primary">
-          <span>💾 Lưu Thay Đổi Hồ Sơ</span>
+          <span>Lưu Thay Đổi Hồ Sơ</span>
         </button>
       </form>
 
@@ -1393,25 +1462,25 @@
           <label for="prof-old-pwd">Mật khẩu hiện tại:</label>
           <div class="pwd-input-wrap">
             <input type="password" id="prof-old-pwd" class="auth-input" placeholder="Nhập mật khẩu đang dùng">
-            <button type="button" class="btn-toggle-pwd" data-target="prof-old-pwd" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <button type="button" class="btn-toggle-pwd" data-target="prof-old-pwd" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
         <div class="auth-form-group">
           <label for="prof-new-pwd">Mật khẩu mới (tối thiểu 6 ký tự):</label>
           <div class="pwd-input-wrap">
             <input type="password" id="prof-new-pwd" class="auth-input" minlength="6" required placeholder="••••••••">
-            <button type="button" class="btn-toggle-pwd" data-target="prof-new-pwd" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <button type="button" class="btn-toggle-pwd" data-target="prof-new-pwd" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
         <div class="auth-form-group">
           <label for="prof-new-pwd-confirm">Xác nhận mật khẩu mới:</label>
           <div class="pwd-input-wrap">
             <input type="password" id="prof-new-pwd-confirm" class="auth-input" minlength="6" required placeholder="Nhập lại mật khẩu mới">
-            <button type="button" class="btn-toggle-pwd" data-target="prof-new-pwd-confirm" title="Hiện / Ẩn mật khẩu">👁️</button>
+            <button type="button" class="btn-toggle-pwd" data-target="prof-new-pwd-confirm" title="Hiện / Ẩn mật khẩu" aria-label="Hiện / Ẩn mật khẩu"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
         </div>
         <button type="submit" id="btn-change-pwd" class="btn-auth-primary">
-          <span>🔐 Cập Nhật Mật Khẩu</span>
+          <span>Cập Nhật Mật Khẩu</span>
         </button>
       </form>
     </div>
@@ -1435,10 +1504,24 @@
       <form id="form-verify-cert" class="verify-form-row">
         <input type="text" id="verify-code-input" class="auth-input" placeholder="Ví dụ: VT-000025-8F41C92B" required>
         <button type="submit" id="btn-submit-verify" class="btn-auth-primary" style="width: auto; white-space: nowrap; padding: 10px 16px;">
-          <span>🔎 Kiểm Chứng</span>
+          <span>Kiểm Chứng</span>
         </button>
       </form>
       <div id="verify-result-box" class="verify-result-box hidden"></div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- LOGOUT CONFIRMATION DIALOG (COMPACT CENTERED)                        -->
+  <!-- ==================================================================== -->
+  <div id="logout-confirm-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+    <div class="auth-modal-card confirm-modal-card">
+      <h3 id="logout-confirm-title" class="confirm-modal-title">Đăng xuất tài khoản?</h3>
+      <p id="logout-confirm-desc" class="confirm-modal-desc">Bạn có chắc chắn muốn đăng xuất khỏi phiên làm việc hiện tại không?</p>
+      <div class="confirm-modal-actions">
+        <button type="button" id="btn-logout-cancel" class="btn-confirm-cancel">Không</button>
+        <button type="button" id="btn-logout-confirm" class="btn-confirm-danger">Có, đăng xuất</button>
+      </div>
     </div>
   </div>
 
@@ -1454,6 +1537,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.18"></script>
+  <script src="/static/app.js?v=3.22"></script>
 </body>
 </html>

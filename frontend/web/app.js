@@ -91,6 +91,15 @@ const scanLaserOverlay = document.getElementById("scan-laser-overlay");
 
 const activeCountUpFrames = new WeakMap();
 
+const UI_SVG = {
+  pdf: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  eye: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+  trash: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+  aiVerdict: '<svg class="ui-icon" style="width:22px;height:22px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>',
+  humanVerdict: '<svg class="ui-icon" style="width:22px;height:22px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+};
+
 function isReducedMotionPreferred() {
   return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
@@ -696,6 +705,7 @@ document.addEventListener("DOMContentLoaded", () => {
     authModal?.classList.add("hidden");
     document.getElementById("profile-modal")?.classList.add("hidden");
     verifyModal?.classList.add("hidden");
+    document.getElementById("logout-confirm-modal")?.classList.add("hidden");
     closeAcademicDrawer();
     closeSampleDropdown();
   });
@@ -1176,12 +1186,12 @@ function renderResults(data) {
     verdictLangBadge.classList.toggle("lang-badge-vi", isVi);
     verdictLangBadge.classList.toggle("lang-badge-en", !isVi);
     verdictLangBadge.textContent = isVi
-      ? "🇻🇳 Tiếng Việt (PhoBERT v2)"
-      : "🇬🇧 Tiếng Anh (Ensemble 3 PLMs)";
+      ? "Tiếng Việt (PhoBERT v2)"
+      : "Tiếng Anh (Ensemble 3 PLMs)";
   }
 
   verdictBanner.className = "verdict-header " + (isAI ? "verdict-ai" : "verdict-human");
-  verdictIcon.textContent = isAI ? "🤖" : "👤";
+  verdictIcon.innerHTML = isAI ? UI_SVG.aiVerdict : UI_SVG.humanVerdict;
   verdictTitle.textContent = isAI ? "VĂN BẢN DO AI SINH (AI-GENERATED)" : "VĂN BẢN DO CON NGƯỜI VIẾT (HUMAN-WRITTEN)";
   verdictSubtitle.textContent = isAI
     ? (isVi ? "Phát hiện dấu hiệu văn phong và phân bố token đặc trưng của ChatGPT / LLMs tiếng Việt" : "Phát hiện dấu hiệu cú pháp và thống kê đặc trưng của Mô hình Ngôn ngữ Lớn (LLM)")
@@ -1276,7 +1286,7 @@ function renderResults(data) {
 
       if (nameModel3) nameModel3.textContent = "Language Router";
       if (weightModel3) weightModel3.textContent = "Định tuyến tự động";
-      probRoberta.textContent = "Tiếng Việt 🇻🇳";
+      probRoberta.textContent = "Tiếng Việt";
       animateBarFill(barRoberta, "100%");
     }
   } else if (overall.model_breakdown && overall.model_breakdown.individual_models) {
@@ -1362,10 +1372,10 @@ function renderForensicsAndXai(data) {
 
   // 3. 4-Tier Authorship Box (hỗ trợ cả object chi tiết lẫn mã chuỗi từ SQL Server)
   const TIER_META_MAP = {
-    AI_PURE: { label_vi: "🤖 AI sinh toàn phần (Pure AI)", badge_class: "tier-ai-pure" },
-    HYBRID_MIXED: { label_vi: "🧩 Văn bản lai: Trộn Người + AI (Hybrid)", badge_class: "tier-hybrid" },
-    AI_ASSISTED: { label_vi: "✍️ Nghi vấn AI biên tập / Paraphrase", badge_class: "tier-assisted" },
-    HUMAN_PURE: { label_vi: "👤 Tự viết hoàn toàn (Human-Written)", badge_class: "tier-human" },
+    AI_PURE: { label_vi: "AI sinh toàn phần", badge_class: "tier-ai-pure" },
+    HYBRID_MIXED: { label_vi: "Văn bản lai (Người + AI)", badge_class: "tier-hybrid" },
+    AI_ASSISTED: { label_vi: "Nghi vấn AI biên tập / Paraphrase", badge_class: "tier-assisted" },
+    HUMAN_PURE: { label_vi: "Tự viết hoàn toàn", badge_class: "tier-human" },
   };
   let tier = data.authorship_tier;
   if (typeof tier === "string" && TIER_META_MAP[tier]) {
@@ -1788,35 +1798,42 @@ function renderHistoryTable(items, user) {
     tr.style.setProperty("--row-delay", `${Math.min(idx, 12) * 32}ms`);
     const isAi = item.verdict ? item.verdict === "AI-generated" : item.ai_probability >= 0.5;
     const badgeClass = isAi ? "badge-ai-table" : "badge-human-table";
-    const badgeText = isAi ? "🤖 AI-Generated" : "👤 Human";
+    const badgeDot = isAi ? "ui-dot-red" : "ui-dot-green";
+    const badgeText = isAi ? "AI-Generated" : "Người viết";
 
     const langBadge = item.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
-    const bypassTag = item.has_bypass_warning ? `<span class="badge-bypass-table" title="Phát hiện ký tự ẩn / Cyrillic giả mạo">⚠️ Bypass</span>` : "";
+    const bypassTag = item.has_bypass_warning ? `<span class="badge-bypass-table" title="Phát hiện ký tự ẩn / Cyrillic giả mạo">Ký tự bất thường</span>` : "";
     const safeId = Number(item.id) || 0;
     const safeWords = Number(item.word_count) || 0;
     const safeMs = Number(item.inference_time_ms) || 0;
     const safeAiPct = (Number(item.ai_probability || 0) * 100).toFixed(1);
     const auditTag = item.audit_code
-      ? `<span class="audit-mini-tag" title="Nhấp để kiểm chứng chống giả mạo mã ${escapeHtml(item.audit_code)}" data-audit-code="${escapeHtml(item.audit_code)}">🔐 ${escapeHtml(item.audit_code)}</span>`
+      ? `<span class="audit-mini-tag" title="Nhấp để kiểm chứng chống giả mạo mã ${escapeHtml(item.audit_code)}" data-audit-code="${escapeHtml(item.audit_code)}">${escapeHtml(item.audit_code)}</span>`
       : "";
 
+    const cleanTitle = String(item.title || item.filename || "Văn bản").replace(/\s+\.\.\.$/, "…");
+
     tr.innerHTML = `
-      <td><b>#${safeId}</b></td>
-      <td style="color: var(--text-sub); font-size: 12px;">${escapeHtml(item.timestamp || "")}</td>
+      <td class="table-num-cell"><b>#${safeId}</b></td>
+      <td class="table-num-cell" style="color: var(--text-sub); font-size: 12px;">${escapeHtml(item.timestamp || "")}</td>
       <td>
-        <b>${escapeHtml(item.title || item.filename || "Văn bản")}</b>${bypassTag}
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">
-          ${langBadge} • 👤 Người nộp: <b>${escapeHtml(item.author_name || "Khách")}</b> ${auditTag}
+        <div class="history-title-line">
+          <span class="history-doc-title" title="${escapeHtml(cleanTitle)}">${escapeHtml(cleanTitle)}</span>${bypassTag}
+        </div>
+        <div class="history-sub-meta">
+          <span>${langBadge}</span> · <span>Người nộp: <b>${escapeHtml(item.author_name || "Khách")}</b></span> ${auditTag}
         </div>
       </td>
-      <td>${safeWords} từ</td>
-      <td><span class="data-badge ${badgeClass}">${badgeText}</span></td>
-      <td><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
-      <td style="color: var(--text-sub);">${safeMs} ms</td>
-      <td style="text-align: right;">
-        <button class="table-btn" onclick="downloadPdf(${safeId})">📥 PDF</button>
-        <button class="table-btn" onclick="viewHistoryItem(${safeId})">👁️ Xem</button>
-        <button class="table-btn text-danger" onclick="deleteHistoryItem(${safeId})">🗑️</button>
+      <td class="table-num-cell">${safeWords} từ</td>
+      <td class="table-num-cell"><span class="data-badge ${badgeClass}"><span class="ui-dot ${badgeDot}"></span>${badgeText}</span></td>
+      <td class="table-num-cell"><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
+      <td class="table-num-cell" style="color: var(--text-sub);">${safeMs} ms</td>
+      <td class="table-actions-cell">
+        <div class="table-actions-inline">
+          <button class="table-btn" onclick="downloadPdf(${safeId})" title="Tải biên bản PDF">${UI_SVG.pdf}<span>PDF</span></button>
+          <button class="table-btn" onclick="viewHistoryItem(${safeId})" title="Mở xem chi tiết">${UI_SVG.eye}<span>Xem</span></button>
+          <button class="table-btn table-btn-icon text-danger" onclick="deleteHistoryItem(${safeId})" title="Xóa lượt quét" aria-label="Xóa lượt quét">${UI_SVG.trash}</button>
+        </div>
       </td>
     `;
     const auditEl = tr.querySelector(".audit-mini-tag");
@@ -2015,45 +2032,37 @@ function initAuth() {
       if (!input) return;
       const isHidden = input.type === "password";
       input.type = isHidden ? "text" : "password";
-      btn.textContent = isHidden ? "🙈" : "👁️";
+      btn.innerHTML = isHidden ? UI_SVG.eyeOff : UI_SVG.eye;
     });
   });
 
-  // Thanh đo độ mạnh mật khẩu trực tiếp khi đăng ký
-  const regPwdInput = document.getElementById("reg-password");
-  const regPwdBar = document.getElementById("reg-pwd-strength-bar");
-  const regPwdText = document.getElementById("reg-pwd-strength-text");
-  if (regPwdInput && regPwdBar && regPwdText) {
-    regPwdInput.addEventListener("input", () => {
-      const v = regPwdInput.value;
-      let score = 0;
-      if (v.length >= 6) score += 1;
-      if (v.length >= 10) score += 1;
-      if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score += 1;
-      if (/\d/.test(v)) score += 1;
-      if (/[^A-Za-z0-9]/.test(v)) score += 1;
+  // Thanh đo độ mạnh mật khẩu trực tiếp khi đăng ký & đặt lại mật khẩu
+  bindPasswordStrengthMeter("reg-password", "reg-pwd-strength-bar", "reg-pwd-strength-text");
+  bindPasswordStrengthMeter("forgot-new-password", "forgot-pwd-strength-bar", "forgot-pwd-strength-text");
 
-      if (!v) {
-        regPwdBar.style.width = "0%";
-        regPwdText.textContent = "Độ mạnh mật khẩu";
-      } else if (score <= 2) {
-        regPwdBar.style.width = "33%";
-        regPwdBar.style.backgroundColor = "#EF4444";
-        regPwdText.textContent = "Yếu";
-      } else if (score <= 3) {
-        regPwdBar.style.width = "66%";
-        regPwdBar.style.backgroundColor = "#F59E0B";
-        regPwdText.textContent = "Trung bình";
-      } else {
-        regPwdBar.style.width = "100%";
-        regPwdBar.style.backgroundColor = "#10B981";
-        regPwdText.textContent = "Mạnh ✓";
-      }
-    });
-  }
+  // Quên mật khẩu (OTP 6 số qua SMTP hoặc chế độ cục bộ)
+  initForgotPasswordFlow();
 
   if (btnLogout) {
-    btnLogout.addEventListener("click", handleLogout);
+    btnLogout.addEventListener("click", openLogoutConfirmModal);
+  }
+
+  const logoutModal = document.getElementById("logout-confirm-modal");
+  const btnLogoutCancel = document.getElementById("btn-logout-cancel");
+  const btnLogoutConfirm = document.getElementById("btn-logout-confirm");
+  if (btnLogoutCancel) {
+    btnLogoutCancel.addEventListener("click", closeLogoutConfirmModal);
+  }
+  if (btnLogoutConfirm) {
+    btnLogoutConfirm.addEventListener("click", () => {
+      closeLogoutConfirmModal();
+      handleLogout();
+    });
+  }
+  if (logoutModal) {
+    logoutModal.addEventListener("click", (e) => {
+      if (e.target === logoutModal) closeLogoutConfirmModal();
+    });
   }
 
   // Khởi tạo Google Sign-In (OAuth 2.0 / GIS) & Profile Modal
@@ -2206,8 +2215,8 @@ function initProfileModal() {
     if (nameEl) nameEl.textContent = currentUser.full_name || currentUser.email;
     if (emailEl) emailEl.textContent = currentUser.email || "";
     if (badgesEl) {
-      const roleLabel = currentUser.role === "teacher" ? "👨‍🏫 Giảng viên" : "🎓 Sinh viên";
-      const providerLabel = currentUser.is_google_linked || currentUser.auth_provider === "google" ? "🔵 Google OAuth 2.0" : "🔑 Email / Mật khẩu";
+      const roleLabel = currentUser.role === "teacher" ? "Giảng viên" : "Sinh viên";
+      const providerLabel = currentUser.is_google_linked || currentUser.auth_provider === "google" ? "Google OAuth 2.0" : "Email / Mật khẩu";
       badgesEl.innerHTML = `<span class="data-badge badge-human-table">${roleLabel}</span> <span class="data-badge" style="background: var(--bg-card); border: 1px solid var(--border-light);">${providerLabel}</span>`;
     }
     if (tsEl) {
@@ -2332,18 +2341,268 @@ function hideAuthModal() {
 }
 
 function switchAuthTab(tab) {
+  const tabsBar = document.getElementById("auth-tabs-bar");
+  const forgotView = document.getElementById("forgot-password-view");
+  const modalTitle = document.getElementById("auth-modal-title");
+  const modalSubtitle = document.getElementById("auth-modal-subtitle");
+
+  if (tab === "forgot") {
+    tabsBar?.classList.add("hidden");
+    formLogin?.classList.add("hidden");
+    formRegister?.classList.add("hidden");
+    forgotView?.classList.remove("hidden");
+    if (modalTitle) modalTitle.textContent = "Khôi phục mật khẩu";
+    if (modalSubtitle) modalSubtitle.textContent = "Xác minh qua mã OTP 6 số (hiệu lực 10 phút)";
+    clearAuthAlert();
+    return;
+  }
+
+  tabsBar?.classList.remove("hidden");
+  forgotView?.classList.add("hidden");
+
   if (tab === "login") {
     tabBtnLogin.classList.add("active");
     tabBtnRegister.classList.remove("active");
     formLogin.classList.remove("hidden");
     formRegister.classList.add("hidden");
+    if (modalTitle) modalTitle.textContent = "Đăng nhập VeriText AI";
+    if (modalSubtitle) modalSubtitle.textContent = "Dành cho Giảng viên và Sinh viên";
   } else {
     tabBtnLogin.classList.remove("active");
     tabBtnRegister.classList.add("active");
     formLogin.classList.add("hidden");
     formRegister.classList.remove("hidden");
+    if (modalTitle) modalTitle.textContent = "Tạo tài khoản mới";
+    if (modalSubtitle) modalSubtitle.textContent = "Lưu lịch sử quét và đồng bộ lớp học";
   }
   clearAuthAlert();
+}
+
+function bindPasswordStrengthMeter(inputId, barId, textId) {
+  const pwdInput = document.getElementById(inputId);
+  const pwdBar = document.getElementById(barId);
+  const pwdText = document.getElementById(textId);
+  if (!pwdInput || !pwdBar || !pwdText) return;
+
+  pwdInput.addEventListener("input", () => {
+    const v = pwdInput.value;
+    let score = 0;
+    if (v.length >= 6) score += 1;
+    if (v.length >= 10) score += 1;
+    if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score += 1;
+    if (/\d/.test(v)) score += 1;
+    if (/[^A-Za-z0-9]/.test(v)) score += 1;
+
+    if (!v) {
+      pwdBar.style.width = "0%";
+      pwdText.textContent = "Độ mạnh mật khẩu";
+    } else if (score <= 2) {
+      pwdBar.style.width = "33%";
+      pwdBar.style.backgroundColor = "#EF4444";
+      pwdText.textContent = "Yếu";
+    } else if (score <= 3) {
+      pwdBar.style.width = "66%";
+      pwdBar.style.backgroundColor = "#F59E0B";
+      pwdText.textContent = "Trung bình";
+    } else {
+      pwdBar.style.width = "100%";
+      pwdBar.style.backgroundColor = "#10B981";
+      pwdText.textContent = "Mạnh";
+    }
+  });
+}
+
+let forgotActiveEmail = "";
+let forgotResendTimer = null;
+
+function initForgotPasswordFlow() {
+  const btnOpenForgot = document.getElementById("btn-open-forgot");
+  const btnBackLogin = document.getElementById("btn-back-to-login");
+  const btnChangeEmail = document.getElementById("btn-forgot-change-email");
+  const btnResend = document.getElementById("btn-forgot-resend");
+  const btnFillDemo = document.getElementById("btn-fill-demo-otp");
+  const formReq = document.getElementById("form-forgot-request");
+  const formReset = document.getElementById("form-forgot-reset");
+  const otpInput = document.getElementById("forgot-otp");
+
+  const showStep1 = () => {
+    formReq?.classList.remove("hidden");
+    formReset?.classList.add("hidden");
+    clearAuthAlert();
+    document.getElementById("forgot-email")?.focus();
+  };
+
+  const showStep2 = () => {
+    formReq?.classList.add("hidden");
+    formReset?.classList.remove("hidden");
+    otpInput?.focus();
+  };
+
+  btnOpenForgot?.addEventListener("click", () => {
+    const loginEmailVal = (document.getElementById("login-email")?.value || "").trim();
+    const forgotEmailInput = document.getElementById("forgot-email");
+    if (forgotEmailInput && loginEmailVal && !forgotEmailInput.value) {
+      forgotEmailInput.value = loginEmailVal;
+    }
+    switchAuthTab("forgot");
+    showStep1();
+  });
+
+  btnBackLogin?.addEventListener("click", () => {
+    if (forgotResendTimer) {
+      clearInterval(forgotResendTimer);
+      forgotResendTimer = null;
+    }
+    switchAuthTab("login");
+  });
+
+  btnChangeEmail?.addEventListener("click", showStep1);
+
+  otpInput?.addEventListener("input", () => {
+    otpInput.value = otpInput.value.replace(/\D/g, "").slice(0, 6);
+  });
+
+  btnFillDemo?.addEventListener("click", () => {
+    const code = (document.getElementById("forgot-demo-otp-code")?.textContent || "").trim();
+    if (otpInput && code) {
+      otpInput.value = code;
+      document.getElementById("forgot-new-password")?.focus();
+    }
+  });
+
+  const startResendCooldown = () => {
+    if (!btnResend) return;
+    if (forgotResendTimer) clearInterval(forgotResendTimer);
+    let left = 30;
+    btnResend.disabled = true;
+    btnResend.textContent = `Gửi lại sau ${left}s`;
+    forgotResendTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(forgotResendTimer);
+        forgotResendTimer = null;
+        btnResend.disabled = false;
+        btnResend.textContent = "Gửi lại mã";
+      } else {
+        btnResend.textContent = `Gửi lại sau ${left}s`;
+      }
+    }, 1000);
+  };
+
+  const sendOtpRequest = async (email) => {
+    const sendBtn = document.getElementById("btn-forgot-send");
+    if (sendBtn) sendBtn.disabled = true;
+    if (btnResend) btnResend.disabled = true;
+    clearAuthAlert();
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Không thể gửi mã xác nhận OTP.");
+      }
+
+      forgotActiveEmail = email;
+      const infoBox = document.getElementById("forgot-otp-info");
+      const demoBox = document.getElementById("forgot-demo-otp-box");
+      const demoCodeEl = document.getElementById("forgot-demo-otp-code");
+
+      if (infoBox) {
+        infoBox.textContent = data.message || `Đã cấp mã OTP 6 số cho ${email}.`;
+      }
+      if (data.delivery_mode === "local_demo" && data.demo_otp) {
+        if (demoCodeEl) demoCodeEl.textContent = data.demo_otp;
+        demoBox?.classList.remove("hidden");
+      } else {
+        demoBox?.classList.add("hidden");
+      }
+
+      if (otpInput) otpInput.value = "";
+      showStep2();
+      startResendCooldown();
+    } catch (err) {
+      showAuthAlert(err.message || "Lỗi kết nối máy chủ.");
+      if (btnResend) btnResend.disabled = false;
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
+    }
+  };
+
+  formReq?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = (document.getElementById("forgot-email")?.value || "").trim();
+    if (!email) return;
+    await sendOtpRequest(email);
+  });
+
+  btnResend?.addEventListener("click", async () => {
+    if (!forgotActiveEmail) return;
+    await sendOtpRequest(forgotActiveEmail);
+  });
+
+  formReset?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const otpCode = (otpInput?.value || "").trim();
+    const newPassword = document.getElementById("forgot-new-password")?.value || "";
+    const confirmPassword = document.getElementById("forgot-new-password-confirm")?.value || "";
+    const confirmBtn = document.getElementById("btn-forgot-confirm");
+
+    if (!/^\d{6}$/.test(otpCode)) {
+      showAuthAlert("Vui lòng nhập đủ 6 chữ số mã xác nhận OTP.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      showAuthAlert("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showAuthAlert("Mật khẩu xác nhận không khớp! Vui lòng nhập lại.");
+      return;
+    }
+
+    if (confirmBtn) confirmBtn.disabled = true;
+    clearAuthAlert();
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: forgotActiveEmail,
+          otp_code: otpCode,
+          new_password: newPassword,
+          confirm_password: confirmPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Không thể đặt lại mật khẩu.");
+      }
+
+      // Dọn form đặt lại và quay về tab Đăng nhập với email đã điền sẵn
+      formReset.reset();
+      const loginEmailInput = document.getElementById("login-email");
+      const loginPwdInput = document.getElementById("login-password");
+      if (loginEmailInput) loginEmailInput.value = forgotActiveEmail;
+      if (loginPwdInput) loginPwdInput.value = "";
+
+      if (forgotResendTimer) {
+        clearInterval(forgotResendTimer);
+        forgotResendTimer = null;
+      }
+      switchAuthTab("login");
+      showAuthAlert(data.message || "Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.", true);
+      loginPwdInput?.focus();
+    } catch (err) {
+      showAuthAlert(err.message || "Lỗi đặt lại mật khẩu.");
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
+  });
 }
 
 function showAuthAlert(msg, isSuccess = false) {
@@ -2431,6 +2690,26 @@ async function handleRegister(fullName, email, password, confirmPassword, role) 
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
+}
+
+function openLogoutConfirmModal() {
+  const modal = document.getElementById("logout-confirm-modal");
+  const desc = document.getElementById("logout-confirm-desc");
+  if (!modal) {
+    handleLogout();
+    return;
+  }
+  if (desc) {
+    desc.textContent = currentUser && currentUser.full_name
+      ? `Bạn có chắc chắn muốn đăng xuất khỏi tài khoản "${currentUser.full_name}" không?`
+      : "Bạn có chắc chắn muốn đăng xuất khỏi phiên làm việc hiện tại không?";
+  }
+  modal.classList.remove("hidden");
+  document.getElementById("btn-logout-cancel")?.focus();
+}
+
+function closeLogoutConfirmModal() {
+  document.getElementById("logout-confirm-modal")?.classList.add("hidden");
 }
 
 function handleLogout() {
@@ -2524,10 +2803,10 @@ const savedBatchesList = document.getElementById("saved-batches-list");
 const btnRefreshBatches = document.getElementById("btn-refresh-batches");
 
 const TIER_SHORT_LABELS = {
-  AI_PURE: "🤖 AI toàn phần",
-  HYBRID_MIXED: "🧩 Văn bản lai",
-  AI_ASSISTED: "✍️ AI biên tập",
-  HUMAN_PURE: "👤 Tự viết",
+  AI_PURE: "AI toàn phần",
+  HYBRID_MIXED: "Văn bản lai",
+  AI_ASSISTED: "AI biên tập",
+  HUMAN_PURE: "Tự viết",
 };
 
 function isTeacherRole(user) {
@@ -2645,12 +2924,12 @@ function renderSelectedBatchFiles() {
     const chip = document.createElement("span");
     chip.className = "batch-file-chip";
     const lowerName = f.name.toLowerCase();
-    const icon = lowerName.endsWith(".zip")
-      ? "📦"
+    const kind = lowerName.endsWith(".zip")
+      ? "ZIP"
       : /\.(png|jpe?g|webp|bmp|tiff?)$/.test(lowerName)
-        ? "🖼️"
-        : "📄";
-    chip.textContent = `${icon} ${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+        ? "IMG"
+        : "DOC";
+    chip.textContent = `[${kind}] ${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
     batchSelectedChips.appendChild(chip);
   });
 }
@@ -2700,7 +2979,7 @@ async function runClassroomBatchScan() {
     showToast("Lỗi chấm bài lớp học: " + err.message, "error", 5000);
   } finally {
     btnStartBatchScan.disabled = false;
-    if (txtEl) txtEl.textContent = "🚀 Bắt Đầu Chấm Cả Lớp";
+    if (txtEl) txtEl.textContent = "Bắt Đầu Chấm Cả Lớp";
     if (batchSpinner) batchSpinner.classList.add("hidden");
   }
 }
@@ -2712,7 +2991,7 @@ function renderBatchDetail(batch, skippedFiles = []) {
   batchRiskFilters.forEach((b) => b.classList.toggle("active", b.dataset.risk === "all"));
 
   batchResultPanel.classList.remove("hidden");
-  if (batchResultTitle) batchResultTitle.textContent = `📊 ${batch.batch_name}`;
+  if (batchResultTitle) batchResultTitle.textContent = batch.batch_name || "Kết quả chấm lớp";
   if (batchResultMeta) {
     batchResultMeta.textContent = `Mã đợt #${batch.id} • Giảng viên: ${batch.teacher_name} • ${batch.created_at} • AI trung bình lớp: ${(batch.avg_ai_probability * 100).toFixed(1)}%`;
   }
@@ -2756,9 +3035,10 @@ function renderBatchSubmissionsTable(submissions) {
     tr.className = "row-stagger-in";
     tr.style.setProperty("--row-delay", `${Math.min(idx, 12) * 35}ms`);
     const riskClass = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
-    const riskText = s.risk_level === "high" ? "🔴 Nguy cơ cao" : s.risk_level === "moderate" ? "🟡 Cần xem xét" : "🟢 An toàn";
+    const riskDot = s.risk_level === "high" ? "ui-dot-red" : s.risk_level === "moderate" ? "ui-dot-amber" : "ui-dot-green";
+    const riskText = s.risk_level === "high" ? "Nguy cơ cao" : s.risk_level === "moderate" ? "Cần xem xét" : "An toàn";
     const langTag = s.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
-    const bypassBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">⚠️ Bypass</span>` : "";
+    const bypassBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Ký tự bất thường</span>` : "";
     const safeScanId = Number(s.scan_id) || 0;
     const safeWords = Number(s.word_count) || 0;
     const safeAiPct = (Number(s.ai_probability || 0) * 100).toFixed(1);
@@ -2766,19 +3046,21 @@ function renderBatchSubmissionsTable(submissions) {
     const burstStr = s.burstiness_score !== null && s.burstiness_score !== undefined ? `${Number(s.burstiness_score)}/100` : "--";
 
     tr.innerHTML = `
-      <td><b>${idx + 1}</b></td>
+      <td class="table-num-cell"><b>${idx + 1}</b></td>
       <td>
         <b>${escapeHtml(s.student_label || s.title)}</b>${bypassBadge}
-        <div style="font-size: 11px; color: var(--text-muted);">${safeWords} từ • ${escapeHtml(s.title)}</div>
+        <div style="font-size: 11px; color: var(--text-muted);">${safeWords} từ · ${escapeHtml(s.title)}</div>
       </td>
-      <td>${langTag}</td>
-      <td><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
-      <td><span class="risk-pill ${riskClass}">${riskText}</span></td>
-      <td style="font-size: 12px;">${escapeHtml(tierText)}</td>
-      <td style="font-family: var(--font-mono); font-size: 12px;">${escapeHtml(burstStr)}</td>
-      <td style="text-align: right;">
-        <button class="table-btn" onclick="downloadPdf(${safeScanId})">📥 PDF</button>
-        <button class="table-btn" onclick="viewHistoryItem(${safeScanId})">👁️ Xem</button>
+      <td class="table-num-cell">${langTag}</td>
+      <td class="table-num-cell"><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
+      <td class="table-num-cell"><span class="risk-pill ${riskClass}"><span class="ui-dot ${riskDot}"></span>${riskText}</span></td>
+      <td class="table-num-cell" style="font-size: 12px;">${escapeHtml(tierText)}</td>
+      <td class="table-num-cell" style="font-family: var(--font-mono); font-size: 12px;">${escapeHtml(burstStr)}</td>
+      <td class="table-actions-cell">
+        <div class="table-actions-inline">
+          <button class="table-btn" onclick="downloadPdf(${safeScanId})">${UI_SVG.pdf}<span>PDF</span></button>
+          <button class="table-btn" onclick="viewHistoryItem(${safeScanId})">${UI_SVG.eye}<span>Xem</span></button>
+        </div>
       </td>
     `;
     batchSubmissionsTbody.appendChild(tr);
@@ -2807,17 +3089,19 @@ async function loadSavedBatches() {
       row.className = "saved-batch-row";
       row.innerHTML = `
         <div class="saved-batch-info">
-          <strong>#${safeBatchId} • ${escapeHtml(b.batch_name)}</strong>
+          <strong>#${safeBatchId} · ${escapeHtml(b.batch_name)}</strong>
           <div class="saved-batch-stats">
-            🕒 ${escapeHtml(b.created_at || "")} • 📄 ${Number(b.total_files) || 0} bài •
-            🔴 ${Number(b.high_risk_count) || 0} cao • 🟡 ${Number(b.moderate_risk_count) || 0} nghi vấn • 🟢 ${Number(b.safe_count) || 0} an toàn
-            ${Number(b.bypass_count) ? ` • ⚠️ ${Number(b.bypass_count)} Bypass` : ""}
+            ${escapeHtml(b.created_at || "")} · ${Number(b.total_files) || 0} bài ·
+            <span class="ui-dot ui-dot-red"></span>${Number(b.high_risk_count) || 0} cao ·
+            <span class="ui-dot ui-dot-amber"></span>${Number(b.moderate_risk_count) || 0} xem xét ·
+            <span class="ui-dot ui-dot-green"></span>${Number(b.safe_count) || 0} an toàn
+            ${Number(b.bypass_count) ? ` · ${Number(b.bypass_count)} bất thường` : ""}
           </div>
         </div>
-        <div class="saved-batch-actions">
-          <button class="table-btn" onclick="openClassroomBatch(${safeBatchId})">👁️ Mở bảng điểm</button>
-          <button class="table-btn" onclick="downloadBatchExport(${safeBatchId}, 'xlsx')">📊 Excel</button>
-          <button class="table-btn text-danger" onclick="deleteClassroomBatch(${safeBatchId})">🗑️</button>
+        <div class="saved-batch-actions table-actions-inline">
+          <button class="table-btn" onclick="openClassroomBatch(${safeBatchId})">${UI_SVG.eye}<span>Mở bảng điểm</span></button>
+          <button class="table-btn" onclick="downloadBatchExport(${safeBatchId}, 'xlsx')">${UI_SVG.pdf}<span>Excel</span></button>
+          <button class="table-btn table-btn-icon text-danger" onclick="deleteClassroomBatch(${safeBatchId})" title="Xóa đợt chấm" aria-label="Xóa đợt chấm">${UI_SVG.trash}</button>
         </div>
       `;
       savedBatchesList.appendChild(row);
@@ -2982,15 +3266,15 @@ async function verifyAuditCode(rawCode) {
       const c = data.certificate;
       const aiPct = ((Number(c.ai_probability) || 0) * 100).toFixed(2);
       const isAi = c.verdict === "AI-generated" || Number(c.ai_probability) >= 0.5;
-      const verdictStr = isAi ? "🤖 VĂN BẢN DO AI SINH" : "👤 DO CON NGƯỜI VIẾT";
-      const langStr = c.language === "vi" ? "🇻🇳 Tiếng Việt (PhoBERT v2)" : "🇬🇧 Tiếng Anh (Ensemble PLMs)";
+      const verdictStr = isAi ? "VĂN BẢN DO AI SINH" : "DO CON NGƯỜI VIẾT";
+      const langStr = c.language === "vi" ? "Tiếng Việt (PhoBERT v2)" : "Tiếng Anh (Ensemble PLMs)";
       const tierStr = TIER_SHORT_LABELS[c.authorship_tier] || c.authorship_tier || "--";
-      const bypassStr = c.has_bypass_warning ? "🚨 Có phát hiện tiểu xảo" : "✅ Sạch (Không phát hiện)";
+      const bypassStr = c.has_bypass_warning ? "Có phát hiện ký tự bất thường" : "Sạch (Không phát hiện)";
 
       verifyResultBox.className = "verify-result-box verify-valid";
       verifyResultBox.innerHTML = `
         <div style="font-weight: 700; font-size: 13.5px; margin-bottom: 4px;">
-          ✅ BIÊN BẢN KIỂM ĐỊNH THẬT — CHỮ KÝ SỐ HỢP LỆ 100%
+          BIÊN BẢN KIỂM ĐỊNH THẬT — CHỮ KÝ SỐ HỢP LỆ 100%
         </div>
         <div style="font-size: 12px; opacity: 0.92;">${escapeHtml(data.message || "")}</div>
         <div class="verify-cert-grid">
@@ -3008,14 +3292,14 @@ async function verifyAuditCode(rawCode) {
       verifyResultBox.className = "verify-result-box verify-invalid";
       verifyResultBox.innerHTML = `
         <div style="font-weight: 700; font-size: 13.5px; margin-bottom: 4px;">
-          🚨 KHÔNG HỢP LỆ / CẢNH BÁO NGHI VẤN CHỈNH SỬA GIẢ MẠO
+          KHÔNG HỢP LỆ — NGHI VẤN BIÊN BẢN ĐÃ BỊ CHỈNH SỬA
         </div>
         <div>${escapeHtml(data.message || "Không thể xác thực mã kiểm định này.")}</div>
       `;
     }
   } catch (err) {
     verifyResultBox.className = "verify-result-box verify-invalid";
-    verifyResultBox.innerHTML = `<strong>⚠️ Lỗi kết nối máy chủ:</strong> ${escapeHtml(err.message || "Không thể kiểm tra.")}`;
+    verifyResultBox.innerHTML = `<strong>Lỗi kết nối máy chủ:</strong> ${escapeHtml(err.message || "Không thể kiểm tra.")}`;
   } finally {
     if (btnSubmitVerify) btnSubmitVerify.disabled = false;
   }
@@ -3025,20 +3309,6 @@ async function verifyAuditCode(rawCode) {
 // ==============================================================================
 // 9. THANH TRƯỢT HỌC THUẬT TRÁI (HỒ SƠ, AVATAR, TRƯỜNG/LỚP, TIỆN ÍCH & GẦN ĐÂY)
 // ==============================================================================
-
-const AVATAR_PRESET_SVGS = [
-  { label: "Xanh Học Thuật", bg1: "#2563EB", bg2: "#10B981", icon: "🎓" },
-  { label: "Giảng Viên", bg1: "#0F172A", bg2: "#334155", icon: "👨‍🏫" },
-  { label: "Nữ Sinh", bg1: "#7C3AED", bg2: "#EC4899", icon: "👩‍🎓" },
-  { label: "Nghiên Cứu AI", bg1: "#0284C7", bg2: "#06B6D4", icon: "🔬" },
-  { label: "Sách Tri Thức", bg1: "#D97706", bg2: "#F59E0B", icon: "📚" },
-  { label: "Công Nghệ", bg1: "#059669", bg2: "#14B8A6", icon: "💻" },
-];
-
-function buildSvgPresetDataUrl(p) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${p.bg1}"/><stop offset="100%" stop-color="${p.bg2}"/></linearGradient></defs><rect width="128" height="128" rx="64" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="56">${p.icon}</text></svg>`;
-  return "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg)));
-}
 
 let drawerActiveTab = "profile";
 let draftAvatarUrl = null; // null = giữ nguyên currentUser.avatar_url
@@ -3127,7 +3397,7 @@ function renderAvatarIntoElement(el, avatarUrl, fullName, isTeacher) {
   } else if (fullName) {
     el.textContent = fullName.trim().charAt(0).toUpperCase();
   } else {
-    el.textContent = isTeacher ? "👨‍🏫" : "👤";
+    el.textContent = isTeacher ? "G" : "U";
   }
 }
 
@@ -3445,27 +3715,6 @@ function initAcademicSidebar() {
   const btnClose = document.getElementById("btn-close-drawer");
   if (!rail || !drawer) return;
 
-  // Render 6 Avatar Presets
-  const presetsWrap = document.getElementById("sb-avatar-presets");
-  if (presetsWrap) {
-    presetsWrap.innerHTML = "";
-    AVATAR_PRESET_SVGS.forEach((p) => {
-      const dataUrl = buildSvgPresetDataUrl(p);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "avatar-preset-btn";
-      btn.title = p.label;
-      btn.dataset.presetUrl = dataUrl;
-      btn.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(p.label)}">`;
-      btn.addEventListener("click", () => {
-        draftAvatarUrl = dataUrl;
-        renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), dataUrl, currentUser?.full_name, currentUser?.role === "teacher");
-        highlightSelectedAvatarPreset(dataUrl);
-      });
-      presetsWrap.appendChild(btn);
-    });
-  }
-
   // Rail clicks -> mở drawer đúng tab hoặc đóng nếu bấm lại tab đang mở
   rail.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -3553,7 +3802,7 @@ function initAcademicSidebar() {
     document.getElementById("btn-open-profile")?.click();
     setTimeout(() => document.getElementById("tab-btn-prof-pwd")?.click(), 60);
   });
-  document.getElementById("btn-sb-logout")?.addEventListener("click", handleLogout);
+  document.getElementById("btn-sb-logout")?.addEventListener("click", openLogoutConfirmModal);
 
   // Add New Class
   document.getElementById("btn-sb-add-class")?.addEventListener("click", async () => {

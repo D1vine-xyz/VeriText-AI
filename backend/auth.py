@@ -6,9 +6,13 @@ Module Xác thực & Quản lý Phiên Người Dùng (JWT Authentication & RBAC
 import os
 import re
 import hmac
+import html as _html
 import hashlib
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 import jwt
 from fastapi import HTTPException, status, Header, Depends, Query
 
@@ -212,3 +216,124 @@ def parse_and_verify_audit_code(audit_code: str, scan_record: Optional[Dict[str,
         word_count=int(scan_record.get("word_count", 0)),
     )
     return hmac.compare_digest(normalized_code, expected)
+
+
+# ==============================================================================
+# GỬI EMAIL MÃ XÁC NHẬN OTP KHÔI PHỤC MẬT KHẨU (SMTP GMAIL + DỰ PHÒNG CỤC BỘ)
+# ==============================================================================
+
+def mask_email_address(email: str) -> str:
+    """Che bớt tên email khi hiển thị trên UI (vd: giangvien@veritext.ai -> gi***n@veritext.ai)."""
+    raw = (email or "").strip()
+    if "@" not in raw:
+        return raw
+    local, domain = raw.split("@", 1)
+    if len(local) <= 2:
+        masked_local = local[0] + "*"
+    elif len(local) <= 4:
+        masked_local = local[0] + "**" + local[-1]
+    else:
+        masked_local = local[:2] + "***" + local[-1]
+    return f"{masked_local}@{domain}"
+
+
+def get_smtp_config() -> Optional[Dict[str, Any]]:
+    """Đọc cấu hình SMTP Gmail từ biến môi trường / .env. Trả về None nếu chưa cấu hình."""
+    smtp_email = os.environ.get("SMTP_EMAIL", "").strip()
+    smtp_password = os.environ.get("SMTP_APP_PASSWORD", "").strip()
+    if (
+        not smtp_email
+        or not smtp_password
+        or "your_email" in smtp_email.lower()
+        or "your_app_password" in smtp_password.lower()
+    ):
+        return None
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+    try:
+        smtp_port = int(os.environ.get("SMTP_PORT", "587").strip())
+    except ValueError:
+        smtp_port = 587
+    from_name = os.environ.get("SMTP_FROM_NAME", "VeriText AI").strip() or "VeriText AI"
+    return {
+        "host": smtp_host,
+        "port": smtp_port,
+        "email": smtp_email,
+        "password": smtp_password,
+        "from_name": from_name,
+    }
+
+
+def send_password_reset_otp_email(
+    to_email: str,
+    full_name: str,
+    otp_code: str,
+    expires_minutes: int = 10,
+) -> Tuple[bool, str]:
+    """
+    Gửi email chứa mã OTP 6 số đặt lại mật khẩu qua SMTP (Gmail App Password).
+    - Nếu đã cấu hình SMTP và gửi thành công -> trả về (True, "smtp").
+    - Nếu chưa cấu hình SMTP hoặc không thể kết nối mạng -> in mã OTP ra log server
+      và trả về (False, "local_demo") để giao diện hỗ trợ chế độ dự phòng cục bộ.
+    """
+    cfg = get_smtp_config()
+    if not cfg:
+        print(
+            f"\n[VeriText AI • Local OTP Fallback] Email: {to_email} | "
+            f"Mã OTP đặt lại mật khẩu: {otp_code} (hết hạn sau {expires_minutes} phút)\n"
+        )
+        return False, "local_demo"
+
+    safe_name = (full_name or "Thầy/Cô & Sinh viên").strip()
+    safe_name_html = _html.escape(safe_name)
+    safe_email_html = _html.escape(to_email)
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = f"[VeriText AI] Mã xác nhận đặt lại mật khẩu: {otp_code}"
+    msg["From"] = f"{cfg['from_name']} <{cfg['email']}>"
+    msg["To"] = to_email
+
+    text_body = (
+        f"Xin chào {safe_name},\n\n"
+        f"Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản VeriText AI ({to_email}).\n"
+        f"Mã xác nhận OTP 6 số của bạn là: {otp_code}\n\n"
+        f"Mã có hiệu lực trong {expires_minutes} phút và chỉ dùng được một lần.\n"
+        f"Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.\n\n"
+        f"Trân trọng,\nVeriText AI"
+    )
+    html_body = f"""<!DOCTYPE html>
+<html lang="vi">
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:Inter,Segoe UI,Arial,sans-serif;color:#111827;">
+  <div style="max-width:460px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:28px;">
+    <div style="font-size:15px;font-weight:700;color:#111827;margin-bottom:14px;">VeriText AI</div>
+    <p style="font-size:14px;line-height:1.6;margin:0 0 12px;">Xin chào <strong>{safe_name_html}</strong>,</p>
+    <p style="font-size:14px;line-height:1.6;color:#4b5563;margin:0 0 18px;">
+      Hệ thống nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>{safe_email_html}</strong>.
+      Vui lòng nhập mã xác nhận 6 số bên dưới để tạo mật khẩu mới:
+    </p>
+    <div style="text-align:center;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:0 0 18px;">
+      <span style="font-family:Consolas,Menlo,monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#111827;">{otp_code}</span>
+    </div>
+    <p style="font-size:12.5px;line-height:1.55;color:#6b7280;margin:0;">
+      Mã này có hiệu lực trong <strong>{expires_minutes} phút</strong> (tối đa 5 lần nhập sai).
+      Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.
+    </p>
+  </div>
+</body>
+</html>"""
+
+    msg.attach(MIMEText(text_body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+    try:
+        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=10) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(cfg["email"], cfg["password"])
+            server.sendmail(cfg["email"], [to_email], msg.as_string())
+        return True, "smtp"
+    except Exception as e:
+        print(
+            f"\n[VeriText AI • SMTP Warning] Không gửi được email tới {to_email} ({e}). "
+            f"Chuyển sang mã OTP cục bộ: {otp_code}\n"
+        )
+        return False, "local_demo"

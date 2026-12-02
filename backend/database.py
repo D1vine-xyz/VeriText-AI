@@ -9,6 +9,8 @@ Hỗ trợ:
 
 import os
 import re
+import hmac
+import hashlib
 import secrets
 import sys
 import json
@@ -247,6 +249,32 @@ def init_db(force: bool = False):
             )
             BEGIN
                 CREATE INDEX IX_detection_history_user_id ON detection_history(user_id, id DESC);
+            END
+        """)
+
+        # 5. Bảng Mã OTP khôi phục mật khẩu (password_reset_otps)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='password_reset_otps' AND xtype='U')
+            BEGIN
+                CREATE TABLE password_reset_otps (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    user_id INT NOT NULL FOREIGN KEY REFERENCES users(id) ON DELETE CASCADE,
+                    email NVARCHAR(255) NOT NULL,
+                    otp_hash NVARCHAR(64) NOT NULL,
+                    attempts INT NOT NULL DEFAULT 0,
+                    is_used BIT NOT NULL DEFAULT 0,
+                    expires_at DATETIME2 NOT NULL,
+                    created_at DATETIME2 NOT NULL DEFAULT GETDATE()
+                );
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.indexes
+                WHERE name = 'IX_password_reset_otps_email' AND object_id = OBJECT_ID(N'password_reset_otps')
+            )
+            BEGIN
+                CREATE INDEX IX_password_reset_otps_email ON password_reset_otps(email, id DESC);
             END
         """)
         conn.commit()
@@ -703,6 +731,151 @@ def change_user_password(user_id: int, old_password: Optional[str], new_password
         else:
             cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?;", (new_hash, user_id))
         conn.commit()
+
+
+_OTP_HMAC_SECRET = os.environ.get("JWT_SECRET_KEY", "veritext-ai-super-secret-jwt-key-2026-academic-thesis")
+MAX_OTP_ATTEMPTS = 5
+
+
+def _hash_otp_code(user_id: int, email_clean: str, otp_code: str) -> str:
+    """Băm mã OTP 6 số bằng HMAC-SHA256 để không bao giờ lưu mã thô trong SQL Server."""
+    payload = f"OTP|{int(user_id)}|{email_clean}|{otp_code.strip()}"
+    return hmac.new(_OTP_HMAC_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def create_password_reset_otp(email: str, ttl_minutes: int = 10) -> Optional[Dict[str, Any]]:
+    """
+    Sinh mã OTP 6 số có hiệu lực `ttl_minutes` phút cho tài khoản đang hoạt động.
+    Tự vô hiệu hóa các mã cũ chưa dùng của cùng người dùng.
+    """
+    email_clean = (email or "").strip().lower()
+    if not email_clean or not EMAIL_REGEX.match(email_clean):
+        raise ValueError("Địa chỉ email không hợp lệ.")
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, email, full_name, is_active FROM users WHERE email = ?;",
+            (email_clean,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+
+        user_id, user_email, full_name, is_active = row
+        if not is_active:
+            raise ValueError("Tài khoản này đang bị tạm khóa. Vui lòng liên hệ quản trị viên.")
+
+        # Vô hiệu hóa các mã OTP cũ chưa dùng của tài khoản này
+        cursor.execute(
+            "UPDATE password_reset_otps SET is_used = 1 WHERE user_id = ? AND is_used = 0;",
+            (user_id,),
+        )
+
+        otp_code = f"{secrets.randbelow(1_000_000):06d}"
+        otp_hash = _hash_otp_code(user_id, email_clean, otp_code)
+        ttl_safe = max(1, min(60, int(ttl_minutes)))
+
+        cursor.execute(
+            """
+            INSERT INTO password_reset_otps (user_id, email, otp_hash, attempts, is_used, expires_at)
+            VALUES (?, ?, ?, 0, 0, DATEADD(MINUTE, ?, GETDATE()));
+            """,
+            (user_id, email_clean, otp_hash, ttl_safe),
+        )
+        conn.commit()
+
+        return {
+            "user_id": int(user_id),
+            "email": user_email,
+            "full_name": full_name,
+            "otp_code": otp_code,
+            "expires_minutes": ttl_safe,
+        }
+
+
+def verify_and_reset_password(email: str, otp_code: str, new_password: str) -> Dict[str, Any]:
+    """
+    Xác thực mã OTP 6 số (giới hạn tối đa 5 lần nhập sai, còn hạn, chưa sử dụng)
+    và cập nhật mật khẩu mới đã băm bằng bcrypt.
+    """
+    email_clean = (email or "").strip().lower()
+    otp_clean = re.sub(r"\s+", "", str(otp_code or ""))
+    if not email_clean or not EMAIL_REGEX.match(email_clean):
+        raise ValueError("Địa chỉ email không hợp lệ.")
+    if not re.fullmatch(r"\d{6}", otp_clean):
+        raise ValueError("Mã xác nhận OTP phải gồm đúng 6 chữ số.")
+    if not new_password or len(new_password) < 6:
+        raise ValueError("Mật khẩu mới phải có ít nhất 6 ký tự.")
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT TOP 1 o.id, o.user_id, o.otp_hash, o.attempts, o.is_used,
+                   CASE WHEN o.expires_at > GETDATE() THEN 1 ELSE 0 END AS is_valid_time,
+                   u.full_name, u.auth_provider, u.is_active
+            FROM password_reset_otps o
+            INNER JOIN users u ON u.id = o.user_id
+            WHERE o.email = ? AND o.is_used = 0
+            ORDER BY o.id DESC;
+            """,
+            (email_clean,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Chưa có mã OTP hợp lệ cho email này hoặc mã đã được sử dụng. Vui lòng yêu cầu mã mới.")
+
+        otp_id, user_id, stored_hash, attempts, is_used, is_valid_time, full_name, provider, is_active = row
+        if not is_active:
+            raise ValueError("Tài khoản này đang bị tạm khóa.")
+        if not is_valid_time:
+            cursor.execute("UPDATE password_reset_otps SET is_used = 1 WHERE id = ?;", (otp_id,))
+            conn.commit()
+            raise ValueError("Mã xác nhận OTP đã hết hạn. Vui lòng bấm gửi lại mã mới.")
+        if int(attempts) >= MAX_OTP_ATTEMPTS:
+            cursor.execute("UPDATE password_reset_otps SET is_used = 1 WHERE id = ?;", (otp_id,))
+            conn.commit()
+            raise ValueError("Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu mã mới.")
+
+        expected_hash = _hash_otp_code(user_id, email_clean, otp_clean)
+        if not hmac.compare_digest(expected_hash, str(stored_hash)):
+            new_attempts = int(attempts) + 1
+            if new_attempts >= MAX_OTP_ATTEMPTS:
+                cursor.execute(
+                    "UPDATE password_reset_otps SET attempts = ?, is_used = 1 WHERE id = ?;",
+                    (new_attempts, otp_id),
+                )
+                conn.commit()
+                raise ValueError("Mã OTP không chính xác (đã hết 5 lượt thử). Vui lòng yêu cầu mã mới.")
+            cursor.execute(
+                "UPDATE password_reset_otps SET attempts = ? WHERE id = ?;",
+                (new_attempts, otp_id),
+            )
+            conn.commit()
+            remaining = MAX_OTP_ATTEMPTS - new_attempts
+            raise ValueError(f"Mã OTP không chính xác. Bạn còn {remaining} lần thử.")
+
+        # OTP hợp lệ -> băm mật khẩu mới, khóa OTP đã dùng và nâng cấp provider nếu là Google
+        new_hash = hash_password(new_password)
+        cursor.execute("UPDATE password_reset_otps SET is_used = 1 WHERE user_id = ? AND is_used = 0;", (user_id,))
+        if (provider or "local") == "google":
+            cursor.execute(
+                "UPDATE users SET password_hash = ?, auth_provider = 'hybrid' WHERE id = ?;",
+                (new_hash, user_id),
+            )
+        else:
+            cursor.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?;",
+                (new_hash, user_id),
+            )
+        conn.commit()
+
+        return {
+            "user_id": int(user_id),
+            "email": email_clean,
+            "full_name": full_name,
+        }
 
 
 # ==============================================================================

@@ -245,6 +245,17 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=72, description="Mật khẩu mới 6-72 ký tự")
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., max_length=255, description="Email tài khoản cần khôi phục mật khẩu", examples=["giangvien@veritext.ai"])
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., max_length=255, description="Email tài khoản", examples=["giangvien@veritext.ai"])
+    otp_code: str = Field(..., min_length=6, max_length=12, description="Mã xác nhận OTP 6 chữ số")
+    new_password: str = Field(..., min_length=6, max_length=72, description="Mật khẩu mới (6-72 ký tự)")
+    confirm_password: Optional[str] = Field(default=None, max_length=72, description="Xác nhận mật khẩu mới")
+
+
 # ==============================================================================
 # 0. AUTHENTICATION & USER MANAGEMENT (SQL SERVER + JWT + GOOGLE OAUTH 2.0)
 # ==============================================================================
@@ -267,11 +278,12 @@ def _build_auth_response(user: Dict[str, Any], message: str) -> Dict[str, Any]:
 
 @app.get("/api/v1/auth/config", tags=["Authentication"])
 def get_auth_config():
-    """Trả về cấu hình xác thực công khai (bao gồm Google OAuth Client ID nếu đã cấu hình)."""
+    """Trả về cấu hình xác thực công khai (bao gồm Google OAuth Client ID và trạng thái SMTP nếu đã cấu hình)."""
     google_cid = auth.get_google_client_id()
     return {
         "google_enabled": bool(google_cid),
         "google_client_id": google_cid,
+        "smtp_enabled": bool(auth.get_smtp_config()),
     }
 
 
@@ -379,6 +391,77 @@ def change_my_password(
         return {"success": True, "message": "Đổi mật khẩu thành công!"}
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@app.post("/api/v1/auth/forgot-password", tags=["Authentication"])
+def request_password_reset(req: ForgotPasswordRequest):
+    """
+    Bước 1 Quên mật khẩu: Sinh mã OTP 6 số có hạn 10 phút (băm HMAC-SHA256 trong SQL Server)
+    và gửi qua Email (SMTP Gmail). Nếu chưa cấu hình SMTP, tự động trả về chế độ dự phòng cục bộ.
+    """
+    try:
+        otp_info = db.create_password_reset_otp(req.email, ttl_minutes=10)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi tạo mã xác nhận: {str(e)}")
+
+    if not otp_info:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài khoản nào đăng ký với địa chỉ email này.",
+        )
+
+    sent_smtp, delivery_mode = auth.send_password_reset_otp_email(
+        to_email=otp_info["email"],
+        full_name=otp_info["full_name"],
+        otp_code=otp_info["otp_code"],
+        expires_minutes=otp_info["expires_minutes"],
+    )
+    masked = auth.mask_email_address(otp_info["email"])
+
+    if sent_smtp:
+        return {
+            "success": True,
+            "delivery_mode": delivery_mode,
+            "masked_email": masked,
+            "expires_minutes": otp_info["expires_minutes"],
+            "message": f"Đã gửi mã OTP 6 số tới {masked}. Vui lòng kiểm tra hộp thư (kể cả mục Spam).",
+        }
+
+    return {
+        "success": True,
+        "delivery_mode": delivery_mode,
+        "masked_email": masked,
+        "expires_minutes": otp_info["expires_minutes"],
+        "demo_otp": otp_info["otp_code"],
+        "message": (
+            f"Hệ thống đang chạy chế độ cục bộ (chưa cấu hình SMTP Email). "
+            f"Mã OTP 6 số dành cho {masked} đã được cấp ngay bên dưới."
+        ),
+    }
+
+
+@app.post("/api/v1/auth/reset-password", tags=["Authentication"])
+def confirm_password_reset(req: ResetPasswordRequest):
+    """Bước 2 Quên mật khẩu: Xác thực mã OTP 6 số (tối đa 5 lần thử) và đặt mật khẩu mới."""
+    if req.confirm_password is not None and req.new_password != req.confirm_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mật khẩu xác nhận không khớp!")
+    try:
+        result = db.verify_and_reset_password(
+            email=req.email,
+            otp_code=req.otp_code,
+            new_password=req.new_password,
+        )
+        return {
+            "success": True,
+            "email": result["email"],
+            "message": "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.",
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi đặt lại mật khẩu: {str(e)}")
 
 
 # ==============================================================================

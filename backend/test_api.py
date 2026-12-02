@@ -786,6 +786,88 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(d_pdf["overall"]["language"], "vi")
         self.client.delete(f"/api/v1/history/{d_pdf['scan_id']}")
 
+    def test_18_forgot_password_otp_flow(self):
+        """Kiểm tra toàn luồng Quên mật khẩu (OTP 6 số băm HMAC-SHA256, chống dùng lại, đặt lại mật khẩu)."""
+        import database as db_mod
+        from unittest.mock import patch
+
+        test_email = "forgot_otp_test@veritext.ai"
+        with db_mod.get_connection() as conn:
+            conn.cursor().execute("DELETE FROM users WHERE email = ?;", (test_email,))
+            conn.commit()
+
+        try:
+            # 1. Email chưa đăng ký -> 404
+            nf = self.client.post("/api/v1/auth/forgot-password", json={"email": "khongtontai_999@veritext.ai"})
+            self.assertEqual(nf.status_code, 404)
+
+            # 2. Tạo tài khoản test
+            reg = self.client.post("/api/v1/auth/register", json={
+                "email": test_email,
+                "password": "InitPassword123",
+                "confirm_password": "InitPassword123",
+                "full_name": "Sinh Vien Quen MK",
+                "role": "student",
+            })
+            self.assertEqual(reg.status_code, 200)
+
+            # 3. Yêu cầu mã OTP (chế độ cục bộ khi chưa cấu hình SMTP)
+            with patch("auth.get_smtp_config", return_value=None):
+                req_otp = self.client.post("/api/v1/auth/forgot-password", json={"email": test_email})
+            self.assertEqual(req_otp.status_code, 200)
+            otp_data = req_otp.json()
+            self.assertEqual(otp_data["delivery_mode"], "local_demo")
+            otp_code = otp_data.get("demo_otp", "")
+            self.assertRegex(otp_code, r"^\d{6}$")
+
+            # 4. Nhập sai OTP -> 400 kèm số lần thử còn lại
+            wrong_otp = "000000" if otp_code != "000000" else "999999"
+            bad_res = self.client.post("/api/v1/auth/reset-password", json={
+                "email": test_email,
+                "otp_code": wrong_otp,
+                "new_password": "ResetPassword999!",
+                "confirm_password": "ResetPassword999!",
+            })
+            self.assertEqual(bad_res.status_code, 400)
+            self.assertIn("4", bad_res.json()["detail"])
+
+            # 5. Mật khẩu xác nhận không khớp -> 400
+            mismatch_res = self.client.post("/api/v1/auth/reset-password", json={
+                "email": test_email,
+                "otp_code": otp_code,
+                "new_password": "ResetPassword999!",
+                "confirm_password": "DifferentPassword!",
+            })
+            self.assertEqual(mismatch_res.status_code, 400)
+
+            # 6. Nhập đúng OTP -> 200 & mật khẩu mới có hiệu lực ngay
+            ok_res = self.client.post("/api/v1/auth/reset-password", json={
+                "email": test_email,
+                "otp_code": otp_code,
+                "new_password": "ResetPassword999!",
+                "confirm_password": "ResetPassword999!",
+            })
+            self.assertEqual(ok_res.status_code, 200)
+
+            # Mật khẩu cũ không đăng nhập được nữa, mật khẩu mới đăng nhập thành công
+            old_login = self.client.post("/api/v1/auth/login", json={"email": test_email, "password": "InitPassword123"})
+            self.assertEqual(old_login.status_code, 401)
+            new_login = self.client.post("/api/v1/auth/login", json={"email": test_email, "password": "ResetPassword999!"})
+            self.assertEqual(new_login.status_code, 200)
+
+            # 7. Dùng lại mã OTP đã kích hoạt -> 400 (single-use)
+            reuse_res = self.client.post("/api/v1/auth/reset-password", json={
+                "email": test_email,
+                "otp_code": otp_code,
+                "new_password": "AnotherPassword888!",
+                "confirm_password": "AnotherPassword888!",
+            })
+            self.assertEqual(reuse_res.status_code, 400)
+        finally:
+            with db_mod.get_connection() as conn:
+                conn.cursor().execute("DELETE FROM users WHERE email = ?;", (test_email,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

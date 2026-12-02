@@ -492,7 +492,7 @@ body {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  overflow: visible;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -636,6 +636,7 @@ textarea.main-textarea::placeholder {
   padding: 12px 20px 16px 20px;
   border-top: 1px solid var(--border-light);
   background-color: var(--bg-card);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   flex-wrap: wrap;
   gap: 12px;
 }
@@ -1129,12 +1130,13 @@ textarea.main-textarea::placeholder {
   background-color: var(--bg-secondary);
   color: var(--text-muted);
   font-weight: 600;
-  padding: 12px 16px;
+  padding: 11px 10px;
   border-bottom: 1px solid var(--border-light);
+  white-space: nowrap;
 }
 
 .data-table td {
-  padding: 12px 16px;
+  padding: 11px 10px;
   border-bottom: 1px solid var(--border-light);
   color: var(--text-main);
 }
@@ -1498,6 +1500,16 @@ textarea.main-textarea::placeholder {
   color: var(--text-main);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="dark"] .auth-tabs {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="dark"] .auth-tab-btn.active {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 /* Forms */
@@ -2914,9 +2926,11 @@ textarea.main-textarea::placeholder {
 
 .sample-dropdown-menu {
   position: absolute;
-  bottom: calc(100% + 8px);
+  top: calc(100% + 8px);
+  bottom: auto;
   left: 0;
   width: 310px;
+  z-index: 60;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
@@ -3982,7 +3996,7 @@ textarea.main-textarea::placeholder {
 }
 
 .sample-dropdown-menu {
-  transform-origin: bottom left;
+  transform-origin: top left;
   animation: springMenuPop 0.24s var(--ease-spring);
 }
 
@@ -6803,6 +6817,104 @@ textarea.main-textarea::placeholder {
   border-color: var(--text-muted);
 }
 
+/* Clean Flat Table Badges, Status Dots & Single-Line Action Buttons */
+.ui-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.ui-dot-red { background: #EF4444; }
+.ui-dot-amber { background: #F59E0B; }
+.ui-dot-green { background: #10B981; }
+
+.data-badge,
+.risk-pill {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.table-num-cell {
+  white-space: nowrap;
+}
+
+.table-actions-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table-actions-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.table-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.table-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.table-btn-icon {
+  padding: 5px 7px;
+}
+
+.history-sub-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.audit-mini-tag {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-sub);
+  cursor: pointer;
+}
+
+.audit-mini-tag:hover {
+  border-color: var(--text-muted);
+  color: var(--text-main);
+}
+
+.btn-toggle-pwd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.btn-toggle-pwd .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
 .vt-guide-root {
   margin-top: 56px;
   display: flex;
@@ -6913,6 +7025,287 @@ textarea.main-textarea::placeholder {
     grid-template-columns: 1fr;
     gap: 20px;
   }
+}
+
+.history-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  max-width: 265px;
+}
+
+.history-doc-title {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.confirm-modal-card {
+  max-width: 340px;
+  padding: 22px 22px 20px;
+}
+
+.confirm-modal-title {
+  margin: 0 0 8px 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.confirm-modal-desc {
+  margin: 0 0 18px 0;
+  font-size: 13.5px;
+  line-height: 1.52;
+  color: var(--text-sub);
+}
+
+.confirm-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.btn-confirm-cancel,
+.btn-confirm-danger {
+  padding: 8px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.btn-confirm-cancel {
+  background: var(--bg-secondary);
+  color: var(--text-main);
+  border: 1px solid var(--border-light);
+}
+
+.btn-confirm-cancel:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+}
+
+.btn-confirm-danger {
+  background: #DC2626;
+  color: #FFFFFF;
+  border: 1px solid #DC2626;
+}
+
+.btn-confirm-danger:hover {
+  background: #B91C1C;
+  border-color: #B91C1C;
+}
+
+/* ==============================================================================
+   REDESIGNED CLEAN AUTH MODAL & FORGOT PASSWORD (OTP) FLOW
+============================================================================== */
+.auth-modal-clean {
+  max-width: 416px;
+  padding: 24px 24px 22px;
+}
+
+.auth-modal-header-clean {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.auth-brand-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.auth-modal-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.auth-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-inline-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-sub);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.auth-inline-link:hover:not(:disabled) {
+  color: var(--text-main);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-inline-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.quick-demo-inline {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quick-demo-inline-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.quick-demo-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-demo-chip {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-sub);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-demo-chip:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+  color: var(--text-main);
+}
+
+.auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  margin-bottom: 2px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-sub);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.auth-back-link:hover {
+  color: var(--text-main);
+}
+
+.auth-form-step {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.forgot-helper-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-sub);
+}
+
+.forgot-otp-info {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-sub);
+}
+
+.forgot-demo-otp-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.forgot-demo-otp-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.forgot-demo-otp-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-sub);
+}
+
+.forgot-demo-otp-code {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  color: var(--text-main);
+}
+
+.btn-fill-otp {
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-fill-otp:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+}
+
+.auth-otp-input {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 6px;
+  text-align: center;
+}
+
+.forgot-step2-footer {
+  text-align: center;
+  margin-top: -4px;
 }
 
 /* 8. Accessibility: Respect prefers-reduced-motion */
