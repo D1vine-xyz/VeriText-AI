@@ -17,36 +17,97 @@ import numpy as np
 from PIL import Image, ImageOps
 
 MAX_OCR_PDF_PAGES = int(os.environ.get("MAX_OCR_PDF_PAGES", "15"))
-MAX_IMAGE_SIDE_PX = 2600
+MAX_IMAGE_SIDE_PX = 1800
 MIN_IMAGE_SIDE_PX = 800
+MAX_IMAGE_PIXELS = 25_000_000  # Chống Decompression Bomb (~25MP)
 
 _reader_lock = threading.Lock()
+_ocr_run_lock = threading.Lock()
 _easyocr_reader = None
+_easyocr_reader_cpu = None
+_ocr_using_gpu = False
 
 
-def _get_easyocr_reader():
+def _should_use_gpu() -> bool:
+    """Quyết định bật GPU cho EasyOCR (tôn trọng OCR_USE_GPU và kiểm tra dung lượng VRAM)."""
+    env_flag = os.environ.get("OCR_USE_GPU", "auto").strip().lower()
+    if env_flag in ("0", "false", "no", "off", "cpu"):
+        return False
+    import torch
+
+    if not torch.cuda.is_available():
+        return False
+    if env_flag in ("1", "true", "yes", "on", "gpu", "cuda"):
+        return True
+    # Chế độ auto: cho phép chạy GPU vì 4 Transformer FP16 chỉ còn ~1.03 GB VRAM;
+    # kết hợp canvas_size=1280 & empty_cache() + tự động fallback CPU nếu OOM.
+    return True
+
+
+def _get_easyocr_reader(force_cpu: bool = False):
     """Khởi tạo Lazy Singleton EasyOCR(['vi', 'en']) an toàn đa luồng."""
-    global _easyocr_reader
+    global _easyocr_reader, _easyocr_reader_cpu, _ocr_using_gpu
+
+    if force_cpu:
+        if _easyocr_reader_cpu is not None:
+            return _easyocr_reader_cpu
+        with _reader_lock:
+            if _easyocr_reader_cpu is None:
+                import easyocr
+
+                _easyocr_reader_cpu = easyocr.Reader(["vi", "en"], gpu=False, verbose=False)
+        return _easyocr_reader_cpu
+
     if _easyocr_reader is not None:
         return _easyocr_reader
 
     with _reader_lock:
         if _easyocr_reader is None:
-            import torch
             import easyocr
 
-            use_gpu = bool(torch.cuda.is_available())
+            use_gpu = _should_use_gpu()
             _easyocr_reader = easyocr.Reader(["vi", "en"], gpu=use_gpu, verbose=False)
+            _ocr_using_gpu = use_gpu
     return _easyocr_reader
+
+
+def _run_readtext_safe(img_arr: np.ndarray) -> List[str]:
+    """Chạy EasyOCR an toàn đa luồng trong torch.inference_mode(), giải phóng VRAM và tự fallback CPU khi OOM."""
+    import torch
+
+    reader = _get_easyocr_reader(force_cpu=False)
+    with _ocr_run_lock:
+        try:
+            with torch.inference_mode():
+                return reader.readtext(img_arr, detail=0, paragraph=True, canvas_size=1280)
+        except torch.cuda.OutOfMemoryError:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            cpu_reader = _get_easyocr_reader(force_cpu=True)
+            with torch.inference_mode():
+                return cpu_reader.readtext(img_arr, detail=0, paragraph=True, canvas_size=1280)
+        finally:
+            if _ocr_using_gpu and torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
 
 def _prepare_pil_for_ocr(img: Image.Image) -> np.ndarray:
     """
     Chuẩn hóa ảnh đầu vào trước khi OCR:
+    - Kiểm tra giới hạn số pixel chống Decompression Bomb.
     - Tự xoay đúng chiều theo EXIF (ảnh chụp điện thoại).
     - Ghép nền trắng nếu ảnh PNG có kênh Alpha trong suốt.
-    - Phóng nhẹ ảnh chữ nhỏ hoặc thu gọn ảnh quá lớn để tối ưu tốc độ CPU & độ nét dấu tiếng Việt.
+    - Phóng nhẹ ảnh chữ nhỏ hoặc thu gọn ảnh quá lớn để cân bằng độ nét & VRAM.
     """
+    w0, h0 = img.size
+    if w0 <= 0 or h0 <= 0:
+        raise ValueError("Kích thước hình ảnh không hợp lệ.")
+    if w0 * h0 > MAX_IMAGE_PIXELS:
+        raise ValueError(
+            f"Hình ảnh có độ phân giải quá lớn ({w0}x{h0}px, vượt ngưỡng an toàn 25MP). "
+            "Vui lòng thu gọn ảnh trước khi tải lên."
+        )
+
     img = ImageOps.exif_transpose(img)
 
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
@@ -86,11 +147,12 @@ def ocr_image_bytes(image_bytes: bytes) -> Dict[str, Any]:
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
             img_arr = _prepare_pil_for_ocr(img)
+    except ValueError:
+        raise
     except Exception as e:
         raise ValueError(f"Không thể đọc tệp hình ảnh hợp lệ: {e}") from e
 
-    reader = _get_easyocr_reader()
-    raw_lines = reader.readtext(img_arr, detail=0, paragraph=True)
+    raw_lines = _run_readtext_safe(img_arr)
     text = _clean_ocr_text(raw_lines)
     if not text:
         raise ValueError("Không nhận diện được nội dung chữ rõ ràng trong hình ảnh.")
@@ -110,6 +172,8 @@ def pdf_has_images(pdf_bytes: bytes) -> bool:
 
     try:
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+            if doc.needs_pass and not doc.authenticate(""):
+                return False
             for idx in range(min(len(doc), 3)):
                 if doc[idx].get_images(full=False):
                     return True
@@ -120,28 +184,32 @@ def pdf_has_images(pdf_bytes: bytes) -> bool:
 
 def ocr_pdf_bytes(pdf_bytes: bytes, max_pages: int = MAX_OCR_PDF_PAGES) -> Dict[str, Any]:
     """
-    Render từng trang PDF ảnh scan thành ảnh 144 DPI qua PyMuPDF rồi trích xuất chữ bằng EasyOCR.
-    Giới hạn mặc định tối đa `max_pages` trang để tránh quá tải CPU với tài liệu dài.
+    Render từng trang PDF ảnh scan thành ảnh tối ưu qua PyMuPDF rồi trích xuất chữ bằng EasyOCR.
+    Giới hạn tỷ lệ phóng động theo MAX_IMAGE_SIDE_PX để chống tràn RAM với trang PDF khổ lớn.
     """
     import pymupdf
 
-    reader = _get_easyocr_reader()
     page_texts: List[str] = []
 
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+        if doc.needs_pass and not doc.authenticate(""):
+            raise ValueError("Tệp PDF được bảo vệ bằng mật khẩu nên không thể OCR.")
+
         total_pages = len(doc)
         if total_pages == 0:
             raise ValueError("Tệp PDF không có trang nào.")
 
         pages_to_scan = min(total_pages, max_pages)
-        matrix = pymupdf.Matrix(2.0, 2.0)  # ~144 DPI: cân bằng độ nét dấu tiếng Việt và tốc độ CPU
 
         for page_idx in range(pages_to_scan):
             page = doc[page_idx]
+            max_dim = max(float(page.rect.width), float(page.rect.height), 1.0)
+            scale = min(2.0, MAX_IMAGE_SIDE_PX / max_dim)
+            matrix = pymupdf.Matrix(scale, scale)
             pix = page.get_pixmap(matrix=matrix, alpha=False)
             pil_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
             img_arr = _prepare_pil_for_ocr(pil_img)
-            lines = reader.readtext(img_arr, detail=0, paragraph=True)
+            lines = _run_readtext_safe(img_arr)
             cleaned = _clean_ocr_text(lines)
             if cleaned:
                 page_texts.append(cleaned)

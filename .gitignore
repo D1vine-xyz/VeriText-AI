@@ -62,6 +62,11 @@ generate_files_guide.py
 generate_summary_docx.py
 generate_terms_docx.py
 
+# Node / Vite / TypeScript (Showcase Frontend)
+node_modules/
+frontend/showcase/node_modules/
+*.tsbuildinfo
+
 # Kaggle credentials
 kaggle.json
 .kaggle/

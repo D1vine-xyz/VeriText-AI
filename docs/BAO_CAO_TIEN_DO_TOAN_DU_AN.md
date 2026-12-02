@@ -1,9 +1,9 @@
 # BÁO CÁO TIẾN ĐỘ TOÀN DỰ ÁN — VERITEXT AI (CHỦ ĐỀ 6)
 
 - **Đề tài:** Nghiên cứu phát hiện văn bản do LLM sinh sử dụng mô hình kết hợp Song ngữ (Ensemble PLMs & PhoBERT)
-- **Thời gian thực hiện:** `25/10/2026` – `28/11/2026` (Toàn bộ 6 giai đoạn từ khởi tạo đến hoàn thiện nâng cao)
-- **Kho lưu trữ Git:** `https://github.com/D1vine-xyz/DoAnChuyenNganh`
-- **Trạng thái:** ✅ Hoàn thành vượt kế hoạch đề cương (`28/28` bài kiểm thử tự động Passed)
+- **Thời gian thực hiện:** `25/10/2026` – `01/12/2026` (Toàn bộ 7 giai đoạn từ khởi tạo đến tối ưu hóa toàn diện)
+- **Kho lưu trữ Git:** `https://github.com/D1vine-xyz/VeriText-AI`
+- **Trạng thái:** ✅ Hoàn thành vượt kế hoạch đề cương (`30/30` bài kiểm thử tự động Passed trên CUDA GPU)
 
 ---
 
@@ -63,7 +63,13 @@
 - **Chiều 28/11/2026:**
   - Thiết lập quy tắc dự án [`AGENTS.md`](file:///c:/DoAn/AGENTS.md) và Skill tự động đẩy/tải job Kaggle GPU [`kaggle-pipeline`](file:///c:/DoAn/.agents/skills/kaggle-pipeline/SKILL.md).
   - Nâng cấp gói mẫu demo [`docs/demo_samples/Lop_K16_TieuLuan_Demo.zip`](file:///c:/DoAn/docs/demo_samples/Lop_K16_TieuLuan_Demo.zip) lên **7 bài đa định dạng** (4 `.docx` kèm bảng, 2 `.pdf`, 1 `.txt` song ngữ EN/VI, bao phủ đủ Anti-Bypass, Bài lai, Biên tập nhẹ, Tự viết & AI toàn phần).
-  - Đồng bộ toàn bộ giao diện Web (`index.html`, `app.js`, `style.css`), Biên bản PDF (`pdf_report.py`), `README.md` và `KE_HOACH_NANG_CAP_CHUYEN_NGANH.md`; chạy qua **`28/28` bài kiểm thử tự động (`100% Passed`)** và kiểm thử E2E trên trình duyệt (`0` lỗi Console/Network).
+  - Đồng bộ toàn bộ giao diện Web (`index.html`, `app.js`, `style.css`), Biên bản PDF (`pdf_report.py`), `README.md` và `KE_HOACH_NANG_CAP_CHUYEN_NGANH.md`.
+
+### Giai đoạn 7: OCR Ngoại tuyến, Giao diện Showcase Điện ảnh, Tăng tốc CUDA GPU & Kiểm toán Toàn diện (`29/11/2026 – 01/12/2026`)
+- **OCR Ngoại tuyến Song ngữ (`backend/ocr_engine.py`):** Tích hợp PyMuPDF + EasyOCR đọc ảnh chụp (`.png`, `.jpg`, `.webp`, `.bmp`, `.tif`) và PDF ảnh scan không có lớp text; bổ sung khóa đa luồng, `canvas_size=1280`, chống Decompression Bomb và tự fallback CPU khi thiếu VRAM.
+- **Tối ưu GPU CUDA (`NVIDIA GeForce RTX 3050 Laptop GPU` — 4 GB VRAM):** Nâng cấp PyTorch `2.14.1+cu126`, tối ưu nạp 4 mô hình qua CPU -> FP16 `.half()` -> GPU giúp giảm VRAM từ `2,660 MB` xuống `1,032 MB` (**-61.2% VRAM**), tăng tốc suy luận với `torch.inference_mode()` và sắp xếp batch theo độ dài.
+- **Tách 2 tầng Giao diện (`/ ` Showcase & `/workspace` Workspace):** Xây dựng trang Showcase Editorial Minimal tại `frontend/showcase/` (Vite + React 19 + TypeScript + Tailwind v4 + GSAP + Lenis, Song ngữ `VI | EN`) theo bản khóa [`DESIGN_SPEC.md`](file:///c:/DoAn/DESIGN_SPEC.md), giảm bundle `-27%` (code-splitting `manualChunks`, 0 cảnh báo Rollup); nối luồng đầy đủ `?verify=`, `?action=verify`, `?tab=`, `?lang=` giữa Showcase, Workspace, PDF QR và Chrome Extension.
+- **Kiểm toán Bảo mật & Chất lượng:** Vá Stored XSS (`escapeHtml`, chặn `svg+xml` và ký tự attribute trong `avatar_url`), vá IDOR Giảng viên ở Classroom Batches, chống CSV/Excel Formula Injection, chống Zip Entry Flood & DOCX XML Bomb, thêm HTTP Security Headers, mở rộng font ArialVN đầy đủ Bold/Italic trên PDF, và tối ưu Mobile UX + Canvas 60fps.
 
 ---
 
@@ -72,16 +78,16 @@
 | Tuyến / Mô hình | Tập dữ liệu kiểm thử | Accuracy | Precision | Recall | F1-Score | AUC-ROC | Ghi chú |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **PhoBERT v2 + PyVi** *(VI v3.1)* | `vietnamese_v3_test.csv` (`2,250` mẫu, 22 nhóm) | **98.58%** | **97.89%** | **99.29%** | **98.59%** | **0.9989** | `ECE = 0.0167`, `T = 1.0` |
-| **Stacking + Temp Scaling** *(EN v2)* | `english_v2_test.csv` (`1,200` mẫu đa miền) | **95.08%** | **93.98%** | **96.33%** | **95.14%** | **98.60%** | Chiến lược dẫn đầu tuyến Tiếng Anh |
-| **Weighted Soft Voting** *(EN v2)* | `english_v2_test.csv` (`1,200` mẫu đa miền) | 94.25% | 92.34% | 96.50% | 94.38% | 98.56% | Trọng số: BERT `46.61%`, RoBERTa `37.50%`, Longformer `15.89%` |
+| **Stacking + Temp Scaling** *(EN v2)* | `english_v2_test.csv` (`1,200` mẫu đa miền) | **95.08%** | **93.98%** | **96.33%** | **95.14%** | **98.60%** | Chiến lược dẫn đầu (`ensemble_weights.json`: BERT `46.61%`, RoBERTa `37.50%`, Longformer `15.89%`) |
+| **Weighted Soft Voting** *(EN v2)* | `english_v2_test.csv` (`1,200` mẫu đa miền) | 94.25% | 92.34% | 96.50% | 94.38% | 98.56% | Trọng số SLSQP Val (`do-an-ensemble-eval.log`): BERT `68.32%`, RoBERTa `31.68%`, Longformer `0.00%` |
 | **Zero-Shot TOEFL** *(Stacking EN v2)* | `toefl_dataset.csv` (`252` bài luận, `th = 0.5`) | **83.33%** | 75.00% | **100.00%** | **85.71%** | **96.82%** | Bắt trúng `126/126` bài ChatGPT không cần chỉnh tay ngưỡng |
 
 ---
 
 ## 3. KIỂM CHỨNG CHẤT LƯỢNG & VẬN HÀNH HỆ THỐNG
 
-- **Kiểm thử Tự động (`backend/`):** `28/28` test cases Passed (`test_forensics.py`: 8 tests, `test_batch.py`: 3 tests, `test_api.py`: 17 tests).
-- **Kiểm thử E2E Trình duyệt (`http://localhost:8000`):** Xác nhận đăng nhập Giảng viên mẫu, quét Anti-Bypass + XAI + Mạch văn tô màu, Chấm lớp `.ZIP` hoạt động ổn định với `0` lỗi JavaScript và `0` lỗi HTTP `4xx/5xx`.
+- **Kiểm thử Tự động (`backend/`):** `30/30` test cases Passed trên CUDA GPU (`test_forensics.py`: 8 tests, `test_batch.py`: 4 tests, `test_api.py`: 18 tests).
+- **Kiểm thử E2E Trình duyệt (`http://localhost:8000/` & `/workspace`):** Xác nhận trang Showcase Editorial Minimal (Desktop `1440x900` & Mobile `390x844`), chuyển ngữ `VI/EN`, chuyển hướng QR `/?verify=...` → `/workspace`, đăng nhập Giảng viên mẫu, quét Anti-Bypass + XAI + Chấm lớp `.ZIP` hoạt động ổn định với `0` lỗi Console và `0` lỗi HTTP `4xx/5xx`.
 - **Tài khoản Demo mặc định (SQL Server `VeriTextAI`):**
   - Giảng viên: `giangvien@veritext.ai` / `123456`
   - Sinh viên: `sinhvien@veritext.ai` / `123456`

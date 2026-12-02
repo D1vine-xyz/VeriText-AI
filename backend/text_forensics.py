@@ -183,7 +183,13 @@ def resolve_threshold(threshold: float, strictness_preset: Optional[str] = None)
         key = strictness_preset.strip().lower()
         if key in STRICTNESS_PRESETS:
             return STRICTNESS_PRESETS[key]
-    clamped = max(0.05, min(0.95, float(threshold)))
+    try:
+        val = float(threshold)
+        if not math.isfinite(val):
+            val = 0.5
+    except (TypeError, ValueError):
+        val = 0.5
+    clamped = max(0.05, min(0.95, val))
     return clamped, f"Tùy chỉnh ({int(round(clamped * 100))}%)"
 
 
@@ -221,38 +227,65 @@ def detect_bypass_attempts(text: str) -> Dict[str, Any]:
     weird_space_count = 0
     flagged_samples: List[str] = []
 
-    # Quét từng từ để gom ví dụ cụ thể cho Giảng viên xem
-    raw_tokens = re.findall(r"\S+", text)
-    for tok in raw_tokens:
-        has_zw = any(ch in ZERO_WIDTH_CHARS for ch in tok)
-        has_hg = any(ch in HOMOGLYPH_MAP for ch in tok)
-        if (has_zw or has_hg) and len(flagged_samples) < 8:
-            clean_tok = "".join(
-                HOMOGLYPH_MAP.get(ch, ch) for ch in tok if ch not in ZERO_WIDTH_CHARS
-            )
+    # Ký tự Hy Lạp thường dùng làm ký hiệu toán học/thống kê (vd: "α = 0.05") -> chỉ tính homoglyph nếu trộn trong từ có chữ Latin
+    greek_math_chars = {
+        ch for ch in HOMOGLYPH_MAP
+        if 0x0370 <= ord(ch) <= 0x03FF
+    }
+
+    def _is_latin_alpha(c: str) -> bool:
+        o = ord(c)
+        return (65 <= o <= 90) or (97 <= o <= 122) or (0x00C0 <= o <= 0x024F) or (0x1E00 <= o <= 0x1EFF)
+
+    # Quét từng từ để gom ví dụ cụ thể và phát hiện chính xác vị trí homoglyph thực sự
+    sanitized_parts: List[str] = []
+    for part in re.findall(r"\S+|\s+", text):
+        if part.isspace():
+            for ch in part:
+                if ch in ZERO_WIDTH_CHARS:
+                    zero_width_count += 1
+                elif ch in WEIRD_SPACES:
+                    weird_space_count += 1
+                    sanitized_parts.append(" ")
+                else:
+                    sanitized_parts.append(ch)
+            continue
+
+        tok_has_latin = any(_is_latin_alpha(ch) for ch in part)
+        tok_zw = False
+        tok_hg = False
+        clean_chars: List[str] = []
+        for ch in part:
+            if ch in ZERO_WIDTH_CHARS:
+                zero_width_count += 1
+                tok_zw = True
+                continue
+            if ch in WEIRD_SPACES:
+                weird_space_count += 1
+                clean_chars.append(" ")
+                continue
+            if ch in HOMOGLYPH_MAP:
+                # Nếu là chữ Hy Lạp đứng độc lập không trộn cùng chữ Latin -> giữ nguyên ký hiệu toán học
+                if ch in greek_math_chars and not tok_has_latin:
+                    clean_chars.append(ch)
+                    continue
+                homoglyph_count += 1
+                tok_hg = True
+                clean_chars.append(HOMOGLYPH_MAP[ch])
+                continue
+            clean_chars.append(ch)
+
+        clean_tok = "".join(clean_chars)
+        sanitized_parts.append(clean_tok)
+        if (tok_zw or tok_hg) and len(flagged_samples) < 8:
             tag = []
-            if has_zw:
+            if tok_zw:
                 tag.append("ký tự ẩn")
-            if has_hg:
+            if tok_hg:
                 tag.append("Cyrillic/Greek giả Latin")
             flagged_samples.append(f"\"{clean_tok}\" ({' + '.join(tag)})")
 
-    sanitized_chars: List[str] = []
-    for ch in text:
-        if ch in ZERO_WIDTH_CHARS:
-            zero_width_count += 1
-            continue
-        if ch in HOMOGLYPH_MAP:
-            homoglyph_count += 1
-            sanitized_chars.append(HOMOGLYPH_MAP[ch])
-            continue
-        if ch in WEIRD_SPACES:
-            weird_space_count += 1
-            sanitized_chars.append(" ")
-            continue
-        sanitized_chars.append(ch)
-
-    sanitized_text = unicodedata.normalize("NFC", "".join(sanitized_chars))
+    sanitized_text = unicodedata.normalize("NFC", "".join(sanitized_parts))
     # Gom khoảng trắng thừa liên tiếp nhưng giữ ngắt đoạn \n
     sanitized_text = re.sub(r"[ \t]{2,}", " ", sanitized_text).strip()
 
@@ -488,7 +521,7 @@ def analyze_linguistic_xai(text: str, language: str = "en") -> Dict[str, Any]:
         starter_rep_rate = round((1.0 - (len(set(starters)) / len(starters))) * 100.0, 1)
 
     # 2. Phân tích từ vựng -> TTR, MATTR & Shannon Entropy
-    word_tokens = re.findall(r"[A-Za-zÀ-ỹ0-9]+", clean.lower())
+    word_tokens = re.findall(r"[^\W_]+", clean.lower(), flags=re.UNICODE)
     n_tokens = len(word_tokens)
     ttr = (len(set(word_tokens)) / n_tokens) if n_tokens > 0 else 0.0
     mattr = _compute_mattr(word_tokens, window=50)

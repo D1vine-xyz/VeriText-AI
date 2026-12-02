@@ -313,18 +313,19 @@ btnLogout.addEventListener("click", async () => {
   syncResultBar.classList.add("hidden");
 });
 
-function openWebDashboard(e) {
+function openWebDashboard(e, path = "/workspace") {
   if (e) e.preventDefault();
+  const targetUrl = `${API_BASE_URL}${path}`;
   if (chrome.tabs && chrome.tabs.create) {
-    chrome.tabs.create({ url: API_BASE_URL });
+    chrome.tabs.create({ url: targetUrl });
   } else {
-    window.open(API_BASE_URL, "_blank");
+    window.open(targetUrl, "_blank");
   }
 }
 
-btnOpenDashboard.addEventListener("click", openWebDashboard);
-linkOpenWebAuth.addEventListener("click", openWebDashboard);
-linkViewHistory.addEventListener("click", openWebDashboard);
+btnOpenDashboard.addEventListener("click", (e) => openWebDashboard(e, "/workspace"));
+linkOpenWebAuth.addEventListener("click", (e) => openWebDashboard(e, "/workspace?action=auth"));
+linkViewHistory.addEventListener("click", (e) => openWebDashboard(e, "/workspace?tab=history"));
 
 // ==============================================================================
 // 3. QUÉT TOÀN TRANG WEB HIỆN TẠI (LMS / GOOGLE CLASSROOM / BLOG)
@@ -663,18 +664,35 @@ function renderResults(fullResponse, data, sentences) {
     }
   }
 
-  // 7. Trạng thái đồng bộ SQL Server & mã chứng thực (kiểm chứng thực tế từ cờ saved_by_user)
+  // 7. Trạng thái đồng bộ SQL Server & mã chứng thực (gắn link xác thực trực tiếp sang /workspace?verify=...)
   if (fullResponse.scan_id) {
-    const auditSuffix = fullResponse.audit_code ? ` • ${fullResponse.audit_code}` : "";
+    let prefixText = "";
     if (fullResponse.saved_by_user) {
       const ownerName = fullResponse.saved_user_name || (currentAuthUser && currentAuthUser.full_name) || "Tài khoản";
-      syncResultText.textContent = `✓ Đã lưu #${fullResponse.scan_id} (${ownerName})${auditSuffix}`;
+      prefixText = `✓ Đã lưu #${fullResponse.scan_id} (${ownerName})`;
     } else if (currentAuthToken) {
       // Token hết hạn -> dọn phiên và báo rõ cho người dùng
       clearAuthSession();
-      syncResultText.textContent = `⚠️ Hết hạn phiên • Quét khách (#${fullResponse.scan_id})${auditSuffix}`;
+      prefixText = `⚠️ Hết hạn phiên • Quét khách (#${fullResponse.scan_id})`;
     } else {
-      syncResultText.textContent = `✓ Đã quét (#${fullResponse.scan_id})${auditSuffix}`;
+      prefixText = `✓ Đã quét (#${fullResponse.scan_id})`;
+    }
+
+    syncResultText.textContent = prefixText;
+    if (fullResponse.audit_code) {
+      const sep = document.createTextNode(" • ");
+      const link = document.createElement("a");
+      link.href = `${API_BASE_URL}/workspace?verify=${encodeURIComponent(fullResponse.audit_code)}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = `🔐 ${fullResponse.audit_code}`;
+      link.style.color = "inherit";
+      link.style.textDecoration = "underline";
+      link.addEventListener("click", (ev) => {
+        openWebDashboard(ev, `/workspace?verify=${encodeURIComponent(fullResponse.audit_code)}`);
+      });
+      syncResultText.appendChild(sep);
+      syncResultText.appendChild(link);
     }
     syncResultBar.classList.remove("hidden");
   } else {

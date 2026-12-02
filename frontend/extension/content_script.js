@@ -14,9 +14,12 @@ let lastSelectedText = "";
 let lastSelectionRange = null;
 
 function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = String(str ?? "");
-  return div.innerHTML;
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function getExtensionSettings() {
@@ -366,7 +369,7 @@ function renderModalResults(data, authUser, isSynced) {
   const actuallySynced = Boolean(data.saved_by_user);
   const ownerDisplay = data.saved_user_name || (authUser && (authUser.full_name || authUser.email)) || "Tài khoản";
   const auditChip = data.audit_code
-    ? ` • <a href="${API_BASE_URL}/?verify=${encodeURIComponent(data.audit_code)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">🔐 ${escapeHtml(data.audit_code)}</a>`
+    ? ` • <a href="${API_BASE_URL}/workspace?verify=${encodeURIComponent(data.audit_code)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">🔐 ${escapeHtml(data.audit_code)}</a>`
     : "";
   const syncHtml = actuallySynced
     ? `<div class="ai-detect-sync-chip synced">✓ Đã đồng bộ SQL Server (#${escapeHtml(data.scan_id || "")}) • ${escapeHtml(ownerDisplay)}${auditChip}</div>`

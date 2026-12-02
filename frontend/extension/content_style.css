@@ -249,7 +249,8 @@
   font-family: monospace;
 }
 
-.hidden {
+.ai-detect-floating-btn.hidden,
+.ai-detect-tooltip-modal.hidden {
   display: none !important;
 }
 

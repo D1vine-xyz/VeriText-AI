@@ -5,6 +5,7 @@ Module Sinh Báo Cáo Thẩm Định Văn Bản PDF (AI Inspection Audit Report)
 
 import os
 import io
+import re
 from datetime import datetime
 from typing import Dict, Any, Optional
 from xml.sax.saxutils import escape as xml_escape
@@ -26,9 +27,19 @@ from reportlab.graphics.shapes import Drawing
 from reportlab.graphics.barcode import qr
 import auth
 
-# Đăng ký phông chữ Arial hỗ trợ tiếng Việt trên Windows
+# Đăng ký bộ phông chữ Arial đầy đủ (Regular / Bold / Italic / BoldItalic) hỗ trợ tiếng Việt
 FONT_REGULAR = "Helvetica"
 FONT_BOLD = "Helvetica-Bold"
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _safe_pdf_text(text: Any, max_len: int = 0) -> str:
+    """Làm sạch ký tự điều khiển và escape XML an toàn cho ReportLab Paragraph."""
+    cleaned = _CONTROL_CHAR_RE.sub("", str(text or ""))
+    if max_len > 0 and len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip() + "..."
+    return xml_escape(cleaned)
+
 
 try:
     if os.path.exists(r"C:\Windows\Fonts\arial.ttf"):
@@ -37,6 +48,22 @@ try:
     if os.path.exists(r"C:\Windows\Fonts\arialbd.ttf"):
         pdfmetrics.registerFont(TTFont("ArialVN-Bold", r"C:\Windows\Fonts\arialbd.ttf"))
         FONT_BOLD = "ArialVN-Bold"
+    italic_font = FONT_REGULAR
+    bold_italic_font = FONT_BOLD
+    if os.path.exists(r"C:\Windows\Fonts\ariali.ttf"):
+        pdfmetrics.registerFont(TTFont("ArialVN-Italic", r"C:\Windows\Fonts\ariali.ttf"))
+        italic_font = "ArialVN-Italic"
+    if os.path.exists(r"C:\Windows\Fonts\arialbi.ttf"):
+        pdfmetrics.registerFont(TTFont("ArialVN-BoldItalic", r"C:\Windows\Fonts\arialbi.ttf"))
+        bold_italic_font = "ArialVN-BoldItalic"
+    if FONT_REGULAR == "ArialVN":
+        pdfmetrics.registerFontFamily(
+            "ArialVN",
+            normal=FONT_REGULAR,
+            bold=FONT_BOLD,
+            italic=italic_font,
+            boldItalic=bold_italic_font,
+        )
 except Exception as e:
     print(f"[!] Cảnh báo nạp font Arial: {e}, dùng font mặc định.")
 
@@ -180,7 +207,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         audit_code = f"AUDIT-{scan_id}"
 
     base_verify_url = scan_data.get("verify_base_url") or "http://localhost:8000"
-    verify_url = f"{base_verify_url.rstrip('/')}/?verify={audit_code}"
+    verify_url = f"{base_verify_url.rstrip('/')}/workspace?verify={audit_code}"
 
     # Tạo mã QR vector sắc nét nhúng trực tiếp vào biên bản PDF
     qr_widget = qr.QrCodeWidget(verify_url)
@@ -439,9 +466,9 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
             Paragraph("Hoàn tất", body_style),
         ])
     else:
-        score_longformer = mb.get("longformer", {}).get("probability", scan_data.get("score_longformer", ai_prob))
-        score_bert = mb.get("bert", {}).get("probability", scan_data.get("score_bert", ai_prob))
-        score_roberta = mb.get("roberta", {}).get("probability", scan_data.get("score_roberta", ai_prob))
+        score_longformer = float(mb.get("longformer", {}).get("probability") if mb.get("longformer", {}).get("probability") is not None else (scan_data.get("score_longformer") if scan_data.get("score_longformer") is not None else ai_prob))
+        score_bert = float(mb.get("bert", {}).get("probability") if mb.get("bert", {}).get("probability") is not None else (scan_data.get("score_bert") if scan_data.get("score_bert") is not None else ai_prob))
+        score_roberta = float(mb.get("roberta", {}).get("probability") if mb.get("roberta", {}).get("probability") is not None else (scan_data.get("score_roberta") if scan_data.get("score_roberta") is not None else ai_prob))
         w_bert_pct = mb.get("bert", {}).get("weight_pct", "46.6%")
         w_roberta_pct = mb.get("roberta", {}).get("weight_pct", "37.5%")
         w_long_pct = mb.get("longformer", {}).get("weight_pct", "15.9%")
@@ -523,9 +550,9 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
 
             row = [
                 Paragraph(str(s["sentence_index"]), body_style),
-                Paragraph(f"<b>{xml_escape(str(s['ai_percentage']))}</b>", body_style),
+                Paragraph(f"<b>{_safe_pdf_text(s['ai_percentage'])}</b>", body_style),
                 Paragraph(f"<font color='{color_hex}'><b>{level_text}</b></font>", body_style),
-                Paragraph(xml_escape(str(s["sentence"])), body_style),
+                Paragraph(_safe_pdf_text(s["sentence"], max_len=650), body_style),
             ]
             sent_rows.append(row)
 
@@ -547,7 +574,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     if full_text:
         story.append(Spacer(1, 10))
         story.append(Paragraph("<b>4. Trích Đoạn Văn Bản Được Thẩm Định</b>", section_heading))
-        excerpt = xml_escape(full_text[:700] + ("..." if len(full_text) > 700 else ""))
+        excerpt = _safe_pdf_text(full_text, max_len=700)
         quote_p = Paragraph(f"<i>\"{excerpt}\"</i>", body_style)
         quote_table = Table([[quote_p]], colWidths=[515])
         quote_table.setStyle(TableStyle([

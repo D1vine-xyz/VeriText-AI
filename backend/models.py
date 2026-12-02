@@ -9,9 +9,8 @@ Bao gồm:
 4. build_model(): Factory function khởi tạo mô hình theo định danh chuẩn hóa.
 """
 
-import os
 import sys
-from typing import Optional, Dict, Any
+from typing import Optional
 
 # Đảm bảo UTF-8 trên Windows console
 if hasattr(sys.stdout, "reconfigure"):

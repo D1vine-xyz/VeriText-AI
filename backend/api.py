@@ -3,19 +3,19 @@ Backend RESTful API Server bằng FastAPI & Web Application Dashboard
 Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6)
 Đề tài: Phát hiện văn bản do LLM sinh sử dụng Mô hình kết hợp (Ensemble PLMs)
 
-Các tính năng hệ thống (VeriText AI v3.0):
-1. Nạp Singleton mô hình Song ngữ (Ensemble 3 PLMs & PhoBERT v2) trong vòng đời Lifespan.
-2. Cung cấp Web Dashboard SPA hiện đại tại `/`, hỗ trợ Anti-Bypass, Bộ lọc học thuật, XAI và Phân loại 4 cấp độ.
+Các tính năng hệ thống (VeriText AI v3.1):
+1. Nạp Singleton mô hình Song ngữ (Ensemble 3 PLMs & PhoBERT v2, FP16 trên CUDA GPU) trong vòng đời Lifespan.
+2. Cung cấp trang Showcase Editorial Minimal tại `/` và Web Dashboard SPA tại `/workspace`, hỗ trợ Anti-Bypass, Bộ lọc học thuật, XAI và Phân loại 4 cấp độ.
 3. Chấm bài hàng loạt cả lớp (.ZIP / Multi-file) và xuất Bảng điểm Excel (.XLSX) / CSV chuẩn UTF-8 BOM (Teacher RBAC).
 4. Cơ sở dữ liệu Microsoft SQL Server 2022 (`VeriTextAI`) với phân quyền JWT + Bcrypt + Google OAuth 2.0.
-5. Xuất báo cáo chứng thực PDF chuẩn khoa học (ReportLab Engine, font ArialVN).
+5. Xuất báo cáo chứng thực PDF chuẩn khoa học (ReportLab Engine, font ArialVN đầy đủ Bold/Italic + QR Code HMAC-SHA256).
 6. Tương thích 100% với Chrome Extension Manifest v3 (đồng bộ JWT & quét toàn trang LMS).
 """
 
 import os
-import sys
 import json
 import time
+from urllib.parse import quote
 from typing import Dict, Any, List, Optional
 from contextlib import asynccontextmanager
 
@@ -23,7 +23,7 @@ import torch
 from fastapi import FastAPI, HTTPException, status, UploadFile, File, Form, Query, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse, Response
+from fastapi.responses import JSONResponse, FileResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -32,8 +32,8 @@ import database as db
 import auth
 import text_forensics as tfx
 import batch_processor as bp
-from auth import get_current_user, get_current_user_optional, require_role
-from file_parser import extract_text_from_file, extract_text_with_meta
+from auth import require_role
+from file_parser import extract_text_with_meta
 from pdf_report import generate_pdf_report
 
 # Biến toàn cục lưu trữ Singleton detector
@@ -92,14 +92,27 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Cấu hình CORS mở để Chrome Extension và Frontend web gọi API dễ dàng (xác thực qua Bearer JWT, không dùng Cookie)
+# Cấu hình CORS (hỗ trợ tùy biến qua ALLOWED_ORIGINS, mặc định "*" cho Chrome Extension & Localhost)
+_allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+_cors_origins = ["*"] if _allowed_origins_env == "*" else [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Gắn các HTTP Security Headers tiêu chuẩn cho mọi phản hồi."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 # Phục vụ thư mục tĩnh cho Web Dashboard
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -120,15 +133,23 @@ if WEB_DIR is None:
 if os.path.exists(WEB_DIR):
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
+SHOWCASE_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "frontend", "showcase", "dist"))
+if os.path.exists(SHOWCASE_DIR):
+    app.mount("/showcase-assets", StaticFiles(directory=SHOWCASE_DIR), name="showcase-assets")
+
 
 # ==============================================================================
 # SCHEMAS (PYDANTIC MODELS)
 # ==============================================================================
 
+MAX_INPUT_TEXT_CHARS = 150_000
+
+
 class DetectRequest(BaseModel):
     text: str = Field(
         ...,
         min_length=3,
+        max_length=MAX_INPUT_TEXT_CHARS,
         description="Đoạn văn bản cần kiểm tra (tiếng Anh hoặc tiếng Việt).",
         examples=["Artificial intelligence has transformed modern software development and academic research."]
     )
@@ -155,9 +176,9 @@ class DetectRequest(BaseModel):
 
 
 class WebDetectRequest(BaseModel):
-    text: str = Field(..., min_length=5, description="Văn bản gửi từ Web Dashboard")
+    text: str = Field(..., min_length=5, max_length=MAX_INPUT_TEXT_CHARS, description="Văn bản gửi từ Web Dashboard")
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    title: Optional[str] = Field(default=None, description="Tiêu đề hoặc tên tài liệu")
+    title: Optional[str] = Field(default=None, max_length=255, description="Tiêu đề hoặc tên tài liệu")
     language: Optional[str] = Field(default=None, description="Tùy chọn chỉ định ngôn ngữ ('en' hoặc 'vi')")
     strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
@@ -168,10 +189,11 @@ class SentenceAnalysisRequest(BaseModel):
     text: str = Field(
         ...,
         min_length=5,
+        max_length=MAX_INPUT_TEXT_CHARS,
         description="Đoạn văn bản cần phân tích và bóc tách từng câu để tô màu.",
     )
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    title: Optional[str] = Field(default=None, description="Tiêu đề tùy chọn cho lượt quét")
+    title: Optional[str] = Field(default=None, max_length=255, description="Tiêu đề tùy chọn cho lượt quét")
     language: Optional[str] = Field(default=None, description="Tùy chọn chỉ định ngôn ngữ ('en' hoặc 'vi')")
     strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
@@ -189,16 +211,16 @@ class BatchDetectRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    email: str = Field(..., description="Email đăng ký", examples=["sinhvien@veritext.ai"])
-    password: str = Field(..., min_length=6, description="Mật khẩu tối thiểu 6 ký tự", examples=["123456"])
-    confirm_password: Optional[str] = Field(default=None, description="Xác nhận lại mật khẩu")
-    full_name: str = Field(..., min_length=2, description="Họ và tên đầy đủ", examples=["Nguyễn Văn A"])
+    email: str = Field(..., max_length=255, description="Email đăng ký", examples=["sinhvien@veritext.ai"])
+    password: str = Field(..., min_length=6, max_length=72, description="Mật khẩu 6-72 ký tự", examples=["123456"])
+    confirm_password: Optional[str] = Field(default=None, max_length=72, description="Xác nhận lại mật khẩu")
+    full_name: str = Field(..., min_length=2, max_length=255, description="Họ và tên đầy đủ", examples=["Nguyễn Văn A"])
     role: str = Field(default="student", description="Vai trò: 'student' (Sinh viên) hoặc 'teacher' (Giảng viên)", examples=["student"])
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., description="Email đăng nhập", examples=["sinhvien@veritext.ai"])
-    password: str = Field(..., description="Mật khẩu", examples=["123456"])
+    email: str = Field(..., max_length=255, description="Email đăng nhập", examples=["sinhvien@veritext.ai"])
+    password: str = Field(..., max_length=72, description="Mật khẩu", examples=["123456"])
 
 
 class GoogleAuthRequest(BaseModel):
@@ -219,8 +241,8 @@ class UpdateProfileRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    old_password: Optional[str] = Field(default=None, description="Mật khẩu hiện tại (bắt buộc với tài khoản thường)")
-    new_password: str = Field(..., min_length=6, description="Mật khẩu mới tối thiểu 6 ký tự")
+    old_password: Optional[str] = Field(default=None, max_length=72, description="Mật khẩu hiện tại (bắt buộc với tài khoản thường)")
+    new_password: str = Field(..., min_length=6, max_length=72, description="Mật khẩu mới 6-72 ký tự")
 
 
 # ==============================================================================
@@ -364,8 +386,29 @@ def change_my_password(
 # ==============================================================================
 
 @app.get("/", tags=["Web Dashboard"])
-async def serve_dashboard():
-    """Phục vụ giao diện người dùng Web Dashboard chính."""
+async def serve_showcase(verify: Optional[str] = Query(default=None)):
+    """Phục vụ trang Showcase điện ảnh chính (tự chuyển hướng /workspace?verify=... nếu quét mã QR cũ)."""
+    if verify and verify.strip():
+        return RedirectResponse(
+            url=f"/workspace?verify={quote(verify.strip(), safe='')}",
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        )
+    showcase_index = os.path.join(SHOWCASE_DIR, "index.html")
+    if os.path.exists(showcase_index):
+        return FileResponse(showcase_index)
+    index_file = os.path.join(WEB_DIR, "index.html")
+    if os.path.exists(index_file):
+        return FileResponse(index_file)
+    return {
+        "project": "AI-Generated Text Detection API (Ensemble PLMs)",
+        "status": "online",
+        "docs_url": "/docs",
+    }
+
+
+@app.get("/workspace", tags=["Web Dashboard"])
+async def serve_workspace():
+    """Phục vụ trạm làm việc Web Dashboard chính (Thẩm định, Chấm lớp, Lịch sử, Xác thực PDF)."""
     index_file = os.path.join(WEB_DIR, "index.html")
     if os.path.exists(index_file):
         return FileResponse(index_file)
@@ -431,7 +474,7 @@ async def detect_text(req: DetectRequest):
             detail="Văn bản quá ngắn để có thể nhận diện tin cậy.",
         )
 
-    try:
+    def _run_detect_pipeline():
         eff_threshold, preset_label = tfx.resolve_threshold(req.threshold, req.strictness_preset)
         bypass_raw = tfx.detect_bypass_attempts(clean_text)
         sanitized_text = bypass_raw["sanitized_text"] or clean_text
@@ -442,8 +485,7 @@ async def detect_text(req: DetectRequest):
         )
         eval_text = filter_raw["filtered_text"] or sanitized_text
 
-        result = await run_in_threadpool(
-            detector_instance.predict,
+        result = detector_instance.predict(
             text=eval_text,
             threshold=eff_threshold,
             detailed=req.detailed,
@@ -454,6 +496,10 @@ async def detect_text(req: DetectRequest):
         result["bypass_report"] = {k: v for k, v in bypass_raw.items() if k != "sanitized_text"}
         result["filter_report"] = {k: v for k, v in filter_raw.items() if k != "filtered_text"}
         result["xai_metrics"] = xai_metrics
+        return result
+
+    try:
+        result = await run_in_threadpool(_run_detect_pipeline)
         return JSONResponse(status_code=status.HTTP_200_OK, content=result)
     except Exception as e:
         raise HTTPException(
@@ -464,6 +510,28 @@ async def detect_text(req: DetectRequest):
 
 MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024  # Giới hạn 15 MB cho tệp tài liệu lẻ
 MAX_BATCH_ZIP_BYTES = 50 * 1024 * 1024    # Giới hạn 50 MB cho tệp .ZIP cả lớp
+UPLOAD_CHUNK_SIZE = 256 * 1024            # Đọc từng mảnh 256 KB chống OOM DoS
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int, error_msg: str) -> bytes:
+    """Đọc tệp tải lên theo từng chunk, dừng ngay khi vượt ngưỡng dung lượng cho phép."""
+    chunks: List[bytes] = []
+    total = 0
+    try:
+        while True:
+            piece = await upload.read(UPLOAD_CHUNK_SIZE)
+            if not piece:
+                break
+            total += len(piece)
+            if total > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=error_msg,
+                )
+            chunks.append(piece)
+        return b"".join(chunks)
+    finally:
+        await upload.close()
 
 
 def _execute_full_analysis_and_save(
@@ -679,7 +747,7 @@ async def detect_web(
 @app.post("/api/v1/detect/upload", tags=["Web Dashboard"])
 async def detect_uploaded_file(
     file: UploadFile = File(...),
-    threshold: float = Form(0.5),
+    threshold: float = Form(0.5, ge=0.0, le=1.0),
     strictness_preset: Optional[str] = Form(None),
     filter_quotes: bool = Form(False),
     filter_references: bool = Form(False),
@@ -696,16 +764,15 @@ async def detect_uploaded_file(
             detail="Mô hình AI chưa sẵn sàng.",
         )
 
-    content_bytes = await file.read()
+    content_bytes = await _read_upload_bounded(
+        file,
+        MAX_UPLOAD_SIZE_BYTES,
+        "Tệp tin vượt quá kích thước tối đa cho phép (15 MB).",
+    )
     if not content_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Tệp tin tải lên rỗng (Empty file).",
-        )
-    if len(content_bytes) > MAX_UPLOAD_SIZE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Tệp tin vượt quá kích thước tối đa cho phép (15 MB).",
         )
 
     try:
@@ -760,12 +827,21 @@ async def detect_batch(req: BatchDetectRequest):
         t0 = time.time()
         results = []
         for idx, text in enumerate(req.texts):
-            clean = text.strip()
-            if clean:
-                pred = detector_instance.predict(clean, threshold=req.threshold, detailed=False)
-                results.append({"index": idx, "success": True, "result": pred})
-            else:
+            clean = (text or "").strip()
+            if not clean:
                 results.append({"index": idx, "success": False, "error": "Văn bản rỗng."})
+                continue
+            if len(clean) > MAX_INPUT_TEXT_CHARS:
+                results.append({"index": idx, "success": False, "error": f"Văn bản vượt quá giới hạn {MAX_INPUT_TEXT_CHARS:,} ký tự."})
+                continue
+            try:
+                bypass_raw = tfx.detect_bypass_attempts(clean)
+                eval_text = bypass_raw["sanitized_text"] or clean
+                pred = detector_instance.predict(eval_text, threshold=req.threshold, detailed=False)
+                pred["bypass_report"] = {k: v for k, v in bypass_raw.items() if k != "sanitized_text"}
+                results.append({"index": idx, "success": True, "result": pred})
+            except Exception as e:
+                results.append({"index": idx, "success": False, "error": f"Lỗi xử lý mẫu #{idx}: {str(e)}"})
         total_time_ms = round((time.time() - t0) * 1000, 2)
         return {
             "total_items": len(req.texts),
@@ -878,10 +954,16 @@ def export_pdf_report(
             ai_probability=scan_data["ai_probability"],
             word_count=scan_data["word_count"],
         )
-        scan_data["verify_base_url"] = (
-            os.environ.get("PUBLIC_BASE_URL", "").strip()
-            or str(request.base_url).rstrip("/")
-        )
+        public_base = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        if public_base:
+            safe_verify_base = public_base
+        else:
+            req_host = (request.url.hostname or "").lower()
+            if req_host in ("localhost", "127.0.0.1"):
+                safe_verify_base = str(request.base_url).rstrip("/")
+            else:
+                safe_verify_base = "http://localhost:8000"
+        scan_data["verify_base_url"] = safe_verify_base
         pdf_bytes = generate_pdf_report(scan_data)
         filename = f"AI_Audit_Report_{scan_id:06d}.pdf"
         return Response(
@@ -946,8 +1028,8 @@ def verify_audit_certificate(audit_code: str):
 
 @app.post("/api/v1/classroom/batch-scan", tags=["Classroom Grading"])
 async def classroom_batch_scan(
-    batch_name: str = Form("Đợt chấm bài lớp học"),
-    threshold: float = Form(0.5),
+    batch_name: str = Form("Đợt chấm bài lớp học", max_length=200),
+    threshold: float = Form(0.5, ge=0.0, le=1.0),
     strictness_preset: Optional[str] = Form(None),
     filter_quotes: bool = Form(False),
     filter_references: bool = Form(True),
@@ -971,17 +1053,28 @@ async def classroom_batch_scan(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Vui lòng tải lên ít nhất 1 tệp bài nộp hoặc 1 tệp .ZIP.",
         )
+    if len(files) > bp.MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Vượt quá giới hạn tối đa {bp.MAX_BATCH_FILES} tệp trong một đợt chấm.",
+        )
 
     t0 = time.time()
     uploaded_items = []
+    total_uploaded_bytes = 0
     for f in files:
         fname = f.filename or "untitled.txt"
-        content = await f.read()
         max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
-        if len(content) > max_allowed:
+        content = await _read_upload_bounded(
+            f,
+            max_allowed,
+            f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
+        )
+        total_uploaded_bytes += len(content)
+        if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
+                detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB cho mỗi đợt chấm.",
             )
         uploaded_items.append((fname, content))
 
@@ -1075,8 +1168,9 @@ def list_classroom_batches(
     limit: int = Query(30, ge=1, le=100),
     current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
 ):
-    """Lấy danh sách các đợt chấm bài lớp học đã lưu (Chỉ Giảng viên / Admin)."""
-    batches = db.get_classroom_batches(limit=limit)
+    """Lấy danh sách các đợt chấm bài lớp học đã lưu (Cô lập theo Giảng viên chống IDOR; Admin xem tất cả)."""
+    owner_id = None if current_user.get("role") == "admin" else current_user["id"]
+    batches = db.get_classroom_batches(teacher_id=owner_id, limit=limit)
     return {"total": len(batches), "batches": batches}
 
 
@@ -1085,8 +1179,9 @@ def get_classroom_batch(
     batch_id: int,
     current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
 ):
-    """Xem chi tiết một đợt chấm bài lớp học kèm danh sách xếp hạng sinh viên."""
-    detail = db.get_classroom_batch_detail(batch_id)
+    """Xem chi tiết một đợt chấm bài lớp học kèm danh sách xếp hạng sinh viên (chống IDOR)."""
+    owner_id = None if current_user.get("role") == "admin" else current_user["id"]
+    detail = db.get_classroom_batch_detail(batch_id, teacher_id=owner_id)
     if not detail:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt chấm bài này.")
     return detail
@@ -1097,8 +1192,9 @@ def remove_classroom_batch(
     batch_id: int,
     current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
 ):
-    """Xóa một đợt chấm bài lớp học khỏi CSDL."""
-    deleted = db.delete_classroom_batch(batch_id)
+    """Xóa một đợt chấm bài lớp học khỏi CSDL (chống IDOR)."""
+    owner_id = None if current_user.get("role") == "admin" else current_user["id"]
+    deleted = db.delete_classroom_batch(batch_id, teacher_id=owner_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt chấm để xóa.")
     return {"success": True, "deleted_batch_id": batch_id}
@@ -1120,7 +1216,8 @@ def export_classroom_batch_grades(
             detail="Chỉ tài khoản Giảng viên mới có quyền xuất bảng điểm lớp học!",
         )
 
-    batch_detail = db.get_classroom_batch_detail(batch_id)
+    owner_id = None if current_user.get("role") == "admin" else current_user["id"]
+    batch_detail = db.get_classroom_batch_detail(batch_id, teacher_id=owner_id)
     if not batch_detail:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt chấm bài này.")
 

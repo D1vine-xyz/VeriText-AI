@@ -63,7 +63,10 @@ def get_connection():
     try:
         yield conn
     except Exception as e:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise e
     finally:
         conn.close()
@@ -227,6 +230,27 @@ def init_db(force: bool = False):
         conn.commit()
 
     # Nạp 2 tài khoản mẫu nếu chưa có (chỉ check email, không chạy bcrypt lặp lại)
+        # Mở rộng cột confidence lên NVARCHAR(100) (tránh lỗi 2628 khi chuỗi nhãn dài) và tạo Index lịch sử theo user
+        cursor.execute("""
+            IF EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id = OBJECT_ID(N'detection_history') AND name = 'confidence' AND max_length < 200
+            )
+            BEGIN
+                ALTER TABLE detection_history ALTER COLUMN confidence NVARCHAR(100) NULL;
+            END
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.indexes
+                WHERE name = 'IX_detection_history_user_id' AND object_id = OBJECT_ID(N'detection_history')
+            )
+            BEGIN
+                CREATE INDEX IX_detection_history_user_id ON detection_history(user_id, id DESC);
+            END
+        """)
+        conn.commit()
+
     seed_sample_users()
     _db_initialized = True
 
@@ -363,15 +387,21 @@ def seed_sample_users():
 # ==============================================================================
 
 def hash_password(password: str) -> str:
-    """Mã hóa mật khẩu bằng thuật toán bcrypt an toàn tuyệt đối."""
+    """Mã hóa mật khẩu bằng thuật toán bcrypt an toàn tuyệt đối (kiểm tra giới hạn 72 bytes của bcrypt 5.x)."""
+    pwd_bytes = password.encode("utf-8")
+    if len(pwd_bytes) > 72:
+        raise ValueError("Mật khẩu vượt quá giới hạn tối đa 72 byte (khoảng 72 ký tự ASCII).")
     salt = bcrypt.gensalt(rounds=12)
-    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Kiểm tra tính trùng khớp của mật khẩu."""
     try:
-        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        pwd_bytes = plain_password.encode("utf-8")
+        if len(pwd_bytes) > 72:
+            return False
+        return bcrypt.checkpw(pwd_bytes, hashed_password.encode("utf-8"))
     except Exception:
         return False
 
@@ -386,10 +416,10 @@ def create_user(
     avatar_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Đăng ký tài khoản người dùng mới (Sinh viên hoặc Giảng viên)."""
-    email_clean = email.strip().lower()
+    email_clean = email.strip().lower()[:255]
     if not EMAIL_REGEX.match(email_clean):
         raise ValueError("Định dạng email không hợp lệ! Vui lòng kiểm tra lại.")
-    full_name_clean = full_name.strip()
+    full_name_clean = full_name.strip()[:255]
     if len(full_name_clean) < 2:
         raise ValueError("Họ và tên phải có ít nhất 2 ký tự.")
     role_clean = "teacher" if role.lower() in ["teacher", "giangvien", "giảng viên"] else "student"
@@ -401,13 +431,16 @@ def create_user(
         if cursor.fetchone():
             raise ValueError(f"Email '{email_clean}' đã được đăng ký trong hệ thống!")
 
-        cursor.execute("""
-            INSERT INTO users (email, password_hash, full_name, role, auth_provider, google_id, avatar_url, last_login)
-            OUTPUT INSERTED.id, INSERTED.created_at, INSERTED.last_login
-            VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE());
-        """, (email_clean, pwd_hash, full_name_clean, role_clean, auth_provider, google_id, avatar_url))
-        row = cursor.fetchone()
-        conn.commit()
+        try:
+            cursor.execute("""
+                INSERT INTO users (email, password_hash, full_name, role, auth_provider, google_id, avatar_url, last_login)
+                OUTPUT INSERTED.id, INSERTED.created_at, INSERTED.last_login
+                VALUES (?, ?, ?, ?, ?, ?, ?, GETDATE());
+            """, (email_clean, pwd_hash, full_name_clean, role_clean, auth_provider, google_id, avatar_url))
+            row = cursor.fetchone()
+            conn.commit()
+        except pyodbc.IntegrityError:
+            raise ValueError(f"Email '{email_clean}' đã được đăng ký trong hệ thống!")
 
         return {
             "id": row[0],
@@ -504,7 +537,7 @@ def upsert_google_user(
             uid, u_email, u_name, u_role, is_active, created_at, u_provider, u_gid, u_avatar = row
             if not is_active:
                 raise ValueError("Tài khoản này đã bị vô hiệu hóa.")
-            new_avatar = avatar_url or u_avatar or ""
+            new_avatar = u_avatar or avatar_url or ""
             cursor.execute("""
                 UPDATE users
                 SET google_id = ?, avatar_url = ?, last_login = GETDATE()
@@ -592,14 +625,16 @@ def update_user_profile(
         if av:
             if len(av) > 500_000:
                 raise ValueError("Ảnh đại diện vượt quá kích thước cho phép (tối đa 350 KB sau nén).")
+            if any(bad in av for bad in ('"', "'", "<", ">", "\n", "\r", " ")):
+                raise ValueError("Đường dẫn ảnh đại diện chứa ký tự không hợp lệ.")
             valid_prefix = (
                 av.startswith("https://")
                 or av.startswith("http://")
                 or av.startswith("/static/")
-                or bool(re.match(r"^data:image/(png|jpeg|jpg|webp|gif|svg\+xml);base64,", av, flags=re.IGNORECASE))
+                or bool(re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$", av, flags=re.IGNORECASE))
             )
             if not valid_prefix:
-                raise ValueError("Định dạng ảnh đại diện không hợp lệ.")
+                raise ValueError("Định dạng ảnh đại diện không hợp lệ (chỉ chấp nhận URL an toàn hoặc PNG/JPEG/WebP/GIF).")
         updates.append("avatar_url = ?")
         params.append(av)
 
@@ -703,9 +738,22 @@ def save_scan(
     """Lưu trữ một lượt quét mới vào CSDL SQL Server gắn liền với tài khoản (và đợt chấm lớp học nếu có)."""
     snippet = full_text[:180] + ("..." if len(full_text) > 180 else "")
     sentences_data_json = json.dumps(details_json.get("sentences", []), ensure_ascii=False)
-    model_breakdown_json = json.dumps(details_json.get("model_breakdown", {}), ensure_ascii=False)
+    mb_payload = dict(details_json.get("model_breakdown") or {})
+    # Bảo toàn siêu dữ liệu lọc học thuật, OCR và mô hình nhận diện khi xem lại lịch sử / xuất PDF
+    extra_meta = {}
+    for k in ("filter_report", "ocr_report", "detected_model", "authorship_tier"):
+        if details_json.get(k) is not None:
+            extra_meta[k] = details_json[k]
+    if extra_meta:
+        mb_payload["_meta"] = extra_meta
+    model_breakdown_json = json.dumps(mb_payload, ensure_ascii=False)
     xai_metrics_json = json.dumps(xai_metrics, ensure_ascii=False) if xai_metrics else None
     sentence_count = len(details_json.get("sentences", []))
+
+    safe_filename = os.path.basename(filename) if filename else ""
+    safe_title = str(title or safe_filename or "Văn bản không tên").strip()[:255]
+    safe_confidence = str(confidence or "")[:100]
+    safe_student_label = str(student_label).strip()[:120] if student_label else None
 
     with get_connection() as conn:
         cursor = conn.cursor()
@@ -725,14 +773,14 @@ def save_scan(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (
             user_id,
-            title or filename or "Văn bản không tên",
+            safe_title,
             snippet,
             full_text,
-            language or "en",
-            verdict,
+            (language or "en")[:10],
+            str(verdict or "")[:50],
             round(float(ai_probability), 4),
             round(1.0 - float(ai_probability), 4),
-            confidence,
+            safe_confidence,
             int(word_count),
             int(char_count),
             int(sentence_count),
@@ -745,7 +793,7 @@ def save_scan(
             authorship_tier,
             xai_metrics_json,
             batch_id,
-            student_label,
+            safe_student_label,
             risk_level,
             round(float(inference_time_ms), 2),
         ))
@@ -917,6 +965,8 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
         full_text_val = getattr(row, "full_text", None) or row.text_snippet
         authorship_tier_val = getattr(row, "authorship_tier", None)
 
+        saved_meta = model_breakdown.get("_meta", {}) if isinstance(model_breakdown, dict) else {}
+
         return {
             "id": row.id,
             "user_id": row.user_id,
@@ -941,6 +991,9 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
             "bypass_report": bypass_report,
             "authorship_tier": authorship_tier_val,
             "xai_metrics": xai_metrics,
+            "filter_report": saved_meta.get("filter_report"),
+            "ocr_report": saved_meta.get("ocr_report"),
+            "detected_model": saved_meta.get("detected_model"),
             "inference_time_ms": row.inference_time_ms,
             "timestamp": created_str,
             "created_at": created_str,
@@ -950,6 +1003,10 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
                 "text_stats": model_breakdown.get("text_stats") if isinstance(model_breakdown, dict) else None,
                 "xai_metrics": xai_metrics,
                 "bypass_report": bypass_report,
+                "filter_report": saved_meta.get("filter_report"),
+                "ocr_report": saved_meta.get("ocr_report"),
+                "detected_model": saved_meta.get("detected_model"),
+                "authorship_tier": saved_meta.get("authorship_tier"),
             }
         }
 
@@ -1146,18 +1203,28 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
         return batches
 
 
-def get_classroom_batch_detail(batch_id: int) -> Optional[Dict[str, Any]]:
-    """Lấy thông tin tổng quan đợt chấm kèm danh sách bài sinh viên xếp hạng rủi ro giảm dần."""
+def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Lấy thông tin tổng quan đợt chấm kèm danh sách bài sinh viên (có kiểm tra chủ sở hữu chống IDOR)."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
-                   b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                   b.bypass_count, b.avg_ai_probability, b.created_at
-            FROM classroom_batches b
-            LEFT JOIN users u ON b.teacher_id = u.id
-            WHERE b.id = ?;
-        """, (batch_id,))
+        if teacher_id is not None:
+            cursor.execute("""
+                SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
+                       b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
+                       b.bypass_count, b.avg_ai_probability, b.created_at
+                FROM classroom_batches b
+                LEFT JOIN users u ON b.teacher_id = u.id
+                WHERE b.id = ? AND b.teacher_id = ?;
+            """, (batch_id, teacher_id))
+        else:
+            cursor.execute("""
+                SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
+                       b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
+                       b.bypass_count, b.avg_ai_probability, b.created_at
+                FROM classroom_batches b
+                LEFT JOIN users u ON b.teacher_id = u.id
+                WHERE b.id = ?;
+            """, (batch_id,))
         b = cursor.fetchone()
         if not b:
             return None
@@ -1211,12 +1278,19 @@ def get_classroom_batch_detail(batch_id: int) -> Optional[Dict[str, Any]]:
         }
 
 
-def delete_classroom_batch(batch_id: int) -> bool:
-    """Xóa một đợt chấm lớp học và gỡ liên kết batch_id khỏi bảng detection_history."""
+def delete_classroom_batch(batch_id: int, teacher_id: Optional[int] = None) -> bool:
+    """Xóa một đợt chấm lớp học và gỡ liên kết batch_id khỏi bảng detection_history (chống IDOR)."""
     with get_connection() as conn:
         cursor = conn.cursor()
+        if teacher_id is not None:
+            cursor.execute("SELECT id FROM classroom_batches WHERE id = ? AND teacher_id = ?;", (batch_id, teacher_id))
+            if not cursor.fetchone():
+                return False
         cursor.execute("UPDATE detection_history SET batch_id = NULL WHERE batch_id = ?;", (batch_id,))
-        cursor.execute("DELETE FROM classroom_batches WHERE id = ?;", (batch_id,))
+        if teacher_id is not None:
+            cursor.execute("DELETE FROM classroom_batches WHERE id = ? AND teacher_id = ?;", (batch_id, teacher_id))
+        else:
+            cursor.execute("DELETE FROM classroom_batches WHERE id = ?;", (batch_id,))
         conn.commit()
         return cursor.rowcount > 0
 

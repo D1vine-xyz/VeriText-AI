@@ -169,8 +169,7 @@ function initWorldClassMotion() {
     }, { passive: true });
   }
 
-  // 4. Interactive Colorful Neural Constellation Background Canvas
-  initAmbientNeuralCanvas();
+  // 4. Nền phẳng học thuật — không chạy Canvas hạt nơ-ron/cực quang màu mè
 }
 
 function initAmbientNeuralCanvas() {
@@ -198,17 +197,19 @@ function initAmbientNeuralCanvas() {
   let height = 0;
   let dpr = 1;
   let nodes = [];
+  let rafId = null;
+  let resizeTimer = null;
   const mouse = { x: -9999, y: -9999, active: false };
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     width = window.innerWidth;
     height = window.innerHeight;
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const targetCount = Math.max(40, Math.min(76, Math.floor((width * height) / 24000)));
+    const targetCount = Math.max(32, Math.min(64, Math.floor((width * height) / 28000)));
     if (nodes.length !== targetCount) {
       nodes = Array.from({ length: targetCount }, (_, i) => {
         const col = palette[i % palette.length];
@@ -225,7 +226,10 @@ function initAmbientNeuralCanvas() {
     }
   }
 
-  window.addEventListener("resize", resize, { passive: true });
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 150);
+  }, { passive: true });
   window.addEventListener("pointermove", (e) => {
     mouse.x = e.clientX;
     mouse.y = e.clientY;
@@ -236,11 +240,13 @@ function initAmbientNeuralCanvas() {
   resize();
 
   function drawAuroraWaves(now, isDark) {
-    const alphaScale = isDark ? 1.0 : 0.52;
+    const alphaScale = isDark ? 0.55 : 0.28;
     ctx.save();
     ctx.globalCompositeOperation = isDark ? "lighter" : "source-over";
-    ctx.globalAlpha = alphaScale;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
 
+    // Thay thế ctx.filter="blur(38px)" (rất tốn GPU) bằng 2 lớp nét mềm đồng tâm
     for (let w = 0; w < auroraWaves.length; w++) {
       const wave = auroraWaves[w];
       const baseY = height * wave.yRatio;
@@ -253,7 +259,7 @@ function initAmbientNeuralCanvas() {
       }
 
       ctx.beginPath();
-      const stepX = 36;
+      const stepX = 48;
       for (let x = -stepX; x <= width + stepX; x += stepX) {
         const y =
           baseY +
@@ -264,22 +270,21 @@ function initAmbientNeuralCanvas() {
       }
 
       ctx.strokeStyle = grad;
-      ctx.lineWidth = wave.width;
-      ctx.lineCap = "round";
-      ctx.filter = "blur(38px)";
+      ctx.globalAlpha = alphaScale * 0.42;
+      ctx.lineWidth = wave.width * 1.45;
+      ctx.stroke();
+
+      ctx.globalAlpha = alphaScale * 0.72;
+      ctx.lineWidth = wave.width * 0.65;
       ctx.stroke();
     }
-    ctx.filter = "none";
     ctx.restore();
   }
 
-  function tick(now) {
-    requestAnimationFrame(tick);
-    if (document.hidden) return;
-
+  function renderFrame(now) {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const linkDist = width >= 1400 ? 160 : 132;
-    const mouseDist = 185;
+    const linkDist = width >= 1400 ? 156 : 128;
+    const mouseDist = 180;
     const nodeAlphaBase = isDark ? 0.68 : 0.42;
     const lineAlphaBase = isDark ? 0.24 : 0.15;
 
@@ -366,7 +371,33 @@ function initAmbientNeuralCanvas() {
     }
   }
 
-  requestAnimationFrame(tick);
+  function tick(now) {
+    if (document.hidden) {
+      rafId = null;
+      return;
+    }
+    renderFrame(now);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (rafId === null && !document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else {
+      startLoop();
+    }
+  });
+
+  startLoop();
 }
 
 // DOM Elements - Inspector
@@ -596,12 +627,15 @@ document.addEventListener("DOMContentLoaded", () => {
   updateTextCounts();
   initAuth();
 
-  // Tự động kiểm tra định kỳ trạng thái máy chủ
+  // Tự động kiểm tra định kỳ trạng thái máy chủ (tạm dừng khi tab ẩn để tiết kiệm tài nguyên)
   let healthInterval = setInterval(async () => {
+    if (document.hidden) return;
     const isOnline = await checkServerHealth();
     if (isOnline) {
       clearInterval(healthInterval);
-      setInterval(checkServerHealth, 20000);
+      setInterval(() => {
+        if (!document.hidden) checkServerHealth();
+      }, 20000);
     }
   }, 3500);
 
@@ -643,6 +677,18 @@ document.addEventListener("DOMContentLoaded", () => {
   initAcademicSidebar();
   initWorldClassMotion();
   initLandingShowcase();
+
+  // Nút chuyển tab nhanh trong khu vực hướng dẫn đơn giản
+  document.querySelectorAll("[data-open-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetTab = btn.getAttribute("data-open-tab");
+      const tabBtn = document.querySelector(`.nav-tab[data-tab="${targetTab}"]`);
+      if (tabBtn) {
+        tabBtn.click();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  });
 
   // Đóng nhanh các hộp thoại Modal, Thanh trượt & Dropdown bằng phím Escape
   document.addEventListener("keydown", (e) => {
@@ -706,8 +752,11 @@ async function checkServerHealth() {
     const res = await fetch(`${API_BASE}/health`);
     if (res.ok) {
       const data = await res.json();
+      const rawDevice = String(data.device || "cpu");
+      const shortDevice = rawDevice.toLowerCase().startsWith("cuda") ? "Cuda GPU" : rawDevice.toUpperCase();
       serverStatusEl.className = "status-pill " + (data.ready ? "status-online" : "status-offline");
-      serverStatusTextEl.textContent = data.ready ? `FastAPI: Sẵn sàng (${data.device})` : "Đang nạp mô hình...";
+      serverStatusEl.title = rawDevice;
+      serverStatusTextEl.textContent = data.ready ? `FastAPI: Sẵn sàng (${shortDevice})` : "Đang nạp mô hình...";
       return data.ready;
     } else {
       serverStatusEl.className = "status-pill status-offline";
@@ -1118,20 +1167,17 @@ function renderResults(data) {
   const aiPct = aiPctNum.toFixed(1);
   const humanPct = humanPctNum.toFixed(1);
 
-  // 1. Language Badge & Verdict Banner
+  // 1. Language Badge & Verdict Banner (CSS class hỗ trợ tương phản chuẩn cả Sáng & Tối)
   const isVi = overall.language === "vi";
   if (verdictLangBadge) {
-    if (isVi) {
-      verdictLangBadge.textContent = "🇻🇳 Tiếng Việt (PhoBERT v2)";
-      verdictLangBadge.style.background = "rgba(16, 185, 129, 0.15)";
-      verdictLangBadge.style.color = "#059669";
-      verdictLangBadge.style.borderColor = "rgba(16, 185, 129, 0.35)";
-    } else {
-      verdictLangBadge.textContent = "🇬🇧 Tiếng Anh (Ensemble 3 PLMs)";
-      verdictLangBadge.style.background = "rgba(37, 99, 235, 0.12)";
-      verdictLangBadge.style.color = "#2563eb";
-      verdictLangBadge.style.borderColor = "rgba(37, 99, 235, 0.25)";
-    }
+    verdictLangBadge.style.background = "";
+    verdictLangBadge.style.color = "";
+    verdictLangBadge.style.borderColor = "";
+    verdictLangBadge.classList.toggle("lang-badge-vi", isVi);
+    verdictLangBadge.classList.toggle("lang-badge-en", !isVi);
+    verdictLangBadge.textContent = isVi
+      ? "🇻🇳 Tiếng Việt (PhoBERT v2)"
+      : "🇬🇧 Tiếng Anh (Ensemble 3 PLMs)";
   }
 
   verdictBanner.className = "verdict-header " + (isAI ? "verdict-ai" : "verdict-human");
@@ -1744,31 +1790,41 @@ function renderHistoryTable(items, user) {
     const badgeClass = isAi ? "badge-ai-table" : "badge-human-table";
     const badgeText = isAi ? "🤖 AI-Generated" : "👤 Human";
 
-    const langBadge = item.language === "vi" ? "🇻🇳 VI" : "🇬🇧 EN";
+    const langBadge = item.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
     const bypassTag = item.has_bypass_warning ? `<span class="badge-bypass-table" title="Phát hiện ký tự ẩn / Cyrillic giả mạo">⚠️ Bypass</span>` : "";
+    const safeId = Number(item.id) || 0;
+    const safeWords = Number(item.word_count) || 0;
+    const safeMs = Number(item.inference_time_ms) || 0;
+    const safeAiPct = (Number(item.ai_probability || 0) * 100).toFixed(1);
     const auditTag = item.audit_code
-      ? `<span class="audit-mini-tag" title="Nhấp để kiểm chứng chống giả mạo mã ${escapeHtml(item.audit_code)}" onclick="openVerifyWithCode('${escapeHtml(item.audit_code)}')">🔐 ${escapeHtml(item.audit_code)}</span>`
+      ? `<span class="audit-mini-tag" title="Nhấp để kiểm chứng chống giả mạo mã ${escapeHtml(item.audit_code)}" data-audit-code="${escapeHtml(item.audit_code)}">🔐 ${escapeHtml(item.audit_code)}</span>`
       : "";
 
     tr.innerHTML = `
-      <td><b>#${item.id}</b></td>
-      <td style="color: var(--text-sub); font-size: 12px;">${item.timestamp}</td>
+      <td><b>#${safeId}</b></td>
+      <td style="color: var(--text-sub); font-size: 12px;">${escapeHtml(item.timestamp || "")}</td>
       <td>
         <b>${escapeHtml(item.title || item.filename || "Văn bản")}</b>${bypassTag}
         <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">
           ${langBadge} • 👤 Người nộp: <b>${escapeHtml(item.author_name || "Khách")}</b> ${auditTag}
         </div>
       </td>
-      <td>${item.word_count} từ</td>
+      <td>${safeWords} từ</td>
       <td><span class="data-badge ${badgeClass}">${badgeText}</span></td>
-      <td><b style="font-family: var(--font-mono);">${(item.ai_probability * 100).toFixed(1)}%</b></td>
-      <td style="color: var(--text-sub);">${item.inference_time_ms} ms</td>
+      <td><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
+      <td style="color: var(--text-sub);">${safeMs} ms</td>
       <td style="text-align: right;">
-        <button class="table-btn" onclick="downloadPdf(${item.id})">📥 PDF</button>
-        <button class="table-btn" onclick="viewHistoryItem(${item.id})">👁️ Xem</button>
-        <button class="table-btn text-danger" onclick="deleteHistoryItem(${item.id})">🗑️</button>
+        <button class="table-btn" onclick="downloadPdf(${safeId})">📥 PDF</button>
+        <button class="table-btn" onclick="viewHistoryItem(${safeId})">👁️ Xem</button>
+        <button class="table-btn text-danger" onclick="deleteHistoryItem(${safeId})">🗑️</button>
       </td>
     `;
+    const auditEl = tr.querySelector(".audit-mini-tag");
+    if (auditEl) {
+      auditEl.addEventListener("click", () => {
+        window.openVerifyWithCode(auditEl.dataset.auditCode || "");
+      });
+    }
     historyTableBody.appendChild(tr);
   });
 }
@@ -1847,9 +1903,24 @@ window.deleteHistoryItem = async function(id) {
 };
 
 function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isSafeAvatarUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  const u = url.trim();
+  if (!u || /["'<>\s]/.test(u)) return false;
+  return (
+    u.startsWith("https://") ||
+    u.startsWith("http://") ||
+    u.startsWith("/static/") ||
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(u)
+  );
 }
 
 // ==============================================================================
@@ -2015,10 +2086,11 @@ async function initGoogleSignIn() {
       });
       if (gisContainer) {
         gisContainer.innerHTML = "";
+        const btnWidth = Math.min(340, Math.max(240, (gisContainer.clientWidth || 340) - 8));
         window.google.accounts.id.renderButton(gisContainer, {
           theme: document.documentElement.getAttribute("data-theme") === "dark" ? "filled_black" : "outline",
           size: "large",
-          width: 360,
+          width: btnWidth,
           text: "continue_with",
           locale: "vi",
         });
@@ -2119,8 +2191,13 @@ function initProfileModal() {
     const oldPwdInput = document.getElementById("prof-old-pwd");
 
     if (avatarBox) {
-      if (currentUser.avatar_url) {
-        avatarBox.innerHTML = `<img src="${escapeHtml(currentUser.avatar_url)}" alt="Avatar" referrerpolicy="no-referrer">`;
+      avatarBox.textContent = "";
+      if (isSafeAvatarUrl(currentUser.avatar_url)) {
+        const img = document.createElement("img");
+        img.src = currentUser.avatar_url;
+        img.alt = "Avatar";
+        img.referrerPolicy = "no-referrer";
+        avatarBox.appendChild(img);
       } else {
         const initials = (currentUser.full_name || currentUser.email || "U").trim().charAt(0).toUpperCase();
         avatarBox.textContent = initials;
@@ -2680,25 +2757,28 @@ function renderBatchSubmissionsTable(submissions) {
     tr.style.setProperty("--row-delay", `${Math.min(idx, 12) * 35}ms`);
     const riskClass = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
     const riskText = s.risk_level === "high" ? "🔴 Nguy cơ cao" : s.risk_level === "moderate" ? "🟡 Cần xem xét" : "🟢 An toàn";
-    const langTag = s.language === "vi" ? "🇻🇳 VI" : "🇬🇧 EN";
+    const langTag = s.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
     const bypassBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">⚠️ Bypass</span>` : "";
+    const safeScanId = Number(s.scan_id) || 0;
+    const safeWords = Number(s.word_count) || 0;
+    const safeAiPct = (Number(s.ai_probability || 0) * 100).toFixed(1);
     const tierText = TIER_SHORT_LABELS[s.authorship_tier] || s.verdict;
-    const burstStr = s.burstiness_score !== null && s.burstiness_score !== undefined ? `${s.burstiness_score}/100` : "--";
+    const burstStr = s.burstiness_score !== null && s.burstiness_score !== undefined ? `${Number(s.burstiness_score)}/100` : "--";
 
     tr.innerHTML = `
       <td><b>${idx + 1}</b></td>
       <td>
         <b>${escapeHtml(s.student_label || s.title)}</b>${bypassBadge}
-        <div style="font-size: 11px; color: var(--text-muted);">${s.word_count} từ • ${escapeHtml(s.title)}</div>
+        <div style="font-size: 11px; color: var(--text-muted);">${safeWords} từ • ${escapeHtml(s.title)}</div>
       </td>
       <td>${langTag}</td>
-      <td><b style="font-family: var(--font-mono);">${(s.ai_probability * 100).toFixed(1)}%</b></td>
+      <td><b style="font-family: var(--font-mono);">${safeAiPct}%</b></td>
       <td><span class="risk-pill ${riskClass}">${riskText}</span></td>
       <td style="font-size: 12px;">${escapeHtml(tierText)}</td>
-      <td style="font-family: var(--font-mono); font-size: 12px;">${burstStr}</td>
+      <td style="font-family: var(--font-mono); font-size: 12px;">${escapeHtml(burstStr)}</td>
       <td style="text-align: right;">
-        <button class="table-btn" onclick="downloadPdf(${s.scan_id})">📥 PDF</button>
-        <button class="table-btn" onclick="viewHistoryItem(${s.scan_id})">👁️ Xem</button>
+        <button class="table-btn" onclick="downloadPdf(${safeScanId})">📥 PDF</button>
+        <button class="table-btn" onclick="viewHistoryItem(${safeScanId})">👁️ Xem</button>
       </td>
     `;
     batchSubmissionsTbody.appendChild(tr);
@@ -2722,21 +2802,22 @@ async function loadSavedBatches() {
 
     savedBatchesList.innerHTML = "";
     batches.forEach((b) => {
+      const safeBatchId = Number(b.id) || 0;
       const row = document.createElement("div");
       row.className = "saved-batch-row";
       row.innerHTML = `
         <div class="saved-batch-info">
-          <strong>#${b.id} • ${escapeHtml(b.batch_name)}</strong>
+          <strong>#${safeBatchId} • ${escapeHtml(b.batch_name)}</strong>
           <div class="saved-batch-stats">
-            🕒 ${b.created_at} • 📄 ${b.total_files} bài •
-            🔴 ${b.high_risk_count} cao • 🟡 ${b.moderate_risk_count} nghi vấn • 🟢 ${b.safe_count} an toàn
-            ${b.bypass_count ? ` • ⚠️ ${b.bypass_count} Bypass` : ""}
+            🕒 ${escapeHtml(b.created_at || "")} • 📄 ${Number(b.total_files) || 0} bài •
+            🔴 ${Number(b.high_risk_count) || 0} cao • 🟡 ${Number(b.moderate_risk_count) || 0} nghi vấn • 🟢 ${Number(b.safe_count) || 0} an toàn
+            ${Number(b.bypass_count) ? ` • ⚠️ ${Number(b.bypass_count)} Bypass` : ""}
           </div>
         </div>
         <div class="saved-batch-actions">
-          <button class="table-btn" onclick="openClassroomBatch(${b.id})">👁️ Mở bảng điểm</button>
-          <button class="table-btn" onclick="downloadBatchExport(${b.id}, 'xlsx')">📊 Excel</button>
-          <button class="table-btn text-danger" onclick="deleteClassroomBatch(${b.id})">🗑️</button>
+          <button class="table-btn" onclick="openClassroomBatch(${safeBatchId})">👁️ Mở bảng điểm</button>
+          <button class="table-btn" onclick="downloadBatchExport(${safeBatchId}, 'xlsx')">📊 Excel</button>
+          <button class="table-btn text-danger" onclick="deleteClassroomBatch(${safeBatchId})">🗑️</button>
         </div>
       `;
       savedBatchesList.appendChild(row);
@@ -2842,11 +2923,34 @@ function initVerifyCertificateModal() {
     });
   }
 
-  // Hỗ trợ tự động mở & xác thực khi người dùng quét mã QR trên biên bản PDF (?verify=VT-...)
+  // Hỗ trợ tự động mở & điều hướng theo query params từ Showcase (/), PDF QR & Chrome Extension
   try {
-    const verifyParam = new URLSearchParams(window.location.search).get("verify");
+    const params = new URLSearchParams(window.location.search);
+    const verifyParam = params.get("verify");
+    const actionParam = (params.get("action") || "").trim().toLowerCase();
+    const tabParam = (params.get("tab") || "").trim().toLowerCase();
+    const langParam = (params.get("lang") || "").trim().toLowerCase();
+
     if (verifyParam && verifyParam.trim()) {
       window.openVerifyWithCode(verifyParam.trim());
+    } else if (actionParam === "verify") {
+      window.openVerifyWithCode("");
+    } else if (actionParam === "auth") {
+      const btnOpenAuth = document.getElementById("btn-open-auth");
+      if (btnOpenAuth && !currentUser) btnOpenAuth.click();
+    }
+
+    if (tabParam && ["inspect", "classroom", "history", "architecture"].includes(tabParam)) {
+      const targetBtn = document.querySelector(`[data-tab="tab-${tabParam}"]`);
+      if (targetBtn) targetBtn.click();
+    }
+
+    if (langParam === "vi" || langParam === "en") {
+      const sampleKey = langParam === "vi" ? "ai-vi" : "ai-en";
+      const sampleBtn = document.querySelector(`.sample-item[data-sample="${sampleKey}"]`);
+      if (sampleBtn && textInput && !textInput.value.trim()) {
+        sampleBtn.click();
+      }
     }
   } catch (e) {}
 }
@@ -3013,8 +3117,13 @@ function compressAvatarImageFile(file) {
 
 function renderAvatarIntoElement(el, avatarUrl, fullName, isTeacher) {
   if (!el) return;
-  if (avatarUrl) {
-    el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="Avatar" referrerpolicy="no-referrer">`;
+  el.textContent = "";
+  if (isSafeAvatarUrl(avatarUrl)) {
+    const img = document.createElement("img");
+    img.src = avatarUrl;
+    img.alt = "Avatar";
+    img.referrerPolicy = "no-referrer";
+    el.appendChild(img);
   } else if (fullName) {
     el.textContent = fullName.trim().charAt(0).toUpperCase();
   } else {
@@ -3111,7 +3220,7 @@ function syncAcademicSidebar() {
     });
 
     if (gotoActionBtn) {
-      gotoActionBtn.textContent = isTeacher ? "🏫 Mở Chấm bài Lớp (.ZIP)" : "📄 Tải tệp / Ảnh OCR ngay";
+      gotoActionBtn.textContent = isTeacher ? "Mở Chấm bài lớp (.ZIP)" : "Tải tệp / Ảnh để kiểm tra";
     }
   } else {
     if (headName) headName.textContent = "Khách vãng lai";
@@ -3124,7 +3233,7 @@ function syncAcademicSidebar() {
     profForm?.classList.add("hidden");
     addClassWrap?.classList.add("hidden");
     classesBadge?.classList.add("hidden");
-    if (gotoActionBtn) gotoActionBtn.textContent = "📄 Tải tệp / Ảnh OCR ngay";
+    if (gotoActionBtn) gotoActionBtn.textContent = "Tải tệp / Ảnh để kiểm tra";
   }
 
   renderSidebarClasses();
@@ -3165,23 +3274,23 @@ function renderSidebarClasses() {
     return;
   }
 
-  const presetLabel = { strict: "🛡️ 30%", balanced: "⚖️ 50%", lenient: "🔍 70%" };
+  const presetLabel = { strict: "Khóa luận · 30%", balanced: "Tiểu luận · 50%", lenient: "Tham khảo · 70%" };
   listEl.innerHTML = "";
   classes.forEach((cls, idx) => {
     const card = document.createElement("div");
     card.className = "sb-class-card";
-    const actionLabel = isTeacher ? "🚀 Chấm lớp này" : "✍️ Tự rà bài môn này";
-    const countTxt = cls.student_count ? ` • ${cls.student_count} SV` : "";
+    const actionLabel = isTeacher ? "Chấm lớp này" : "Tự rà bài môn này";
+    const countTxt = Number(cls.student_count) ? ` • ${Number(cls.student_count)} SV` : "";
     card.innerHTML = `
       <div class="sb-class-card-top">
         <span class="sb-class-code">${escapeHtml(cls.code)}</span>
-        <span style="font-size: 11px; color: var(--text-muted);">${presetLabel[cls.preset] || "⚖️ 50%"}</span>
+        <span style="font-size: 11px; color: var(--text-muted);">${presetLabel[cls.preset] || "Tiểu luận · 50%"}</span>
       </div>
       <div class="sb-class-name">${escapeHtml(cls.name)}</div>
       <div class="sb-class-meta">${escapeHtml(cls.semester || "HK1 2026-2027")}${countTxt}</div>
       <div class="sb-class-actions">
         <button type="button" class="btn-drawer-primary" data-class-run="${idx}">${actionLabel}</button>
-        <button type="button" class="btn-drawer-mini text-danger" data-class-del="${idx}" title="Xóa lớp">🗑️</button>
+        <button type="button" class="btn-drawer-mini text-danger" data-class-del="${idx}" title="Xóa lớp">Xóa</button>
       </div>
     `;
     listEl.appendChild(card);
@@ -3228,20 +3337,20 @@ function renderSidebarChecklist() {
   const storageKey = isTeacher ? "veritext_check_teacher" : "veritext_check_student";
   const items = isTeacher
     ? [
-        "Bật 'Bỏ Tài liệu tham khảo' trước khi chấm bài",
-        "Kiểm tra cảnh báo Anti-Bypass (Zero-Width / Cyrillic)",
-        "Đối chiếu chỉ số XAI (Burstiness, MATTR, Cliché)",
-        "Xuất Biên bản PDF có mã QR để lưu hồ sơ đối chứng",
+        "Giữ bật 'Bỏ Tài liệu tham khảo' trước khi chấm bài",
+        "Xem có cảnh báo chèn ký tự ẩn hoặc chữ bất thường không",
+        "Đọc kỹ các câu được tô màu đỏ/vàng trong bài làm",
+        "Tải Biên bản PDF có mã QR để lưu hồ sơ hoặc trao đổi",
       ]
     : [
-        "Tách sạch mục Tài liệu tham khảo & Trích dẫn nguồn",
-        "Xem mạch văn tô màu đỏ/vàng để rà các câu quá khuôn mẫu",
-        "Viết lại các ý diễn giải bằng văn phong tự nhiên của bản thân",
-        "Tải tệp / ảnh kiểm tra lần cuối trước khi nộp lên LMS",
+        "Tách rõ mục Tài liệu tham khảo & các đoạn trích dẫn nguồn",
+        "Xem các câu được tô màu đỏ/vàng để rà lại đoạn viết khuôn mẫu",
+        "Diễn đạt lại bằng lập luận và văn phong tự nhiên của bản thân",
+        "Kiểm tra lại tệp hoặc ảnh bài làm trước khi nộp lên hệ thống",
       ];
 
   if (titleEl) {
-    titleEl.textContent = isTeacher ? "✅ Checklist Thẩm Định (Giảng viên)" : "✅ Checklist Trước Khi Nộp (Sinh viên)";
+    titleEl.textContent = isTeacher ? "Danh sách rà soát (Giảng viên)" : "Danh sách kiểm tra trước khi nộp";
   }
 
   let saved = {};
@@ -3299,17 +3408,23 @@ async function loadSidebarRecentScans() {
     }
     listEl.innerHTML = "";
     items.forEach((it) => {
-      const pct = ((Number(it.ai_probability) || 0) * 100).toFixed(1);
-      const isAi = it.verdict ? it.verdict === "AI-generated" : Number(it.ai_probability) >= 0.5;
+      const aiProb = Number(it.ai_probability) || 0;
+      const pct = (aiProb * 100).toFixed(1);
+      const toneClass = aiProb >= 0.65 ? "is-ai" : aiProb >= 0.4 ? "is-mid" : "is-human";
+      const langLabel = it.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
+      const timeShort = String(it.timestamp || "").replace(/^\d{4}-/, "");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "sb-recent-item";
       btn.innerHTML = `
-        <div class="sb-recent-top">
-          <span class="sb-recent-title">${escapeHtml(it.title || it.filename || "Văn bản")}</span>
-          <span class="sb-recent-pct ${isAi ? "badge-ai-table" : "badge-human-table"}">${pct}%</span>
+        <div class="sb-recent-main">
+          <div class="sb-recent-title-row">
+            <span class="sb-recent-dot ${toneClass}" aria-hidden="true"></span>
+            <span class="sb-recent-title">${escapeHtml(it.title || it.filename || "Văn bản")}</span>
+          </div>
+          <div class="sb-recent-meta">${langLabel} · ${Number(it.word_count) || 0} từ · ${escapeHtml(timeShort)}${it.has_bypass_warning ? " · Ký tự bất thường" : ""}</div>
         </div>
-        <div class="sb-recent-meta">${it.language === "vi" ? "🇻🇳 VI" : "🇬🇧 EN"} • ${it.word_count || 0} từ • ${escapeHtml(it.timestamp || "")}${it.has_bypass_warning ? " • ⚠️ Bypass" : ""}</div>
+        <span class="sb-recent-score ${toneClass}">${pct}%</span>
       `;
       btn.addEventListener("click", () => {
         closeAcademicDrawer();
@@ -3647,7 +3762,7 @@ function initDistributionLab() {
       bLine.setAttribute("x1", bx.toFixed(1));
       bLine.setAttribute("x2", bx.toFixed(1));
     }
-    if (bPill) bPill.setAttribute("x", (bx - 32).toFixed(1));
+    if (bPill) bPill.setAttribute("x", (bx - 28).toFixed(1));
     if (bText) {
       bText.setAttribute("x", bx.toFixed(1));
       bText.textContent = `${th}%`;
@@ -3725,15 +3840,7 @@ function initToolkitShowcase() {
   const frame = document.getElementById("vt-browser-frame");
   const tabs = Array.from(document.querySelectorAll(".vt-btab"));
   const panes = document.querySelectorAll(".vt-bpane");
-  const urlBar = document.getElementById("vt-browser-url");
   if (!frame || tabs.length === 0) return;
-
-  const urlMap = {
-    ocr: "http://localhost:8000/ • Thẩm Định Song Ngữ & OCR Ngoại Tuyến",
-    classroom: "http://localhost:8000/ • Chấm Bài Lớp Học (.ZIP → Excel)",
-    pdfqr: "http://localhost:8000/?verify=VT-000108-A8F912BC • Chứng Thực PDF QR",
-    extension: "chrome-extension://veritext-ai/ • Quét Toàn Trang LMS",
-  };
 
   let activeIdx = 0;
   let cycleTimer = null;
@@ -3750,13 +3857,15 @@ function initToolkitShowcase() {
       }
     });
     panes.forEach((p) => p.classList.toggle("active", p.id === `vt-bpane-${key}`));
-    if (urlBar && urlMap[key]) urlBar.textContent = urlMap[key];
   }
 
   function startCycle() {
     if (isReducedMotionPreferred() || userPinned) return;
     clearInterval(cycleTimer);
     cycleTimer = setInterval(() => {
+      if (document.hidden) return;
+      const inspectPane = document.getElementById("tab-inspect");
+      if (inspectPane && !inspectPane.classList.contains("active")) return;
       if (!frame.classList.contains("is-paused")) {
         activateTab(activeIdx + 1);
       }
@@ -3799,6 +3908,10 @@ function initToolkitShowcase() {
       let pauseTicks = 0;
       setInterval(() => {
         if (document.hidden) return;
+        const inspectPane = document.getElementById("tab-inspect");
+        if (inspectPane && !inspectPane.classList.contains("active")) return;
+        const ocrPane = document.getElementById("vt-bpane-ocr");
+        if (ocrPane && !ocrPane.classList.contains("active")) return;
         const cur = samples[sIdx];
         if (cIdx <= cur.text.length) {
           typedEl.textContent = cur.text.slice(0, cIdx);

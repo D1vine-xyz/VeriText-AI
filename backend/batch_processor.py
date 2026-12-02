@@ -21,13 +21,23 @@ import zipfile
 from datetime import datetime
 from typing import Dict, Any, List, Tuple
 
-from file_parser import extract_text_from_file, extract_text_with_meta, IMAGE_EXTENSIONS
+from file_parser import extract_text_with_meta, IMAGE_EXTENSIONS
 import auth
 
 SUPPORTED_DOC_EXTENSIONS = (".txt", ".docx", ".doc", ".pdf") + IMAGE_EXTENSIONS
 MAX_BATCH_FILES = 100
+MAX_ZIP_ENTRIES = 500
 MAX_SINGLE_FILE_BYTES = 15 * 1024 * 1024     # 15 MB / file
 MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB / đợt chấm
+
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _escape_spreadsheet_cell(value: Any) -> Any:
+    """Chống CSV / Excel Formula Injection (DDE Injection) từ tên tệp sinh viên nộp."""
+    if isinstance(value, str) and value and value[0] in FORMULA_PREFIXES:
+        return "'" + value
+    return value
 
 TIER_LABELS_VI = {
     "AI_PURE": "AI sinh toàn phần",
@@ -46,7 +56,7 @@ RISK_LABELS_VI = {
 def classify_risk_level(ai_prob: float, has_bypass_warning: bool = False, threshold: float = 0.5) -> str:
     """Phân loại mức độ rủi ro cho bảng xếp hạng giảng viên (đồng bộ theo ngưỡng chấm)."""
     high_cut = max(0.75, min(0.90, threshold + 0.25))
-    mod_cut = min(0.45, threshold)
+    mod_cut = threshold if threshold <= 0.45 else max(0.45, threshold - 0.15)
     if has_bypass_warning or ai_prob >= high_cut:
         return "high"
     if ai_prob >= mod_cut:
@@ -94,7 +104,9 @@ def _decode_zip_member_name(info: zipfile.ZipInfo) -> str:
 
 
 def _is_safe_zip_member(member_name: str) -> bool:
-    """Chặn Zip Slip path traversal và lọc rác hệ điều hành/Office."""
+    """Chặn Zip Slip path traversal, Windows drive path và lọc rác hệ điều hành/Office."""
+    if not member_name or ":" in member_name:
+        return False
     norm = posixpath.normpath(member_name.replace("\\", "/"))
     if norm.startswith("/") or norm.startswith("..") or "/../" in f"/{norm}/":
         return False
@@ -164,7 +176,27 @@ def extract_files_from_uploads(
         if lower_name.endswith(".zip"):
             try:
                 with zipfile.ZipFile(io.BytesIO(content)) as zf:
-                    for info in zf.infolist():
+                    entries = zf.infolist()
+                    if len(entries) > MAX_ZIP_ENTRIES:
+                        skipped_files.append({
+                            "filename": fname,
+                            "reason": f"Tệp ZIP chứa quá nhiều mục ({len(entries)} > {MAX_ZIP_ENTRIES}), chỉ xử lý {MAX_ZIP_ENTRIES} mục đầu.",
+                        })
+                        entries = entries[:MAX_ZIP_ENTRIES]
+
+                    for info in entries:
+                        if len(valid_docs) >= MAX_BATCH_FILES:
+                            skipped_files.append({
+                                "filename": fname,
+                                "reason": f"Đã đạt giới hạn tối đa {MAX_BATCH_FILES} bài hợp lệ/đợt.",
+                            })
+                            break
+                        if total_bytes >= MAX_TOTAL_UNCOMPRESSED_BYTES:
+                            skipped_files.append({
+                                "filename": fname,
+                                "reason": "Đã đạt tổng dung lượng giải nén tối đa 100 MB/đợt.",
+                            })
+                            break
                         if info.is_dir():
                             continue
                         member_name = _decode_zip_member_name(info)
@@ -172,9 +204,6 @@ def extract_files_from_uploads(
                             continue
                         if info.file_size > MAX_SINGLE_FILE_BYTES:
                             skipped_files.append({"filename": os.path.basename(member_name), "reason": "Tệp trong ZIP > 15 MB."})
-                            continue
-                        if total_bytes >= MAX_TOTAL_UNCOMPRESSED_BYTES:
-                            skipped_files.append({"filename": os.path.basename(member_name), "reason": "Vượt tổng dung lượng giải nén 100 MB."})
                             continue
                         # Đọc giới hạn tối đa MAX_SINGLE_FILE_BYTES + 1 để chống giả mạo header Zip Bomb
                         with zf.open(info) as member_stream:
@@ -228,7 +257,7 @@ def generate_batch_csv_bytes(batch_detail: Dict[str, Any]) -> bytes:
 
         writer.writerow([
             idx,
-            s.get("student_label") or s.get("title") or "",
+            _escape_spreadsheet_cell(s.get("student_label") or s.get("title") or ""),
             lang_txt,
             s.get("word_count", 0),
             f"{float(s.get('ai_probability', 0.0)) * 100:.2f}%",
@@ -336,7 +365,7 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
 
         row_values = [
             idx,
-            s.get("student_label") or s.get("title") or "",
+            _escape_spreadsheet_cell(s.get("student_label") or s.get("title") or ""),
             lang_txt,
             int(s.get("word_count", 0)),
             round(float(s.get("ai_probability", 0.0)) * 100, 2),

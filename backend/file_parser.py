@@ -6,9 +6,12 @@ Module Tiền xử lý & Trích xuất Văn bản từ File Upload (.txt, .docx,
 import io
 import os
 import re
+import zipfile
 from typing import Any, Dict, Tuple
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
+MAX_DOCX_UNCOMPRESSED_BYTES = 80 * 1024 * 1024  # 80 MB chống DOCX XML Bomb
+MAX_TEXT_PDF_PAGES = 1000
 
 
 def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any]:
@@ -16,7 +19,7 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
     Trích xuất văn bản sạch kèm siêu dữ liệu OCR từ nội dung nhị phân của tệp tin.
     Hỗ trợ: .txt, .docx, .doc, .pdf (cả bản chữ gốc lẫn PDF ảnh scan qua OCR), .png, .jpg, .jpeg, .webp, .bmp, .tif.
     """
-    fn_lower = (filename or "").lower()
+    fn_lower = (filename or "").strip().lower()
 
     if fn_lower.endswith(".txt"):
         # Ưu tiên utf-8-sig trước để tự động loại bỏ BOM hợp lệ của Windows Notepad (tránh báo nhầm Anti-Bypass)
@@ -38,6 +41,15 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
 
     elif fn_lower.endswith(".docx"):
         import docx
+
+        # Kiểm tra kích thước bung nén của archive .docx chống XML Bomb
+        try:
+            with zipfile.ZipFile(io.BytesIO(content_bytes)) as zf:
+                uncompressed_total = sum(info.file_size for info in zf.infolist())
+                if uncompressed_total > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise ValueError("Tệp .docx có dung lượng giải nén bất thường (vượt giới hạn an toàn 80 MB).")
+        except zipfile.BadZipFile:
+            raise ValueError("Tệp .docx không hợp lệ hoặc bị hỏng.")
 
         doc_stream = io.BytesIO(content_bytes)
         doc = docx.Document(doc_stream)
@@ -87,7 +99,7 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
 
         total_pages = len(reader.pages)
         full_text = []
-        for page in reader.pages:
+        for page in reader.pages[:MAX_TEXT_PDF_PAGES]:
             t = page.extract_text()
             if t:
                 full_text.append(t.strip())
@@ -112,7 +124,7 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
             "text": extracted,
             "extension": "pdf",
             "ocr_used": False,
-            "ocr_pages": total_pages,
+            "ocr_pages": 0,
             "ocr_total_pages": total_pages,
             "ocr_note": "",
         }

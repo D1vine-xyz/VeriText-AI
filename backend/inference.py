@@ -21,6 +21,7 @@ import json
 import time
 import threading
 import argparse
+from contextlib import nullcontext
 from typing import Dict, Any, List, Optional, Tuple, Union
 
 import torch
@@ -35,10 +36,17 @@ except ImportError:
 
 try:
     import langdetect as _langdetect
+    from langdetect import DetectorFactory as _DetectorFactory
+    _DetectorFactory.seed = 0
+    try:
+        _langdetect.detector_factory.init_factory()
+    except Exception:
+        pass
 except ImportError:
     _langdetect = None
 
 from models import build_model
+import text_forensics as tfx
 
 
 # Tập ký tự dấu đặc trưng Tiếng Việt (chữ thường và chữ hoa)
@@ -116,6 +124,7 @@ class AITextDetector:
 
         self.use_fp16 = use_fp16 and (self.device.type == "cuda")
         self._inference_lock = threading.Lock()
+        self._pyvi_lock = threading.Lock()
 
         if self.device.type == "cpu":
             num_threads = min(os.cpu_count() or 4, 8)
@@ -143,13 +152,18 @@ class AITextDetector:
             print(f"[!] Không thể nạp Tokenizer PhoBERT: {e}")
             self.tokenizer_phobert = None
 
-        # 3-6. Nạp các mô hình thành phần qua helper chung
+        # 3-6. Nạp các mô hình thành phần qua helper chung (CPU -> half() -> GPU tiết kiệm >60% VRAM)
         self.model_bert = self._load_model_component("bert", "bert_best.pt", "BERT") if load_bert else None
         self.model_roberta = self._load_model_component("roberta", "roberta_best.pt", "RoBERTa") if load_roberta else None
         self.model_longformer = self._load_model_component("longformer", "longformer_best.pt", "Longformer") if load_longformer else None
         self.model_phobert = self._load_model_component(
             "phobert", "phobert_best.pt", "PhoBERT (Chuyên trách phát hiện văn bản Tiếng Việt)"
         ) if load_phobert else None
+
+        if self.device.type == "cuda":
+            torch.cuda.empty_cache()
+            vram_mb = torch.cuda.memory_allocated(0) / (1024 ** 2)
+            print(f"    - VRAM đã sử dụng  : {vram_mb:.1f} MB")
 
         # 7. Nạp cấu hình trọng số Ensemble tối ưu Tiếng Anh
         weights_file = os.path.join(self.models_dir, "ensemble_weights.json")
@@ -225,17 +239,24 @@ class AITextDetector:
             return AutoTokenizer.from_pretrained(hf_name)
 
     def _load_model_component(self, model_type: str, ckpt_name: str, display_name: str):
-        """Nạp checkpoint PyTorch đã fine-tune trực tiếp từ config (bỏ qua đọc thừa trọng số gốc HF)."""
+        """Nạp checkpoint PyTorch trên CPU -> chuyển FP16 (nếu CUDA) -> đưa lên GPU để tối ưu >60% VRAM."""
         ckpt_path = os.path.join(self.models_dir, ckpt_name)
         if not os.path.exists(ckpt_path):
             return None
         print(f"[*] Nạp checkpoint {display_name.split(' ')[0]} từ: {ckpt_path}")
         try:
-            model = build_model(model_type, init_pretrained=False).to(self.device)
-            ckpt = torch.load(ckpt_path, map_location=self.device, weights_only=False)
+            model = build_model(model_type, init_pretrained=False)
+            try:
+                ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+            except Exception:
+                ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
             state_dict = ckpt["model_state_dict"] if (isinstance(ckpt, dict) and "model_state_dict" in ckpt) else ckpt
             model.load_state_dict(state_dict)
+            del ckpt, state_dict
             model.eval()
+            if self.use_fp16:
+                model = model.half()
+            model = model.to(self.device)
             print(f"  [v] {display_name} sẵn sàng.")
             return model
         except Exception as e:
@@ -253,79 +274,106 @@ class AITextDetector:
         batch_size: int = 16,
         temperature: float = 1.0,
     ) -> np.ndarray:
-        """Chạy suy luận theo mini-batch (tự động bật FP16 autocast nếu dùng CUDA) kèm Temperature Scaling."""
+        """Chạy suy luận theo mini-batch (tối ưu sắp xếp độ dài & FP16 trên CUDA) kèm Temperature Scaling."""
         if model is None or tokenizer is None or not texts:
             return np.full(len(texts), 0.5)
 
         safe_temp = max(float(temperature), 0.2)
+        n_texts = len(texts)
+
+        # Sắp xếp theo độ dài khi có nhiều câu để giảm padding thừa trên GPU/CPU
+        if n_texts > batch_size:
+            order = sorted(range(n_texts), key=lambda idx: len(texts[idx]))
+            ordered_texts = [texts[idx] for idx in order]
+        else:
+            order = None
+            ordered_texts = texts
+
         all_probs = []
-        for start in range(0, len(texts), batch_size):
-            chunk = texts[start:start + batch_size]
-            encoded = tokenizer(
+        autocast_ctx = (
+            (lambda: torch.amp.autocast("cuda", enabled=True))
+            if self.use_fp16
+            else nullcontext
+        )
+
+        for start in range(0, n_texts, batch_size):
+            chunk = ordered_texts[start:start + batch_size]
+            encoded_cpu = tokenizer(
                 chunk,
                 padding=True,
                 truncation=True,
                 max_length=max_length,
                 return_tensors="pt",
-            ).to(self.device)
-
-            kwargs = {
-                "input_ids": encoded["input_ids"],
-                "attention_mask": encoded["attention_mask"],
-            }
-            if use_token_type_ids and "token_type_ids" in encoded:
-                kwargs["token_type_ids"] = encoded["token_type_ids"]
-            if use_global_attention:
-                global_mask = torch.zeros_like(encoded["input_ids"])
-                global_mask[:, 0] = 1
-                kwargs["global_attention_mask"] = global_mask
+            )
 
             with self._inference_lock:
                 with torch.inference_mode():
-                    with torch.amp.autocast("cuda", enabled=self.use_fp16):
+                    encoded = encoded_cpu.to(self.device)
+                    kwargs = {
+                        "input_ids": encoded["input_ids"],
+                        "attention_mask": encoded["attention_mask"],
+                    }
+                    if use_token_type_ids and "token_type_ids" in encoded:
+                        kwargs["token_type_ids"] = encoded["token_type_ids"]
+                    if use_global_attention:
+                        global_mask = torch.zeros_like(encoded["input_ids"])
+                        global_mask[:, 0] = 1
+                        kwargs["global_attention_mask"] = global_mask
+
+                    with autocast_ctx():
                         logits = model(**kwargs)
                     probs = torch.sigmoid(logits.float() / safe_temp).cpu().numpy().flatten()
+                    del encoded, kwargs, logits
             all_probs.append(probs)
 
-        return np.concatenate(all_probs) if all_probs else np.array([])
+        result = np.concatenate(all_probs) if all_probs else np.array([])
+        if order is not None and len(result) == n_texts:
+            restored = np.empty_like(result)
+            for pos, orig_idx in enumerate(order):
+                restored[orig_idx] = result[pos]
+            return restored
+        return result
 
-    def _predict_bert(self, texts: List[str]) -> np.ndarray:
+    def _predict_bert(self, texts: List[str], max_length: int = 512) -> np.ndarray:
         """Dự đoán xác suất theo batch cho BERT (max 512 tokens)."""
         return self._run_batch_inference(
             self.model_bert,
             self.tokenizer_bert,
             texts,
-            max_length=512,
+            max_length=max_length,
             use_token_type_ids=True,
             temperature=self.en_temperatures.get("bert", 1.0),
         )
 
-    def _predict_roberta(self, texts: List[str]) -> np.ndarray:
+    def _predict_roberta(self, texts: List[str], max_length: int = 512) -> np.ndarray:
         """Dự đoán xác suất theo batch cho RoBERTa (max 512 tokens)."""
         return self._run_batch_inference(
             self.model_roberta,
             self.tokenizer_roberta,
             texts,
-            max_length=512,
+            max_length=max_length,
             temperature=self.en_temperatures.get("roberta", 1.0),
         )
 
     def _predict_longformer(self, texts: List[str]) -> np.ndarray:
-        """Dự đoán xác suất theo batch cho Longformer (max 1024 tokens + global attention)."""
+        """Dự đoán xác suất theo batch cho Longformer (max 1024 tokens, batch_size=4 an toàn 4GB VRAM)."""
+        lf_batch = 4 if self.device.type == "cuda" else 8
         return self._run_batch_inference(
             self.model_longformer,
             self.tokenizer_longformer,
             texts,
             max_length=1024,
             use_global_attention=True,
+            batch_size=lf_batch,
             temperature=self.en_temperatures.get("longformer", 1.0),
         )
 
     def _segment_vietnamese(self, texts: List[str]) -> List[str]:
-        """Tách từ tiếng Việt bằng PyVi (nếu khả dụng)."""
+        """Tách từ tiếng Việt bằng PyVi (bọc khóa đa luồng an toàn cho pycrfsuite C++)."""
         if _ViTokenizer is None:
             return texts
-        return [_ViTokenizer.tokenize(t) for t in texts]
+        with self._pyvi_lock:
+            return [_ViTokenizer.tokenize(t) for t in texts]
 
     def _predict_phobert(self, texts: List[str], pre_segmented: Optional[List[str]] = None) -> np.ndarray:
         """Dự đoán xác suất theo batch cho PhoBERT Tiếng Việt (max 256 tokens + Temperature Scaling)."""
@@ -357,22 +405,8 @@ class AITextDetector:
 
     @staticmethod
     def _split_sentences(text: str) -> List[str]:
-        """Tách câu theo ngắt dòng và dấu kết thúc câu, giữ nguyên tiền tố đánh số đầu dòng (vd: '1. Mở đầu')."""
-        raw_sentences: List[str] = []
-        for line in re.split(r"\n+", text.strip()):
-            line = line.strip()
-            if not line:
-                continue
-            m_prefix = re.match(r"^(\d{1,2}\.)\s+(.*)$", line)
-            if m_prefix:
-                prefix, rest = m_prefix.group(1), m_prefix.group(2)
-                parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", rest) if p.strip()]
-                if parts:
-                    parts[0] = f"{prefix} {parts[0]}"
-            else:
-                parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", line) if p.strip()]
-            raw_sentences.extend(parts)
-        return raw_sentences
+        """Ủy quyền bộ tách câu thống nhất từ text_forensics (tránh trùng lặp logic)."""
+        return tfx.split_sentences_smart(text)
 
     @classmethod
     def _split_into_sliding_chunks(
@@ -519,8 +553,8 @@ class AITextDetector:
         word_count = len(words)
         char_count = len(text)
 
-        # 1. Định tuyến ngôn ngữ
-        lang = force_language if force_language else detect_language(text)
+        # 1. Định tuyến ngôn ngữ (chuẩn hóa chữ thường & khoảng trắng)
+        lang = force_language.strip().lower() if force_language else detect_language(text)
 
         t0 = time.time()
         batch_text = [text]
@@ -528,11 +562,15 @@ class AITextDetector:
         # ======================================================================
         # NHÁNH TIẾNG VIỆT (PHOBERT + SLIDING-WINDOW MULTI-CHUNK AGGREGATION)
         # ======================================================================
-        if lang == "vi" and self.model_phobert is not None:
-            seg_text = self._segment_vietnamese(batch_text)[0]
-            token_count = len(self.tokenizer_phobert.encode(seg_text, add_special_tokens=False, truncation=False))
+        if lang == "vi" and self.model_phobert is not None and self.tokenizer_phobert is not None:
+            if word_count <= 200:
+                seg_text = self._segment_vietnamese(batch_text)[0]
+                token_count = len(self.tokenizer_phobert.encode(seg_text, add_special_tokens=False, truncation=False))
+            else:
+                seg_text = None
+                token_count = int(word_count * 1.35)
 
-            if token_count <= 250:
+            if seg_text is not None and token_count <= 250:
                 chunk_probs = self._predict_phobert(batch_text, pre_segmented=[seg_text])
                 chunk_cnt = 1
                 p_phobert = float(chunk_probs[0])
@@ -543,10 +581,19 @@ class AITextDetector:
                     text, chunk_words=175, overlap_words=30, max_chunks=24
                 )
                 seg_chunks = self._segment_vietnamese(chunks)
+                token_count = sum(
+                    len(self.tokenizer_phobert.encode(sc, add_special_tokens=False, truncation=False))
+                    for sc in seg_chunks
+                )
                 chunk_probs = self._predict_phobert(chunks, pre_segmented=seg_chunks)
                 chunk_cnt = len(chunks)
                 p_phobert, p_mean, p_peak = self._aggregate_chunk_probs(chunk_probs, chunk_weights)
-                coverage_str = f"Sliding-Window ({chunk_cnt} đoạn • 100% văn bản)"
+                coverage_pct = min(100, int(round(sum(chunk_weights) / max(word_count, 1) * 100)))
+                coverage_str = (
+                    f"Sliding-Window ({chunk_cnt} đoạn • 100% văn bản)"
+                    if coverage_pct >= 98
+                    else f"Sliding-Window ({chunk_cnt} đoạn • ~{coverage_pct}% văn bản)"
+                )
 
             final_ai_prob = p_phobert
             is_ai = final_ai_prob >= threshold
@@ -738,18 +785,19 @@ class AITextDetector:
             sentences = [text.strip()]
 
         eval_sentences = sentences[:max_sentences]
-        lang = force_language if force_language else detect_language(text)
+        lang = force_language.strip().lower() if force_language else detect_language(text)
 
         # 1. Nếu là Tiếng Việt và PhoBERT đã nạp
-        if lang == "vi" and self.model_phobert is not None:
+        if lang == "vi" and self.model_phobert is not None and self.tokenizer_phobert is not None:
             probs = self._predict_phobert(eval_sentences)
             return self._format_sentence_results(eval_sentences, probs, threshold=threshold)
 
-        # 2. Nếu là Tiếng Anh: Tối ưu hóa Batch Inference
-        p_bert = self._predict_bert(eval_sentences) if self.model_bert else np.full(len(eval_sentences), 0.5)
-        p_roberta = self._predict_roberta(eval_sentences) if self.model_roberta else np.full(len(eval_sentences), 0.5)
+        # 2. Nếu là Tiếng Anh: Tối ưu hóa Batch Inference cấp câu (max_length=256 cho câu đơn)
+        p_bert = self._predict_bert(eval_sentences, max_length=256) if self.model_bert else np.full(len(eval_sentences), 0.5)
+        p_roberta = self._predict_roberta(eval_sentences, max_length=256) if self.model_roberta else np.full(len(eval_sentences), 0.5)
 
-        if self.device.type == "cuda" and self.model_longformer:
+        has_long_sentence = any(len(s.split()) > 220 for s in eval_sentences)
+        if self.device.type == "cuda" and self.model_longformer and has_long_sentence:
             p_longformer = self._predict_longformer(eval_sentences)
             if self.meta_classifier is not None:
                 X_sent = np.column_stack([p_bert, p_roberta, p_longformer])

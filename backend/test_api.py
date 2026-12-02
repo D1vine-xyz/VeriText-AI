@@ -43,12 +43,21 @@ class TestDetectionAPI(unittest.TestCase):
         cls.client_cm.__exit__(None, None, None)
 
     def test_01_root_endpoint_dashboard(self):
-        """Kiểm tra endpoint gốc GET / phục vụ Web Dashboard"""
+        """Kiểm tra endpoint gốc GET / (Showcase), GET /workspace (Dashboard) và chuyển hướng QR /?verify=..."""
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        # Kỳ vọng trả về file HTML
         self.assertIn("text/html", response.headers.get("content-type", ""))
+        self.assertEqual(response.headers.get("x-content-type-options"), "nosniff")
         self.assertIn("VeriText AI", response.text)
+
+        ws_resp = self.client.get("/workspace")
+        self.assertEqual(ws_resp.status_code, 200)
+        self.assertIn("text/html", ws_resp.headers.get("content-type", ""))
+        self.assertIn("VeriText AI", ws_resp.text)
+
+        redir = self.client.get("/?verify=VT-000001-12345678", follow_redirects=False)
+        self.assertEqual(redir.status_code, 307)
+        self.assertEqual(redir.headers.get("location"), "/workspace?verify=VT-000001-12345678")
 
     def test_02_health_endpoint(self):
         """Kiểm tra endpoint sức khỏe GET /health"""
@@ -442,6 +451,20 @@ class TestDetectionAPI(unittest.TestCase):
         token = reg.json()["access_token"]
 
         # 4. Cập nhật hồ sơ mở rộng (họ tên, vai trò, avatar, trường/lớp, danh sách lớp quản lý) -> trả JWT mới
+        # Chặn Stored XSS qua SVG hoặc ký tự thoát attribute trong avatar_url
+        bad_svg = self.client.put(
+            "/api/v1/auth/profile",
+            json={"avatar_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(bad_svg.status_code, 400)
+        bad_attr = self.client.put(
+            "/api/v1/auth/profile",
+            json={"avatar_url": 'https://example.com/a" onerror="alert(1)'},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(bad_attr.status_code, 400)
+
         upd = self.client.put(
             "/api/v1/auth/profile",
             json={
@@ -452,7 +475,7 @@ class TestDetectionAPI(unittest.TestCase):
                 "academic_code": "GV-999",
                 "class_name": "Cố vấn K16",
                 "default_preset": "strict",
-                "avatar_url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+                "avatar_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
                 "managed_classes": [
                     {"code": "SE347", "name": "Kỹ thuật Phần mềm", "semester": "HK1 2026-2027", "student_count": 45, "preset": "strict"}
                 ],

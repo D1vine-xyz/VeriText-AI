@@ -1,8 +1,9 @@
 @echo off
-title AI-Generated Text Detection API Server (FastAPI)
+title VeriText AI Server (FastAPI + CUDA GPU + Bilingual EN/VI)
 echo ======================================================================
-echo   KHOI DONG FASTAPI BACKEND SERVER - DO AN CHUYEN NGANH
-echo   Mo hinh Ensemble PLMs: BERT + RoBERTa + Longformer
+echo   KHOI DONG VERITEXT AI SERVER - DO AN CHUYEN NGANH (CHU DE 6)
+echo   Song ngu EN/VI: Ensemble 3 PLMs + PhoBERT v2 + EasyOCR (CUDA FP16)
+echo   Showcase: http://localhost:8000/  ^|  Workspace: /workspace
 echo ======================================================================
 echo.
 
@@ -14,7 +15,7 @@ if not exist "venv\Scripts\python.exe" (
     exit /b 1
 )
 
-echo [*] Dang khoi dong server va nap mo hinh, vui long cho...
+echo [*] Dang khoi dong server va nap 4 mo hinh (CUDA GPU / CPU), vui long cho...
 cd backend
 ..\venv\Scripts\python.exe run_server.py
 

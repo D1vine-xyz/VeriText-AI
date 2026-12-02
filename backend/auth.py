@@ -101,25 +101,38 @@ def extract_bearer_token(authorization_header: Optional[str]) -> Optional[str]:
     return authorization_header.strip()
 
 
+def _resolve_active_user(payload: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Đối chiếu JWT payload với tài khoản thực trong SQL Server (chặn tài khoản bị khóa & đồng bộ quyền mới nhất)."""
+    if not payload or payload.get("id") is None:
+        return None
+    try:
+        import database as db
+
+        user = db.get_user_by_id(int(payload["id"]))
+        if not user or not user.get("is_active", True):
+            return None
+        return {
+            "id": user["id"],
+            "email": user["email"],
+            "full_name": user["full_name"],
+            "role": user.get("role", "student"),
+        }
+    except Exception:
+        return None
+
+
 async def get_current_user_optional(
     authorization: Optional[str] = Header(None, alias="Authorization")
 ) -> Optional[Dict[str, Any]]:
     """
-    Dependency FastAPI: Trả về thông tin người dùng nếu có token hợp lệ.
+    Dependency FastAPI: Trả về thông tin người dùng nếu có token hợp lệ và tài khoản đang hoạt động.
     Nếu là khách vãng lai (không gửi token), trả về None thay vì báo lỗi.
     """
     token = extract_bearer_token(authorization)
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload or payload.get("id") is None:
-        return None
-    return {
-        "id": payload.get("id"),
-        "email": payload.get("email"),
-        "full_name": payload.get("full_name"),
-        "role": payload.get("role", "student"),
-    }
+    return _resolve_active_user(payload)
 
 
 async def get_current_user(
@@ -147,14 +160,7 @@ async def get_current_user_from_header_or_query(
     if not raw_token:
         return None
     payload = decode_access_token(raw_token)
-    if not payload or payload.get("id") is None:
-        return None
-    return {
-        "id": payload.get("id"),
-        "email": payload.get("email"),
-        "full_name": payload.get("full_name"),
-        "role": payload.get("role", "student"),
-    }
+    return _resolve_active_user(payload)
 
 
 def require_role(allowed_roles: List[str]):
@@ -171,6 +177,7 @@ def require_role(allowed_roles: List[str]):
 
 
 AUDIT_CODE_REGEX = re.compile(r"^VT-(\d{1,10})-([0-9A-Fa-f]{8})$")
+AUDIT_HMAC_SECRET = os.environ.get("AUDIT_HMAC_SECRET") or JWT_SECRET_KEY
 
 
 def compute_audit_code(scan_id: int, ai_probability: float, word_count: int) -> str:
@@ -180,7 +187,7 @@ def compute_audit_code(scan_id: int, ai_probability: float, word_count: int) -> 
     """
     canonical = f"VERITEXT|{int(scan_id)}|{round(float(ai_probability), 4):.4f}|{int(word_count)}"
     digest = hmac.new(
-        JWT_SECRET_KEY.encode("utf-8"),
+        AUDIT_HMAC_SECRET.encode("utf-8"),
         canonical.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()[:8].upper()
@@ -198,9 +205,10 @@ def parse_and_verify_audit_code(audit_code: str, scan_record: Optional[Dict[str,
     parsed_id = int(m.group(1))
     if parsed_id != int(scan_record.get("id", -1)):
         return False
+    normalized_code = f"VT-{parsed_id:06d}-{m.group(2)}"
     expected = compute_audit_code(
         scan_id=parsed_id,
         ai_probability=float(scan_record.get("ai_probability", 0.0)),
         word_count=int(scan_record.get("word_count", 0)),
     )
-    return hmac.compare_digest(code_clean, expected)
+    return hmac.compare_digest(normalized_code, expected)

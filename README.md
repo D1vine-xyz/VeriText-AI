@@ -12,11 +12,15 @@
 ```text
 DoAn/
 ├── AGENTS.md                          # Quy tắc & bộ nhớ thường trực của dự án cho AI Agent
-├── .agents/skills/kaggle-pipeline/    # Skill tự động hóa đẩy & thu hoạch mô hình trên Kaggle GPU T4
+├── DESIGN_SPEC.md                     # Bản khóa thiết kế Showcase Editorial Minimal (MotionSites)
+├── .agents/skills/
+│   ├── kaggle-pipeline/               # Skill tự động hóa đẩy & thu hoạch mô hình trên Kaggle GPU T4
+│   └── motionsites-architect/         # Skill thiết kế giao diện chuyển động điện ảnh (GSAP + Lenis)
 │
 ├── frontend/                          # Tầng Giao diện Người dùng (Client-Side)
-│   ├── web/                           # Web Application Dashboard SPA (HTML5, Modern CSS, Vanilla JS)
-│   │   ├── index.html                 # 4 Tab nghiệp vụ: Thẩm định, Chấm lớp (.ZIP), Lịch sử, Kiến trúc + Xác thực PDF
+│   ├── showcase/                      # Trang Giới thiệu Điện ảnh tại `/` (Vite + React 19 + TS + Tailwind + GSAP + Lenis)
+│   ├── web/                           # Trạm làm việc Web Workspace SPA tại `/workspace` (HTML5, CSS, Vanilla JS)
+│   │   ├── index.html                 # 4 Tab nghiệp vụ: Thẩm định (+ OCR), Chấm lớp (.ZIP), Lịch sử, Kiến trúc + Xác thực PDF
 │   │   ├── style.css                  # Minimalist Paper & Graphite Dark/Light Mode (View Transitions API)
 │   │   └── app.js                     # Logic suy luận, Anti-Bypass, XAI, Turnitin Highlight, Batch Excel, Google GIS
 │   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.0.0)
@@ -28,19 +32,20 @@ DoAn/
 │   └── README.md                      # Hướng dẫn cài đặt và sử dụng Frontend
 │
 ├── backend/                           # Tầng Dịch vụ Máy chủ, Pháp y Văn bản & Lõi AI (Server & AI Pipeline)
-│   ├── api.py                         # RESTful API FastAPI v3.0 (Non-blocking Threadpool, RBAC, HMAC Verify)
-│   ├── run_server.py                  # Script khởi động server & tự động mở Web Dashboard (http://localhost:8000)
-│   ├── inference.py                   # Lõi suy luận Song ngữ + Sliding-Window Multi-Chunk + Temperature Scaling
+│   ├── api.py                         # RESTful API FastAPI v3.1 (Non-blocking Threadpool, RBAC, Security Headers, HMAC Verify)
+│   ├── run_server.py                  # Script khởi động server & tự động mở trình duyệt (http://localhost:8000)
+│   ├── inference.py                   # Lõi suy luận Song ngữ + CUDA FP16 (-61% VRAM) + Sliding-Window + Temp Scaling
+│   ├── ocr_engine.py                  # OCR Ngoại tuyến Song ngữ Anh-Việt (PyMuPDF + EasyOCR) cho Ảnh & PDF Scan
 │   ├── text_forensics.py              # Anti-Bypass (Zero-Width/Homoglyph), Bộ lọc học thuật, XAI & 4 cấp độ
 │   ├── batch_processor.py             # Giải nén .ZIP an toàn (chống Zip Slip/Bomb) & Xuất Excel (.XLSX) / .CSV
 │   ├── auth.py                        # Xác thực JWT, Bcrypt (12 rounds), RBAC (Teacher/Student) & Google OAuth 2.0
 │   ├── database.py                    # Quản trị CSDL Microsoft SQL Server 2022 (VeriTextAI) & chữ ký HMAC-SHA256
-│   ├── file_parser.py                 # Trích xuất văn bản đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf)
-│   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab Unicode + QR Code + XAI + Anti-Bypass)
+│   ├── file_parser.py                 # Trích xuất đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf, ảnh OCR)
+│   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN Full Family + QR Code + XAI)
 │   ├── models.py                      # Kiến trúc PyTorch cho BERT, RoBERTa, Longformer (1024), PhoBERT v2
-│   ├── test_forensics.py              # Unit tests cho Anti-Bypass, Bộ lọc học thuật, XAI & phân loại 4 cấp độ
-│   ├── test_batch.py                  # Unit tests cho giải nén .ZIP an toàn, đọc bảng .DOCX & xuất Excel/CSV
-│   ├── test_api.py                    # Suite 16 integration tests E2E (Song ngữ, Sliding-Window, QR Verify, RBAC)
+│   ├── test_forensics.py              # 8 Unit tests cho Anti-Bypass, Bộ lọc học thuật, XAI & phân loại 4 cấp độ
+│   ├── test_batch.py                  # 4 Unit tests cho giải nén .ZIP, đọc bảng .DOCX, OCR ảnh/PDF scan & xuất Excel/CSV
+│   ├── test_api.py                    # Suite 18 integration tests E2E (Song ngữ, OCR, Sliding-Window, QR Verify, RBAC)
 │   ├── data/                          # Dữ liệu chuẩn hóa: english_v2_*.csv (12K), vietnamese_v3_*.csv (15K), TOEFL
 │   ├── output/                        # Checkpoints (*_best.pt), Stacking Meta-Learner, Temperature JSON, kết quả Test
 │   ├── kaggle_jobs/                   # 5 Kernel cấu hình huấn luyện từ xa trên Kaggle GPU Tesla T4
@@ -81,8 +86,10 @@ pip install -r backend/requirements.txt
 # Cách 2: Khởi chạy qua môi trường ảo Python
 .\venv\Scripts\python.exe backend\run_server.py
 ```
-- **Web Dashboard SPA:** `http://localhost:8000`
+- **Trang Giới thiệu (Showcase Editorial Minimal):** `http://localhost:8000/`
+- **Trạm Làm Việc (Web Workspace Dashboard SPA):** `http://localhost:8000/workspace`
 - **Tài liệu Swagger UI:** `http://localhost:8000/docs`
+- **Tăng tốc Phần cứng:** PyTorch CUDA 12.6 (`torch 2.14.1+cu126`, FP16 Mixed Precision ~`1.03 GB` VRAM trên NVIDIA GeForce RTX 3050 Laptop GPU, tự fallback CPU).
 - **Tài khoản Demo tích hợp sẵn:**
   - 👨‍🏫 **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền chấm lớp `.ZIP`, xuất Excel, xem toàn bộ lịch sử)*
   - 🎓 **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Thẩm định cá nhân, cô lập lịch sử theo RBAC)*
@@ -178,12 +185,13 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 | Phương thức | Đường dẫn Endpoint | Mô tả Chức năng |
 | :---: | :--- | :--- |
-| **`GET`** | `/` | Phục vụ giao diện **Web Application Dashboard (SPA)** |
-| **`GET`** | `/health` | Trạng thái máy chủ, thiết bị thực thi (`CPU`/`CUDA`) và tình trạng 4 mô hình |
+| **`GET`** | `/` | Phục vụ trang **Showcase Editorial Minimal** (tự chuyển hướng `/workspace?verify=...` nếu có mã QR) |
+| **`GET`** | `/workspace` | Phục vụ giao diện **Web Workspace Dashboard (SPA)** đầy đủ nghiệp vụ |
+| **`GET`** | `/health` | Trạng thái máy chủ, thiết bị thực thi (`CUDA GPU`/`CPU`) và tình trạng 4 mô hình |
 | **`POST`** | `/api/v1/detect` | Dự đoán nhanh văn bản đơn lẻ (Song ngữ EN/VI + phân rã mô hình) |
 | **`POST`** | `/api/v1/detect/sentences` | Phân tích kèm bóc tách cấp câu (phục vụ Chrome Extension & đồng bộ JWT) |
 | **`POST`** | `/api/v1/detect/web` | Phân tích toàn diện (Song ngữ + Sliding-Window + Anti-Bypass + Lọc học thuật + XAI + 4 mức) |
-| **`POST`** | `/api/v1/detect/upload` | Tải lên và thẩm định tệp `.PDF`, `.DOCX` (kèm bảng), `.DOC`, `.TXT` |
+| **`POST`** | `/api/v1/detect/upload` | Tải lên và thẩm định tệp `.PDF` (gồm PDF ảnh scan OCR), `.DOCX` (kèm bảng), `.DOC`, `.TXT` và ảnh `.PNG/.JPG/.WEBP` |
 | **`POST`** | `/api/v1/detect/batch` | Phân tích hàng loạt tối đa 50 văn bản JSON trong một request |
 | **`POST`** | `/api/v1/classroom/batch-scan` | **Chấm bài cả lớp (`.ZIP` / Multi-file)** — *Teacher RBAC Only* |
 | **`GET`** | `/api/v1/classroom/batches` | Danh sách các đợt chấm lớp học đã lưu trên SQL Server — *Teacher RBAC* |
