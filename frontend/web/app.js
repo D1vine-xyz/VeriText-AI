@@ -707,6 +707,7 @@ document.addEventListener("DOMContentLoaded", () => {
     verifyModal?.classList.add("hidden");
     document.getElementById("logout-confirm-modal")?.classList.add("hidden");
     document.getElementById("compare-modal")?.classList.add("hidden");
+    document.getElementById("cmd-palette-modal")?.classList.add("hidden");
     closeAcademicDrawer();
     closeSampleDropdown();
   });
@@ -5037,10 +5038,11 @@ function initPersonalizationAndRolePanels() {
     }
   });
 
-  // Áp dụng cấu hình cá nhân ngay khi khởi tạo & khởi tạo công cụ Đợt 2 (So sánh 2 bản)
+  // Áp dụng cấu hình cá nhân ngay khi khởi tạo & khởi tạo Đợt 2 (So sánh 2 bản) + Đợt 4 (Ctrl + K)
   syncPersonalizationUI();
   loadClassSummariesAndSync();
   initVersionCompareModal();
+  initCommandPalette();
 }
 
 
@@ -5479,5 +5481,374 @@ function renderCompareDiffList(items) {
       ${bodyHtml}
     `;
     listEl.appendChild(card);
+  });
+}
+
+
+// ==============================================================================
+// 13. ĐỢT 4: BẢNG LỆNH NHANH CTRL + K (QUICK COMMAND PALETTE)
+// ==============================================================================
+
+let _cmdPaletteBound = false;
+let _cmdActiveIdx = 0;
+let _cmdVisibleActions = [];
+let _cmdHistoryResults = [];
+let _cmdSearchTimer = null;
+let _cmdSearchAbort = null;
+
+const CMD_ICONS = {
+  nav: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
+  compare: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>`,
+  verify: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+  classIcon: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`,
+  sliders: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>`,
+  exportIcon: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  theme: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>`,
+  type: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>`,
+  file: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+};
+
+function _normSearchVi(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function initCommandPalette() {
+  if (_cmdPaletteBound) return;
+  _cmdPaletteBound = true;
+
+  const modal = document.getElementById("cmd-palette-modal");
+  const input = document.getElementById("cmd-palette-input");
+  const listEl = document.getElementById("cmd-palette-list");
+  if (!modal || !input || !listEl) return;
+
+  const closePalette = () => {
+    modal.classList.add("hidden");
+    if (_cmdSearchTimer) clearTimeout(_cmdSearchTimer);
+    if (_cmdSearchAbort) _cmdSearchAbort.abort();
+  };
+
+  const openPalette = () => {
+    modal.classList.remove("hidden");
+    input.value = "";
+    _cmdHistoryResults = [];
+    _cmdActiveIdx = 0;
+    renderPalette("");
+    requestAnimationFrame(() => input.focus());
+  };
+
+  window.openCommandPalette = openPalette;
+
+  document.getElementById("btn-open-cmd-palette")?.addEventListener("click", openPalette);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closePalette();
+  });
+
+  // Phím tắt toàn cục Ctrl + K / Cmd + K
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (modal.classList.contains("hidden")) {
+        openPalette();
+      } else {
+        closePalette();
+      }
+    }
+  });
+
+  const buildBaseCommands = () => {
+    const isLargeFont = document.documentElement.getAttribute("data-reading-size") === "large";
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const isTeacher = Boolean(currentUser && (currentUser.role === "teacher" || currentUser.role === "admin"));
+
+    const cmds = [
+      {
+        group: "Điều hướng nhanh",
+        title: "Kiểm tra & Thẩm định Văn bản",
+        sub: "Mở khung nhập văn bản, tải tệp PDF/DOCX và OCR ảnh",
+        keywords: "tham dinh kiem tra van ban ocr scan inspect",
+        icon: CMD_ICONS.nav,
+        badge: "Tab 1",
+        run: () => {
+          document.querySelector('[data-tab="tab-inspect"]')?.click();
+          textInput?.focus();
+        },
+      },
+      {
+        group: "Điều hướng nhanh",
+        title: "Chấm Bài Lớp Học (.ZIP & Trùng lặp chéo)",
+        sub: isTeacher ? "Chấm hàng loạt cả lớp & xuất bảng điểm Excel" : "Yêu cầu tài khoản Giảng viên",
+        keywords: "cham bai lop hoc zip excel classroom batch trung lap",
+        icon: CMD_ICONS.classIcon,
+        badge: "Tab 2",
+        run: () => document.querySelector('[data-tab="tab-classroom"]')?.click(),
+      },
+      {
+        group: "Điều hướng nhanh",
+        title: "Lịch Sử & Thống Kê (SQL Server)",
+        sub: "Xem nhật ký quét, lọc đa chiều, ghim bài & xuất Excel",
+        keywords: "lich su thong ke history ghim filter",
+        icon: CMD_ICONS.nav,
+        badge: "Tab 3",
+        run: () => document.querySelector('[data-tab="tab-history"]')?.click(),
+      },
+      {
+        group: "Điều hướng nhanh",
+        title: "Kiến Trúc Hệ Thống & Chỉ số Benchmark",
+        sub: "Xem chi tiết PhoBERT v2, Ensemble 3 PLMs & bảng đối chứng",
+        keywords: "kien truc benchmark phobert ensemble architecture",
+        icon: CMD_ICONS.nav,
+        badge: "Tab 4",
+        run: () => document.querySelector('[data-tab="tab-architecture"]')?.click(),
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: "So sánh 2 Phiên bản Bài viết (Version Diff)",
+        sub: "Đối chiếu mức giảm % AI giữa Bản cũ và Bản sửa mới",
+        keywords: "so sanh phien ban diff compare ban nhap",
+        icon: CMD_ICONS.compare,
+        badge: "Diff",
+        run: () => window.openCompareModal?.("history"),
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: "Xác thực Biên bản PDF (QR / HMAC-SHA256)",
+        sub: "Kiểm chứng mã VT-... chống chỉnh sửa biên bản",
+        keywords: "xac thuc pdf qr verify hmac ma chung thuc",
+        icon: CMD_ICONS.verify,
+        badge: "QR",
+        run: () => btnOpenVerify?.click(),
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: "Xuất Lịch sử hiện tại ra tệp Excel (.XLSX)",
+        sub: "Tải bảng Excel 2 sheet kèm thống kê theo bộ lọc đang dùng",
+        keywords: "xuat excel export xlsx csv lich su",
+        icon: CMD_ICONS.exportIcon,
+        badge: ".XLSX",
+        run: () => downloadHistoryExport?.("xlsx"),
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: "Mở Cấu hình Cá nhân hoá & Từ điển miễn trừ",
+        sub: "Chỉnh ngưỡng chấm mặc định, lọc trích dẫn và Domain Whitelist",
+        keywords: "ca nhan hoa cau hinh tu dien mien tru whitelist preferences",
+        icon: CMD_ICONS.sliders,
+        badge: "Tiện ích",
+        run: () => openAcademicDrawer?.("tools"),
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: isLargeFont ? "Chuyển Cỡ chữ đọc bài về Tiêu chuẩn" : "Bật Cỡ chữ Lớn dễ đọc (dành cho bài dài)",
+        sub: "Phóng to cỡ chữ vùng đọc văn bản và mạch văn tô màu",
+        keywords: "co chu lon tieu chuan font size doc bai",
+        icon: CMD_ICONS.type,
+        badge: isLargeFont ? "Đang lớn" : "Tiêu chuẩn",
+        run: () => {
+          const nextSize = isLargeFont ? "standard" : "large";
+          applyReadingFontSize?.(nextSize);
+          saveUserPreferencesPatch?.(
+            { reading_font_size: nextSize },
+            nextSize === "large" ? "Đã bật Cỡ chữ Lớn dễ đọc!" : "Đã chuyển về Cỡ chữ Tiêu chuẩn."
+          );
+        },
+      },
+      {
+        group: "Công cụ & Tiện ích",
+        title: isDark ? "Chuyển sang Giao diện Sáng (Light Mode)" : "Chuyển sang Giao diện Tối (Dark Mode)",
+        sub: "Thay đổi tông màu nền ngay lập tức",
+        keywords: "giao dien sang toi dark light theme mode",
+        icon: CMD_ICONS.theme,
+        badge: isDark ? "Tối → Sáng" : "Sáng → Tối",
+        run: () => document.getElementById("btn-theme-toggle")?.click(),
+      },
+    ];
+
+    // Danh sách chuyển nhanh Lớp học phần của tài khoản đang đăng nhập
+    const classes = Array.isArray(currentUser?.managed_classes) ? currentUser.managed_classes : [];
+    classes.forEach((cls) => {
+      const presetTxt = cls.preset === "strict" ? "30%" : cls.preset === "lenient" ? "70%" : "50%";
+      cmds.push({
+        group: "Chuyển nhanh Lớp học phần",
+        title: `${cls.code} — ${cls.name}`,
+        sub: `Áp dụng ngưỡng ${presetTxt} & gắn mã lớp ${cls.code} vào khung kiểm tra`,
+        keywords: `lop hoc mon ${cls.code} ${cls.name} ${cls.semester || ""}`,
+        icon: CMD_ICONS.classIcon,
+        badge: presetTxt,
+        run: () => {
+          const scanSel = document.getElementById("scan-class-select");
+          if (scanSel) scanSel.value = cls.code;
+          const batchSel = document.getElementById("batch-class-select");
+          if (batchSel) batchSel.value = cls.code;
+          applyPresetOnMainWorkspace?.(cls.preset || "balanced");
+          document.querySelector('[data-tab="tab-inspect"]')?.click();
+          showToast(`Đã chọn lớp ${cls.code} (ngưỡng ${presetTxt}).`, "info", 2400);
+        },
+      });
+    });
+
+    return cmds;
+  };
+
+  const renderPalette = (rawQuery) => {
+    const qRaw = String(rawQuery || "").trim();
+    const qNorm = _normSearchVi(qRaw);
+    const itemsToShow = [];
+
+    // 1. Nhận diện mã chứng thực VT-... để tra cứu HMAC tức thì
+    if (/^vt-\d/i.test(qRaw)) {
+      const upperCode = qRaw.toUpperCase();
+      itemsToShow.push({
+        group: "Tra cứu Chứng thực PDF",
+        title: `Kiểm chứng mã "${upperCode}"`,
+        sub: "Đối chiếu chữ ký số HMAC-SHA256 trực tiếp với SQL Server",
+        icon: CMD_ICONS.verify,
+        badge: "HMAC",
+        run: () => window.openVerifyWithCode?.(upperCode),
+      });
+    }
+
+    // 2. Lọc lệnh tĩnh + lớp học phần
+    const baseCmds = buildBaseCommands();
+    baseCmds.forEach((cmd) => {
+      if (!qNorm) {
+        itemsToShow.push(cmd);
+      } else {
+        const hay = _normSearchVi(`${cmd.title} ${cmd.sub} ${cmd.keywords || ""}`);
+        if (hay.includes(qNorm)) {
+          itemsToShow.push(cmd);
+        }
+      }
+    });
+
+    // 3. Kết quả tìm kiếm Lịch sử bài quét theo RBAC
+    if (qRaw.length >= 2 && _cmdHistoryResults.length > 0) {
+      _cmdHistoryResults.forEach((h) => {
+        const pct = ((Number(h.ai_probability) || 0) * 100).toFixed(1);
+        const clsPart = h.class_code ? ` · ${h.class_code}` : "";
+        itemsToShow.push({
+          group: "Bài quét trong Lịch sử",
+          title: `#${h.id} · ${h.title || "Văn bản"}`,
+          sub: `${h.author_name || "Khách"}${clsPart} · ${h.timestamp || ""}`,
+          icon: CMD_ICONS.file,
+          badge: `${pct}% AI`,
+          run: () => window.viewHistoryItem?.(h.id),
+        });
+      });
+    }
+
+    _cmdVisibleActions = itemsToShow;
+    if (_cmdActiveIdx >= _cmdVisibleActions.length) _cmdActiveIdx = 0;
+
+    listEl.innerHTML = "";
+    if (_cmdVisibleActions.length === 0) {
+      listEl.innerHTML = `<div class="cmd-palette-empty">Không tìm thấy lệnh hoặc bài quét nào khớp với "${escapeHtml(qRaw)}".</div>`;
+      return;
+    }
+
+    let lastGroup = "";
+    _cmdVisibleActions.forEach((act, idx) => {
+      if (act.group !== lastGroup) {
+        lastGroup = act.group;
+        const gEl = document.createElement("div");
+        gEl.className = "cmd-group-heading";
+        gEl.textContent = act.group;
+        listEl.appendChild(gEl);
+      }
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `cmd-item-btn ${idx === _cmdActiveIdx ? "active" : ""}`;
+      btn.dataset.cmdIdx = String(idx);
+      btn.setAttribute("role", "option");
+      btn.innerHTML = `
+        <div class="cmd-item-left">
+          <span class="cmd-item-icon">${act.icon || CMD_ICONS.nav}</span>
+          <div class="cmd-item-text">
+            <span class="cmd-item-title">${escapeHtml(act.title)}</span>
+            <span class="cmd-item-sub">${escapeHtml(act.sub || "")}</span>
+          </div>
+        </div>
+        ${act.badge ? `<span class="cmd-item-badge">${escapeHtml(act.badge)}</span>` : ""}
+      `;
+      btn.addEventListener("mouseenter", () => {
+        _cmdActiveIdx = idx;
+        updateActiveHighlight();
+      });
+      btn.addEventListener("click", () => executeAction(idx));
+      listEl.appendChild(btn);
+    });
+  };
+
+  const updateActiveHighlight = () => {
+    listEl.querySelectorAll(".cmd-item-btn").forEach((el) => {
+      const isAct = Number(el.dataset.cmdIdx) === _cmdActiveIdx;
+      el.classList.toggle("active", isAct);
+      if (isAct) el.scrollIntoView({ block: "nearest" });
+    });
+  };
+
+  const executeAction = (idx) => {
+    const act = _cmdVisibleActions[idx];
+    if (!act) return;
+    closePalette();
+    try {
+      act.run();
+    } catch (err) {
+      console.error("Command palette action error:", err);
+    }
+  };
+
+  input.addEventListener("input", () => {
+    const val = input.value.trim();
+    _cmdActiveIdx = 0;
+    renderPalette(val);
+
+    if (_cmdSearchTimer) clearTimeout(_cmdSearchTimer);
+    if (_cmdSearchAbort) _cmdSearchAbort.abort();
+
+    if (val.length < 2) {
+      _cmdHistoryResults = [];
+      return;
+    }
+
+    _cmdSearchTimer = setTimeout(async () => {
+      _cmdSearchAbort = new AbortController();
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/v1/history?limit=6&q=${encodeURIComponent(val)}`,
+          { headers: getAuthHeaders(), signal: _cmdSearchAbort.signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          _cmdHistoryResults = Array.isArray(data.history) ? data.history : [];
+          renderPalette(input.value);
+        }
+      } catch (e) {}
+    }, 180);
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (_cmdVisibleActions.length > 0) {
+        _cmdActiveIdx = (_cmdActiveIdx + 1) % _cmdVisibleActions.length;
+        updateActiveHighlight();
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (_cmdVisibleActions.length > 0) {
+        _cmdActiveIdx = (_cmdActiveIdx - 1 + _cmdVisibleActions.length) % _cmdVisibleActions.length;
+        updateActiveHighlight();
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      executeAction(_cmdActiveIdx);
+    }
   });
 }
