@@ -20,6 +20,7 @@ Gồm 4 thành phần cốt lõi phục vụ Giảng viên & Nhà trường:
    - Phân loại 4 cấp độ thực tế thay vì chỉ 0/1: Tự viết / AI hỗ trợ biên tập / Văn bản lai / AI toàn phần.
 """
 
+import difflib
 import math
 import re
 import unicodedata
@@ -797,4 +798,442 @@ def classify_authorship_tier(
             "green": green_cnt,
             "total": total_sents,
         },
+    }
+
+
+# ==============================================================================
+# 6. PHÂN TÍCH TỶ LỆ AI THEO CHƯƠNG / MỤC CHO BÀI DÀI (SECTION BREAKDOWN)
+# ==============================================================================
+
+_STANDARD_SECTION_TITLES = {
+    "tóm tắt", "mở đầu", "lời mở đầu", "đặt vấn đề", "giới thiệu", "tổng quan",
+    "tổng quan nghiên cứu", "cơ sở lý thuyết", "nền tảng lý thuyết", "kiến thức nền tảng",
+    "phương pháp", "phương pháp nghiên cứu", "phân tích thiết kế", "phân tích và thiết kế",
+    "thiết kế hệ thống", "kiến trúc hệ thống", "cài đặt", "triển khai", "thực nghiệm",
+    "kết quả", "kết quả thực nghiệm", "đánh giá", "thảo luận", "kết luận",
+    "kết luận và hướng phát triển", "kiến nghị", "tài liệu tham khảo",
+    "abstract", "introduction", "background", "related work", "literature review",
+    "methodology", "methods", "proposed method", "system design", "system architecture",
+    "implementation", "experiments", "experimental setup", "experimental results",
+    "results", "evaluation", "discussion", "conclusion", "conclusions", "future work",
+    "references",
+}
+
+_NUMBERED_HEADING_RE = re.compile(
+    r"^(?:"
+    r"#{1,4}\s+.+|"
+    r"(?:chương|phần|mục|chapter|section|part)\s+[0-9ivxlcdm]+[\s.:–—-]?.*|"
+    r"(?:[IVXLCDM]{1,5}|[A-Z])\.\s+\S.*|"
+    r"\d{1,2}(?:\.\d{1,2}){0,2}[\.)]?\s+\S.*"
+    r")$",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_section_heading(sentence_obj: Dict[str, Any]) -> bool:
+    """Nhận diện một dòng/câu có phải tiêu đề Chương / Mục học thuật hay không."""
+    raw = str(sentence_obj.get("sentence") or "").strip()
+    if not raw:
+        return False
+    words = raw.split()
+    if len(words) > 16 or len(raw) > 120:
+        return False
+    if raw.endswith("?") or raw.endswith("!"):
+        return False
+
+    # Chuẩn hóa bỏ dấu hai chấm / chấm cuối để đối chiếu tiêu đề chuẩn
+    norm = re.sub(r"[:.\-–—]+$", "", raw).strip().lower()
+    if norm in _STANDARD_SECTION_TITLES:
+        return True
+
+    # Tránh nhầm câu trần thuật đầy đủ bắt đầu bằng năm (vd "2024 là năm...")
+    if re.match(r"^(?:19|20)\d{2}\b", raw):
+        return False
+
+    if _NUMBERED_HEADING_RE.match(raw):
+        # Tiêu đề đánh số thường không chứa dấu chấm câu kết thúc giữa chừng và <= 14 từ
+        if len(words) <= 14 and not raw.endswith("."):
+            return True
+        if len(words) <= 10:
+            return True
+
+    # Tiêu đề viết hoa toàn bộ ngắn gọn (vd "TỔNG QUAN HỆ THỐNG")
+    letters = [c for c in raw if c.isalpha()]
+    if len(letters) >= 4 and len(words) <= 10 and all(c.isupper() for c in letters):
+        return True
+
+    return False
+
+
+def _clean_heading_label(raw: str) -> str:
+    label = re.sub(r"^#{1,4}\s*", "", str(raw or "").strip())
+    label = re.sub(r"[:\s]+$", "", label).strip()
+    return label[:90] if label else "Mục không tên"
+
+
+def analyze_section_breakdown(
+    sentences: List[Dict[str, Any]],
+    threshold: float = 0.5,
+) -> List[Dict[str, Any]]:
+    """
+    Tự động gom nhóm các câu theo từng Chương / Mục lớn (Mở đầu, Cơ sở lý thuyết, Thực nghiệm, Kết luận...)
+    và tính tỷ lệ % AI có trọng số theo số từ cho từng phần.
+    Chỉ trả về danh sách khi văn bản có tối thiểu 2 phần cấu trúc rõ ràng.
+    """
+    if not sentences or len(sentences) < 2:
+        return []
+
+    buckets: List[Dict[str, Any]] = []
+    current_bucket: Optional[Dict[str, Any]] = None
+    found_explicit_heading = False
+
+    for s in sentences:
+        if _is_section_heading(s):
+            found_explicit_heading = True
+            current_bucket = {
+                "heading": _clean_heading_label(s.get("sentence", "")),
+                "sentences": [],
+            }
+            buckets.append(current_bucket)
+            continue
+
+        if current_bucket is None:
+            current_bucket = {
+                "heading": "Phần mở đầu",
+                "sentences": [],
+            }
+            buckets.append(current_bucket)
+        current_bucket["sentences"].append(s)
+
+    if not found_explicit_heading:
+        return []
+
+    sections_out: List[Dict[str, Any]] = []
+    for b in buckets:
+        sents = b["sentences"]
+        if not sents:
+            continue
+
+        total_words = 0
+        weighted_prob = 0.0
+        red_cnt = 0
+        yellow_cnt = 0
+        green_cnt = 0
+
+        for item in sents:
+            w = max(1, int(item.get("word_count") or len(str(item.get("sentence") or "").split())))
+            p = float(item.get("ai_probability") or 0.0)
+            total_words += w
+            weighted_prob += p * w
+            hc = item.get("highlight_color")
+            if hc == "red":
+                red_cnt += 1
+            elif hc == "yellow":
+                yellow_cnt += 1
+            else:
+                green_cnt += 1
+
+        sec_prob = round(weighted_prob / max(total_words, 1), 4)
+        if sec_prob >= max(threshold + 0.15, 0.70):
+            risk = "high"
+        elif sec_prob >= max(threshold - 0.05, 0.40):
+            risk = "moderate"
+        else:
+            risk = "safe"
+
+        sections_out.append({
+            "index": len(sections_out) + 1,
+            "heading": b["heading"],
+            "sentence_count": len(sents),
+            "word_count": total_words,
+            "ai_probability": sec_prob,
+            "ai_percentage": f"{sec_prob * 100:.1f}%",
+            "red_count": red_cnt,
+            "yellow_count": yellow_cnt,
+            "green_count": green_cnt,
+            "risk_level": risk,
+        })
+
+    # Chỉ hiển thị bản đồ theo mục khi có từ 2 phần có nội dung trở lên
+    if len(sections_out) < 2:
+        return []
+    return sections_out
+
+
+# ==============================================================================
+# 7. THỐNG KÊ ĐỌC HIỂU & TRÍCH DẪN HỌC THUẬT (READABILITY & CITATION INSPECTOR)
+# ==============================================================================
+
+_NUMERIC_CITE_RE = re.compile(r"\[\s*\d{1,3}(?:\s*[-–,]\s*\d{1,3})*\s*\]")
+_AUTHOR_YEAR_PAREN_RE = re.compile(
+    r"\([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\s.&\-]{1,42}(?:et\s+al\.)?,\s*(?:19|20)\d{2}[a-z]?"
+    r"(?:;\s*[A-ZÀ-Ỹ][A-Za-zÀ-ỹ\s.&\-]{1,42}(?:et\s+al\.)?,\s*(?:19|20)\d{2}[a-z]?)*\)"
+)
+_INLINE_ET_AL_RE = re.compile(r"\b[A-ZÀ-Ỹ][A-Za-zÀ-ỹ\-]+\s+et\s+al\.\s*\((?:19|20)\d{2}[a-z]?\)")
+
+
+def analyze_readability_and_citations(
+    text: str,
+    sentences: List[Dict[str, Any]],
+    threshold: float = 0.5,
+) -> Dict[str, Any]:
+    """
+    Tính chỉ số đọc hiểu & trích dẫn học thuật gọn gàng cho giảng viên:
+    - Thời gian đọc ước tính (200 từ/phút chuẩn đọc học thuật)
+    - Độ dài câu trung bình (từ/câu)
+    - Số lượng & mẫu trích dẫn học thuật ([1], (Nguyễn, 2023), Vaswani et al. (2017))
+    - Số câu và tỷ lệ câu vượt ngưỡng rủi ro AI cao
+    """
+    clean = (text or "").strip()
+    words = clean.split() if clean else []
+    word_count = len(words)
+
+    reading_minutes = round(word_count / 200.0, 1) if word_count > 0 else 0.0
+    if word_count == 0:
+        reading_label = "0 phút"
+    elif reading_minutes < 0.8:
+        reading_label = "< 1 phút"
+    elif reading_minutes < 10.0:
+        reading_label = f"{reading_minutes:.1f} phút"
+    else:
+        reading_label = f"{int(round(reading_minutes))} phút"
+
+    content_sents = [s for s in (sentences or []) if not _is_section_heading(s)]
+    sent_count = len(content_sents)
+    if sent_count > 0:
+        total_sent_words = sum(
+            int(s.get("word_count") or len(str(s.get("sentence") or "").split()))
+            for s in content_sents
+        )
+        avg_sent_words = round(total_sent_words / sent_count, 1)
+    else:
+        avg_sent_words = float(word_count)
+
+    # Trích xuất các mẫu trích dẫn học thuật (khử trùng lặp theo vị trí xuất hiện)
+    found_citations: List[str] = []
+    for regex in (_NUMERIC_CITE_RE, _AUTHOR_YEAR_PAREN_RE, _INLINE_ET_AL_RE):
+        for m in regex.finditer(clean):
+            found_citations.append(m.group(0).strip())
+
+    unique_samples: List[str] = []
+    seen = set()
+    for c in found_citations:
+        if c not in seen:
+            seen.add(c)
+            unique_samples.append(c)
+        if len(unique_samples) >= 8:
+            break
+
+    high_thresh = max(float(threshold), 0.70)
+    high_risk_sents = [
+        s for s in content_sents
+        if s.get("highlight_color") == "red" or float(s.get("ai_probability") or 0.0) >= high_thresh
+    ]
+    high_risk_cnt = len(high_risk_sents)
+    high_risk_pct = round((high_risk_cnt / max(sent_count, 1)) * 100.0, 1) if sent_count > 0 else 0.0
+
+    return {
+        "word_count": word_count,
+        "reading_time_minutes": reading_minutes,
+        "reading_time_label": reading_label,
+        "sentence_count": sent_count,
+        "avg_sentence_words": avg_sent_words,
+        "citation_count": len(found_citations),
+        "citation_samples": unique_samples,
+        "high_risk_sentence_count": high_risk_cnt,
+        "high_risk_sentence_pct": high_risk_pct,
+    }
+
+
+# ==============================================================================
+# 8. SO SÁNH 2 PHIÊN BẢN BÀI VIẾT (VERSION DIFF & AI REDUCTION TRACKER)
+# ==============================================================================
+
+def _normalize_sent_for_diff(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def compare_document_versions(
+    old_sentences: List[Dict[str, Any]],
+    new_sentences: List[Dict[str, Any]],
+    old_ai_prob: float,
+    new_ai_prob: float,
+    old_word_count: int,
+    new_word_count: int,
+    threshold: float = 0.5,
+) -> Dict[str, Any]:
+    """
+    Đối chiếu Bản cũ ↔ Bản mới theo từng câu bằng SequenceMatcher trên CPU:
+    - Tính chênh lệch % AI (delta_ai_pct) và số từ thay đổi (word_delta)
+    - Phân loại từng câu: đã cải thiện, còn dấu hiệu AI, giữ nguyên tự nhiên, mới thêm, đã lược bỏ.
+    """
+    old_list = list(old_sentences or [])
+    new_list = list(new_sentences or [])
+    old_norms = [_normalize_sent_for_diff(s.get("sentence", "")) for s in old_list]
+    new_norms = [_normalize_sent_for_diff(s.get("sentence", "")) for s in new_list]
+
+    matcher = difflib.SequenceMatcher(None, old_norms, new_norms, autojunk=False)
+    diff_items: List[Dict[str, Any]] = []
+
+    improved_count = 0
+    remaining_risk_count = 0
+    unchanged_safe_count = 0
+    added_safe_count = 0
+    added_risk_count = 0
+    removed_count = 0
+
+    def _is_risky(s_obj: Dict[str, Any]) -> bool:
+        return s_obj.get("highlight_color") in ("red", "yellow") or float(s_obj.get("ai_probability") or 0.0) >= threshold
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for oi, nj in zip(range(i1, i2), range(j1, j2)):
+                old_s = old_list[oi]
+                new_s = new_list[nj]
+                risky = _is_risky(new_s)
+                if risky:
+                    remaining_risk_count += 1
+                    status = "unchanged_risk"
+                else:
+                    unchanged_safe_count += 1
+                    status = "unchanged_safe"
+                diff_items.append({
+                    "status": status,
+                    "old_sentence": old_s.get("sentence", ""),
+                    "new_sentence": new_s.get("sentence", ""),
+                    "old_ai_pct": round(float(old_s.get("ai_probability") or 0.0) * 100.0, 1),
+                    "new_ai_pct": round(float(new_s.get("ai_probability") or 0.0) * 100.0, 1),
+                    "delta_pct": round((float(new_s.get("ai_probability") or 0.0) - float(old_s.get("ai_probability") or 0.0)) * 100.0, 1),
+                })
+
+        elif tag == "replace":
+            old_chunk = old_list[i1:i2]
+            new_chunk = new_list[j1:j2]
+            pair_len = min(len(old_chunk), len(new_chunk))
+            for k in range(pair_len):
+                old_s = old_chunk[k]
+                new_s = new_chunk[k]
+                old_p = float(old_s.get("ai_probability") or 0.0)
+                new_p = float(new_s.get("ai_probability") or 0.0)
+                delta = round((new_p - old_p) * 100.0, 1)
+
+                if (old_p - new_p >= 0.08) or (_is_risky(old_s) and not _is_risky(new_s)):
+                    status = "improved"
+                    improved_count += 1
+                elif _is_risky(new_s):
+                    status = "still_risk"
+                    remaining_risk_count += 1
+                else:
+                    status = "modified_safe"
+                    unchanged_safe_count += 1
+
+                diff_items.append({
+                    "status": status,
+                    "old_sentence": old_s.get("sentence", ""),
+                    "new_sentence": new_s.get("sentence", ""),
+                    "old_ai_pct": round(old_p * 100.0, 1),
+                    "new_ai_pct": round(new_p * 100.0, 1),
+                    "delta_pct": delta,
+                })
+
+            for extra_old in old_chunk[pair_len:]:
+                removed_count += 1
+                if _is_risky(extra_old):
+                    improved_count += 1
+                diff_items.append({
+                    "status": "removed",
+                    "old_sentence": extra_old.get("sentence", ""),
+                    "new_sentence": "",
+                    "old_ai_pct": round(float(extra_old.get("ai_probability") or 0.0) * 100.0, 1),
+                    "new_ai_pct": None,
+                    "delta_pct": None,
+                })
+
+            for extra_new in new_chunk[pair_len:]:
+                risky = _is_risky(extra_new)
+                if risky:
+                    added_risk_count += 1
+                    remaining_risk_count += 1
+                    status = "added_risk"
+                else:
+                    added_safe_count += 1
+                    status = "added_safe"
+                diff_items.append({
+                    "status": status,
+                    "old_sentence": "",
+                    "new_sentence": extra_new.get("sentence", ""),
+                    "old_ai_pct": None,
+                    "new_ai_pct": round(float(extra_new.get("ai_probability") or 0.0) * 100.0, 1),
+                    "delta_pct": None,
+                })
+
+        elif tag == "delete":
+            for oi in range(i1, i2):
+                old_s = old_list[oi]
+                removed_count += 1
+                if _is_risky(old_s):
+                    improved_count += 1
+                diff_items.append({
+                    "status": "removed",
+                    "old_sentence": old_s.get("sentence", ""),
+                    "new_sentence": "",
+                    "old_ai_pct": round(float(old_s.get("ai_probability") or 0.0) * 100.0, 1),
+                    "new_ai_pct": None,
+                    "delta_pct": None,
+                })
+
+        elif tag == "insert":
+            for nj in range(j1, j2):
+                new_s = new_list[nj]
+                risky = _is_risky(new_s)
+                if risky:
+                    added_risk_count += 1
+                    remaining_risk_count += 1
+                    status = "added_risk"
+                else:
+                    added_safe_count += 1
+                    status = "added_safe"
+                diff_items.append({
+                    "status": status,
+                    "old_sentence": "",
+                    "new_sentence": new_s.get("sentence", ""),
+                    "old_ai_pct": None,
+                    "new_ai_pct": round(float(new_s.get("ai_probability") or 0.0) * 100.0, 1),
+                    "delta_pct": None,
+                })
+
+    old_pct = round(float(old_ai_prob) * 100.0, 1)
+    new_pct = round(float(new_ai_prob) * 100.0, 1)
+    delta_ai = round(new_pct - old_pct, 1)
+    word_delta = int(new_word_count) - int(old_word_count)
+
+    if delta_ai <= -15.0:
+        verdict = "Cải thiện rõ rệt — dấu hiệu AI giảm mạnh sau chỉnh sửa."
+        tone = "improved"
+    elif delta_ai <= -3.0:
+        verdict = "Có tiến bộ — xác suất AI giảm nhẹ so với bản cũ."
+        tone = "improved"
+    elif delta_ai < 3.0:
+        verdict = "Tương đương — mức độ AI gần như không thay đổi giữa 2 phiên bản."
+        tone = "neutral"
+    else:
+        verdict = "Tăng dấu hiệu AI — bản mới có tỷ lệ nghi vấn AI cao hơn bản cũ."
+        tone = "worse"
+
+    return {
+        "old_ai_pct": old_pct,
+        "new_ai_pct": new_pct,
+        "delta_ai_pct": delta_ai,
+        "old_word_count": int(old_word_count),
+        "new_word_count": int(new_word_count),
+        "word_delta": word_delta,
+        "improved_count": improved_count,
+        "remaining_risk_count": remaining_risk_count,
+        "unchanged_safe_count": unchanged_safe_count,
+        "added_safe_count": added_safe_count,
+        "added_risk_count": added_risk_count,
+        "removed_count": removed_count,
+        "summary_verdict": verdict,
+        "summary_tone": tone,
+        "diff_items": diff_items[:120],
     }

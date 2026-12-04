@@ -280,6 +280,15 @@ class TogglePinRequest(BaseModel):
     is_pinned: bool = Field(..., description="Trạng thái ghim/đánh dấu sao bài quét")
 
 
+class CompareVersionsRequest(BaseModel):
+    old_scan_id: Optional[int] = Field(default=None, description="ID lượt quét Bản cũ trong Lịch sử (nếu so sánh từ lịch sử)")
+    new_scan_id: Optional[int] = Field(default=None, description="ID lượt quét Bản mới trong Lịch sử (nếu so sánh từ lịch sử)")
+    old_text: Optional[str] = Field(default=None, max_length=MAX_INPUT_TEXT_CHARS, description="Nội dung Bản cũ dán trực tiếp")
+    new_text: Optional[str] = Field(default=None, max_length=MAX_INPUT_TEXT_CHARS, description="Nội dung Bản mới dán trực tiếp")
+    threshold: float = Field(default=0.5, ge=0.05, le=0.95, description="Ngưỡng đánh giá câu AI")
+    language: Optional[str] = Field(default=None, description="Ngôn ngữ ép buộc ('vi'/'en') nếu có")
+
+
 # ==============================================================================
 # 0. AUTHENTICATION & USER MANAGEMENT (SQL SERVER + JWT + GOOGLE OAUTH 2.0)
 # ==============================================================================
@@ -745,6 +754,15 @@ def _execute_full_analysis_and_save(
         sentences=sentences,
         threshold=eff_threshold,
     )
+    section_breakdown = tfx.analyze_section_breakdown(
+        sentences=sentences,
+        threshold=eff_threshold,
+    )
+    readability_report = tfx.analyze_readability_and_citations(
+        text=eval_text,
+        sentences=sentences,
+        threshold=eff_threshold,
+    )
 
     total_time_ms = round((time.time() - t0) * 1000, 2)
 
@@ -831,6 +849,8 @@ def _execute_full_analysis_and_save(
         "ocr_report": ocr_report,
         "xai_metrics": xai_metrics,
         "self_check_tips": self_check_tips,
+        "section_breakdown": section_breakdown,
+        "readability_report": readability_report,
         "sentence_summary": {
             "total_sentences": len(sentences),
             "ai_hotspots_red": red_count,
@@ -1035,9 +1055,11 @@ def get_scan_history(
     class_code: Optional[str] = Query(None, description="Lọc theo mã lớp học phần"),
     review_status: Optional[str] = Query(None, description="Lọc theo trạng thái duyệt: approved / revise / interview / unreviewed"),
     pinned_only: bool = Query(False, description="Chỉ lấy các bài đã ghim sao"),
+    date_from: Optional[str] = Query(None, description="Lọc từ ngày (YYYY-MM-DD)"),
+    date_to: Optional[str] = Query(None, description="Lọc đến ngày (YYYY-MM-DD)"),
     current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
 ):
-    """Lấy danh sách các lần thẩm định từ CSDL Microsoft SQL Server theo RBAC kèm tìm kiếm & lọc."""
+    """Lấy danh sách các lần thẩm định từ CSDL Microsoft SQL Server theo RBAC kèm tìm kiếm & lọc đa chiều."""
     user_id = current_user["id"] if current_user else None
     role = current_user["role"] if current_user else None
     items = db.get_history(
@@ -1052,6 +1074,8 @@ def get_scan_history(
         class_code=class_code,
         review_status=review_status,
         pinned_only=pinned_only,
+        date_from=date_from,
+        date_to=date_to,
     )
     for it in items:
         it["audit_code"] = auth.compute_audit_code(
@@ -1060,6 +1084,82 @@ def get_scan_history(
             word_count=it["word_count"],
         )
     return {"total": len(items), "history": items, "current_user": current_user}
+
+
+@app.get("/api/v1/history/export", tags=["History"])
+def export_filtered_history(
+    format: str = Query("xlsx", description="Định dạng xuất: 'xlsx' (Excel 2 sheet) hoặc 'csv' (UTF-8 BOM)"),
+    q: Optional[str] = Query(None),
+    language: Optional[str] = Query(None),
+    verdict: Optional[str] = Query(None),
+    bypass_only: bool = Query(False),
+    class_code: Optional[str] = Query(None),
+    review_status: Optional[str] = Query(None),
+    pinned_only: bool = Query(False),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_from_header_or_query),
+):
+    """Xuất danh sách Lịch sử thẩm định đang lọc ra tệp Excel (.XLSX) hoặc .CSV đúng theo quyền RBAC."""
+    user_id = current_user["id"] if current_user else None
+    role = current_user["role"] if current_user else None
+    items = db.get_history(
+        limit=500,
+        offset=0,
+        user_id=user_id,
+        role=role,
+        search_query=q,
+        language=language,
+        verdict=verdict,
+        bypass_only=bypass_only,
+        class_code=class_code,
+        review_status=review_status,
+        pinned_only=pinned_only,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    for it in items:
+        it["audit_code"] = auth.compute_audit_code(
+            scan_id=it["id"],
+            ai_probability=it["ai_probability"],
+            word_count=it["word_count"],
+        )
+
+    filter_parts = []
+    if q:
+        filter_parts.append(f"Từ khóa='{q}'")
+    if class_code:
+        filter_parts.append(f"Lớp={class_code}")
+    if language in ("vi", "en"):
+        filter_parts.append(f"Ngôn ngữ={language.upper()}")
+    if verdict:
+        filter_parts.append(f"Kết luận={verdict}")
+    if review_status:
+        filter_parts.append(f"Duyệt={review_status}")
+    if bypass_only:
+        filter_parts.append("Chỉ Anti-Bypass")
+    if pinned_only:
+        filter_parts.append("Chỉ bài đã ghim")
+    if date_from or date_to:
+        filter_parts.append(f"Ngày: {date_from or '...'} -> {date_to or '...'}")
+    filter_summary = " | ".join(filter_parts) if filter_parts else "Tất cả bản ghi"
+    user_label = (current_user.get("full_name") or current_user.get("email")) if current_user else "Khách vãng lai"
+
+    fmt = (format or "xlsx").strip().lower()
+    if fmt == "csv":
+        csv_bytes = bp.generate_history_csv_bytes(items)
+        return Response(
+            content=csv_bytes,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=VeriText_LichSu_KiemDinh.csv"},
+        )
+
+    xlsx_bytes = bp.generate_history_excel_bytes(items, user_label=user_label, filter_summary=filter_summary)
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=VeriText_LichSu_KiemDinh.xlsx"},
+    )
 
 
 @app.get("/api/v1/classes/summary", tags=["History"])
@@ -1088,12 +1188,134 @@ def get_scan_detail(
         ai_probability=item["ai_probability"],
         word_count=item["word_count"],
     )
+    stored_sents = (item.get("details") or {}).get("sentences") or []
     item["self_check_tips"] = tfx.build_student_self_check_tips(
         overall_ai_prob=float(item.get("ai_probability") or 0.0),
         xai_metrics=item.get("xai_metrics"),
-        sentences=(item.get("details") or {}).get("sentences") or [],
+        sentences=stored_sents,
+    )
+    item["section_breakdown"] = tfx.analyze_section_breakdown(
+        sentences=stored_sents,
+        threshold=0.5,
+    )
+    item["readability_report"] = tfx.analyze_readability_and_citations(
+        text=item.get("full_text") or item.get("text_snippet") or "",
+        sentences=stored_sents,
+        threshold=0.5,
     )
     return item
+
+
+@app.post("/api/v1/compare", tags=["Detection"])
+async def compare_document_versions_endpoint(
+    req: CompareVersionsRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+):
+    """
+    So sánh 2 phiên bản bài viết (Version Diff & AI Reduction Tracker):
+    - Hỗ trợ chọn 2 lượt quét từ Lịch sử (có kiểm tra RBAC chặt chẽ) hoặc dán 2 đoạn văn bản trực tiếp.
+    - Trả về mức giảm % AI, chênh lệch số từ và bảng đối chiếu chi tiết từng câu.
+    """
+    user_id = current_user["id"] if current_user else None
+    role = current_user["role"] if current_user else None
+    force_lang = req.language if req.language in ("vi", "en") else None
+
+    def _resolve_side(scan_id: Optional[int], raw_text: Optional[str], side_label: str) -> Dict[str, Any]:
+        if scan_id is not None:
+            rec = db.get_scan_by_id(int(scan_id), user_id=user_id, role=role)
+            if not rec:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Không tìm thấy lượt quét #{scan_id} ({side_label}) hoặc bạn không có quyền xem.",
+                )
+            sents = (rec.get("details") or {}).get("sentences") or []
+            if not sents and detector_instance is not None:
+                sents = detector_instance.analyze_sentences(
+                    rec.get("full_text") or rec.get("text_snippet") or "",
+                    threshold=req.threshold,
+                    force_language=rec.get("language") or force_lang,
+                )
+            return {
+                "title": rec.get("title") or f"Lượt quét #{scan_id}",
+                "scan_id": int(scan_id),
+                "timestamp": rec.get("timestamp") or "",
+                "language": rec.get("language") or "en",
+                "ai_probability": float(rec.get("ai_probability") or 0.0),
+                "word_count": int(rec.get("word_count") or 0),
+                "sentences": sents,
+            }
+
+        clean = (raw_text or "").strip()
+        if len(clean) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{side_label} cần có ít nhất 10 ký tự hoặc chọn 1 lượt quét trong Lịch sử.",
+            )
+        if detector_instance is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Mô hình AI chưa sẵn sàng.",
+            )
+        bypass = tfx.detect_bypass_attempts(clean)
+        sanitized = bypass["sanitized_text"] or clean
+        pred = detector_instance.predict(
+            sanitized,
+            threshold=req.threshold,
+            detailed=False,
+            force_language=force_lang,
+        )
+        lang = pred.get("language", "en")
+        sents = detector_instance.analyze_sentences(
+            sanitized,
+            threshold=req.threshold,
+            force_language=lang,
+        )
+        return {
+            "title": side_label,
+            "scan_id": None,
+            "timestamp": "Văn bản dán trực tiếp",
+            "language": lang,
+            "ai_probability": float(pred.get("ai_probability") or 0.0),
+            "word_count": len(sanitized.split()),
+            "sentences": sents,
+        }
+
+    def _run_compare():
+        t0 = time.time()
+        old_side = _resolve_side(req.old_scan_id, req.old_text, "Bản cũ (Lần 1)")
+        new_side = _resolve_side(req.new_scan_id, req.new_text, "Bản mới (Lần 2)")
+        comparison = tfx.compare_document_versions(
+            old_sentences=old_side["sentences"],
+            new_sentences=new_side["sentences"],
+            old_ai_prob=old_side["ai_probability"],
+            new_ai_prob=new_side["ai_probability"],
+            old_word_count=old_side["word_count"],
+            new_word_count=new_side["word_count"],
+            threshold=req.threshold,
+        )
+        return {
+            "success": True,
+            "old_meta": {
+                "title": old_side["title"],
+                "scan_id": old_side["scan_id"],
+                "timestamp": old_side["timestamp"],
+                "language": old_side["language"],
+                "word_count": old_side["word_count"],
+                "ai_probability": old_side["ai_probability"],
+            },
+            "new_meta": {
+                "title": new_side["title"],
+                "scan_id": new_side["scan_id"],
+                "timestamp": new_side["timestamp"],
+                "language": new_side["language"],
+                "word_count": new_side["word_count"],
+                "ai_probability": new_side["ai_probability"],
+            },
+            "comparison": comparison,
+            "processing_time_ms": round((time.time() - t0) * 1000, 2),
+        }
+
+    return await run_in_threadpool(_run_compare)
 
 
 @app.patch("/api/v1/history/{scan_id}/review", tags=["History"])
@@ -1329,6 +1551,7 @@ async def classroom_batch_scan(
         safe_cnt = 0
         bypass_cnt = 0
         prob_sum = 0.0
+        analyzed_docs_for_sim: List[Dict[str, Any]] = []
 
         for doc in valid_docs:
             try:
@@ -1357,6 +1580,12 @@ async def classroom_batch_scan(
                     ocr_report=doc_ocr_report,
                     class_code=clean_cc,
                 )
+                analyzed_docs_for_sim.append({
+                    "scan_id": res["scan_id"],
+                    "filename": doc["filename"],
+                    "student_label": doc["student_label"],
+                    "text": doc["text"],
+                })
                 r_level = res["risk_level"]
                 if r_level == "high":
                     high_risk += 1
@@ -1374,6 +1603,9 @@ async def classroom_batch_scan(
         processed_count = high_risk + moderate_risk + safe_cnt
         avg_prob = (prob_sum / processed_count) if processed_count > 0 else 0.0
 
+        # Kiểm tra trùng lặp chéo nội bộ lớp học trên CPU (TF-IDF Cosine >= 75%, 0 tốn VRAM)
+        similarity_pairs = bp.detect_cross_student_similarity(analyzed_docs_for_sim, threshold=0.75)
+
         db.finalize_classroom_batch(
             batch_id=batch_id,
             total_files=processed_count,
@@ -1382,6 +1614,7 @@ async def classroom_batch_scan(
             safe_count=safe_cnt,
             bypass_count=bypass_cnt,
             avg_ai_probability=avg_prob,
+            similarity_pairs=similarity_pairs,
         )
         return db.get_classroom_batch_detail(batch_id)
 

@@ -706,6 +706,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("profile-modal")?.classList.add("hidden");
     verifyModal?.classList.add("hidden");
     document.getElementById("logout-confirm-modal")?.classList.add("hidden");
+    document.getElementById("compare-modal")?.classList.add("hidden");
     closeAcademicDrawer();
     closeSampleDropdown();
   });
@@ -1471,9 +1472,12 @@ function renderForensicsAndXai(data) {
     }
   }
 
-  // 5. Thanh Đánh giá thích ứng theo Vai trò (Giảng viên: Phê duyệt & Lời phê / Sinh viên: Gợi ý Tự rà soát)
+  // 5. Thanh Đánh giá thích ứng theo Vai trò & Chỉ số Đọc hiểu / Bản đồ Chương-Mục (Đợt 1 & 2)
   if (typeof renderRoleEvaluationPanels === "function") {
     renderRoleEvaluationPanels(data);
+  }
+  if (typeof renderReadabilityAndSections === "function") {
+    renderReadabilityAndSections(data);
   }
 }
 
@@ -1535,17 +1539,34 @@ function initHotspotViewTabs() {
         : "";
       const noteLine = d.teacher_note ? `• Nhận xét của Giảng viên: ${d.teacher_note}` : "";
       const classLine = d.class_code ? `• Lớp học phần: ${d.class_code}` : "";
+      const readRep = d.readability_report;
+      const readLine = readRep
+        ? `• Đọc hiểu & Trích dẫn: Thời gian đọc ${readRep.reading_time_label} | TB ${readRep.avg_sentence_words} từ/câu | ${readRep.citation_count} trích dẫn | ${readRep.high_risk_sentence_count} câu rủi ro cao`
+        : "";
+      const secList = Array.isArray(d.section_breakdown) ? d.section_breakdown : [];
+      const secLine = secList.length >= 2
+        ? `• Theo Chương/Mục: ${secList.map((s) => `${s.heading} (${s.ai_percentage})`).join(" ; ")}`
+        : "";
+      const verifyOrigin = window.location.origin && window.location.origin !== "null"
+        ? window.location.origin
+        : "http://localhost:8000";
+      const verifyLinkLine = d.audit_code
+        ? `• Link đối chiếu chứng thực: ${verifyOrigin}/workspace?verify=${encodeURIComponent(d.audit_code)}`
+        : "";
       const summaryLines = [
-        "[KẾT QUẢ THẨM ĐỊNH VĂN BẢN — VERITEXT AI]",
+        "[KẾT QUẢ KIỂM ĐỊNH VĂN BẢN — VERITEXT AI]",
         classLine,
         `• Kết luận: ${isAi ? "Văn bản do AI sinh (AI-Generated)" : "Văn bản do Con người viết (Human-Written)"} (${aiPct}% AI)`,
         `• Phân loại 4 mức: ${tierTxt}`,
         `• Tuyến mô hình: ${langTxt} | Độ tin cậy: ${ov.confidence || "--"}`,
         xaiLine,
+        readLine,
+        secLine,
         `• Kiểm tra Anti-Bypass: ${bypassTxt}`,
         reviewLine,
         noteLine,
         d.audit_code ? `• Mã chứng thực chống giả mạo: ${d.audit_code}` : "",
+        verifyLinkLine,
       ].filter(Boolean).join("\n");
 
       try {
@@ -1742,22 +1763,111 @@ function initHistoryFilters() {
     });
   }
   const histFilterClass = document.getElementById("hist-filter-class");
-  [histFilterClass, histFilterLang, histFilterVerdict, histFilterBypass].forEach((el) => {
+  const histFilterReview = document.getElementById("hist-filter-review");
+  const histFilterPinned = document.getElementById("hist-filter-pinned");
+  const histDateFrom = document.getElementById("hist-date-from");
+  const histDateTo = document.getElementById("hist-date-to");
+  [
+    histFilterClass, histFilterLang, histFilterVerdict,
+    histFilterReview, histFilterBypass, histFilterPinned,
+    histDateFrom, histDateTo,
+  ].forEach((el) => {
     if (el) {
       el.addEventListener("change", () => loadHistoryAndStats());
     }
   });
+
+  document.getElementById("btn-reset-hist-filters")?.addEventListener("click", () => {
+    if (histSearchInput) histSearchInput.value = "";
+    if (histFilterClass) histFilterClass.value = "";
+    if (histFilterLang) histFilterLang.value = "";
+    if (histFilterVerdict) histFilterVerdict.value = "";
+    if (histFilterReview) histFilterReview.value = "";
+    if (histFilterBypass) histFilterBypass.checked = false;
+    if (histFilterPinned) histFilterPinned.checked = false;
+    if (histDateFrom) histDateFrom.value = "";
+    if (histDateTo) histDateTo.value = "";
+    loadHistoryAndStats();
+  });
+
+  document.getElementById("btn-history-export-xlsx")?.addEventListener("click", () => downloadHistoryExport("xlsx"));
+  document.getElementById("btn-history-export-csv")?.addEventListener("click", () => downloadHistoryExport("csv"));
+}
+
+function buildHistoryFilterParams(limitVal = "50") {
+  const params = new URLSearchParams({ limit: String(limitVal) });
+  const histFilterClass = document.getElementById("hist-filter-class");
+  const histFilterReview = document.getElementById("hist-filter-review");
+  const histFilterPinned = document.getElementById("hist-filter-pinned");
+  const histDateFrom = document.getElementById("hist-date-from");
+  const histDateTo = document.getElementById("hist-date-to");
+
+  const qVal = histSearchInput ? histSearchInput.value.trim() : "";
+  const classVal = histFilterClass ? histFilterClass.value : "";
+  const langVal = histFilterLang ? histFilterLang.value : "";
+  const verdictVal = histFilterVerdict ? histFilterVerdict.value : "";
+  const reviewVal = histFilterReview ? histFilterReview.value : "";
+  const bypassVal = histFilterBypass ? histFilterBypass.checked : false;
+  const pinnedVal = histFilterPinned ? histFilterPinned.checked : false;
+  const fromVal = histDateFrom ? histDateFrom.value : "";
+  const toVal = histDateTo ? histDateTo.value : "";
+
+  if (qVal) params.set("q", qVal);
+  if (classVal) params.set("class_code", classVal);
+  if (langVal) params.set("language", langVal);
+  if (verdictVal) params.set("verdict", verdictVal);
+  if (reviewVal) params.set("review_status", reviewVal);
+  if (bypassVal) params.set("bypass_only", "true");
+  if (pinnedVal) params.set("pinned_only", "true");
+  if (fromVal) params.set("date_from", fromVal);
+  if (toVal) params.set("date_to", toVal);
+  return params;
 }
 
 function hasActiveHistoryFilter() {
   const histFilterClass = document.getElementById("hist-filter-class");
+  const histFilterReview = document.getElementById("hist-filter-review");
+  const histFilterPinned = document.getElementById("hist-filter-pinned");
+  const histDateFrom = document.getElementById("hist-date-from");
+  const histDateTo = document.getElementById("hist-date-to");
   return Boolean(
     (histSearchInput && histSearchInput.value.trim()) ||
     (histFilterClass && histFilterClass.value) ||
     (histFilterLang && histFilterLang.value) ||
     (histFilterVerdict && histFilterVerdict.value) ||
-    (histFilterBypass && histFilterBypass.checked)
+    (histFilterReview && histFilterReview.value) ||
+    (histFilterBypass && histFilterBypass.checked) ||
+    (histFilterPinned && histFilterPinned.checked) ||
+    (histDateFrom && histDateFrom.value) ||
+    (histDateTo && histDateTo.value)
   );
+}
+
+async function downloadHistoryExport(format = "xlsx") {
+  try {
+    const params = buildHistoryFilterParams("500");
+    params.delete("limit");
+    params.set("format", format);
+    const res = await fetch(`${API_BASE}/api/v1/history/export?${params.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Không thể xuất danh sách lịch sử.");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = format === "csv" ? "VeriText_LichSu_KiemDinh.csv" : "VeriText_LichSu_KiemDinh.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    showToast(`Đã tải xuống tệp ${format.toUpperCase()} danh sách lịch sử đang lọc!`, "success", 2800);
+  } catch (err) {
+    showToast(err.message || "Lỗi xuất tệp lịch sử.", "error", 3600);
+  }
 }
 
 async function loadHistoryAndStats() {
@@ -1767,21 +1877,13 @@ async function loadHistoryAndStats() {
   historyAbortCtrl = new AbortController();
   const { signal } = historyAbortCtrl;
 
-  try {
-    // 1. Thống kê KPI & 2. Bảng dữ liệu có lọc đa tiêu chí (chạy song song, tự hủy request cũ tránh race condition)
-    const params = new URLSearchParams({ limit: "50" });
-    const histFilterClass = document.getElementById("hist-filter-class");
-    const qVal = histSearchInput ? histSearchInput.value.trim() : "";
-    const classVal = histFilterClass ? histFilterClass.value : "";
-    const langVal = histFilterLang ? histFilterLang.value : "";
-    const verdictVal = histFilterVerdict ? histFilterVerdict.value : "";
-    const bypassVal = histFilterBypass ? histFilterBypass.checked : false;
+  const resetBtn = document.getElementById("btn-reset-hist-filters");
+  if (resetBtn) {
+    resetBtn.classList.toggle("hidden", !hasActiveHistoryFilter());
+  }
 
-    if (qVal) params.set("q", qVal);
-    if (classVal) params.set("class_code", classVal);
-    if (langVal) params.set("language", langVal);
-    if (verdictVal) params.set("verdict", verdictVal);
-    if (bypassVal) params.set("bypass_only", "true");
+  try {
+    const params = buildHistoryFilterParams("50");
 
     const [statsRes, histRes] = await Promise.all([
       fetch(`${API_BASE}/api/v1/stats`, { headers: getAuthHeaders(), signal }),
@@ -1861,8 +1963,12 @@ function renderHistoryTable(items, user) {
       ? `<span class="history-review-mini ${rMeta.cls}">${rMeta.text}</span>`
       : "";
 
+    const isPinned = Boolean(item.is_pinned);
+    if (isPinned) tr.classList.add("row-is-pinned");
+    const starBtn = `<button type="button" class="btn-pin-star ${isPinned ? "pinned" : ""}" onclick="togglePinHistoryItem(${safeId}, ${!isPinned})" title="${isPinned ? "Bỏ ghim bài này" : "Ghim bài quan trọng lên đầu"}" aria-label="${isPinned ? "Bỏ ghim" : "Ghim bài"}"><svg class="ui-icon" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>`;
+
     tr.innerHTML = `
-      <td class="table-num-cell"><b>#${safeId}</b></td>
+      <td class="table-num-cell"><span class="id-pin-cell">${starBtn}<b>#${safeId}</b></span></td>
       <td class="table-num-cell" style="color: var(--text-sub); font-size: 12px;">${escapeHtml(item.timestamp || "")}</td>
       <td>
         <div class="history-title-line">
@@ -1898,6 +2004,24 @@ window.downloadPdf = function(id) {
   openAuthenticatedPdf(id);
 };
 
+window.togglePinHistoryItem = async function(id, nextPinned) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/history/${id}/pin`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify({ is_pinned: Boolean(nextPinned) }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Không thể thay đổi trạng thái ghim.");
+    }
+    showToast(nextPinned ? `Đã ghim lượt quét #${id} lên đầu danh sách.` : `Đã bỏ ghim lượt quét #${id}.`, "success", 2200);
+    loadHistoryAndStats();
+  } catch (err) {
+    showToast(err.message || "Lỗi cập nhật ghim.", "error", 3200);
+  }
+};
+
 window.viewHistoryItem = async function(id) {
   try {
     const res = await fetch(`${API_BASE}/api/v1/history/${id}`, {
@@ -1926,6 +2050,8 @@ window.viewHistoryItem = async function(id) {
         reviewed_at: data.reviewed_at || "",
         is_pinned: Boolean(data.is_pinned),
         self_check_tips: data.self_check_tips || [],
+        section_breakdown: data.section_breakdown || [],
+        readability_report: data.readability_report || null,
         overall: {
           label: resolvedLabel,
           language: data.language || "en",
@@ -3061,6 +3187,50 @@ function renderBatchDetail(batch, skippedFiles = []) {
   animateNumericValue(bkpiMod, batch.moderate_risk_count || 0, (v) => String(Math.round(v)), 540);
   animateNumericValue(bkpiSafe, batch.safe_count || 0, (v) => String(Math.round(v)), 560);
   animateNumericValue(bkpiBypass, batch.bypass_count || 0, (v) => String(Math.round(v)), 580);
+  const bkpiSim = document.getElementById("bkpi-similarity");
+  const simPairs = Array.isArray(batch.similarity_pairs) ? batch.similarity_pairs : [];
+  if (bkpiSim) {
+    animateNumericValue(bkpiSim, simPairs.length, (v) => String(Math.round(v)), 600);
+  }
+
+  // Hiển thị thẻ Cảnh báo Trùng lặp Chéo nội bộ lớp học (>= 75%)
+  const simCard = document.getElementById("batch-similarity-card");
+  const simList = document.getElementById("batch-similarity-list");
+  const simCountBadge = document.getElementById("batch-similarity-count");
+  if (simCard && simList) {
+    if (simPairs.length > 0) {
+      simCard.classList.remove("hidden");
+      if (simCountBadge) simCountBadge.textContent = `${simPairs.length} cặp`;
+      simList.innerHTML = "";
+      simPairs.forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "sim-pair-row";
+        const lvlCls = p.level === "critical" ? "level-critical" : "level-high";
+        const canCompare = Number(p.scan_id_a) > 0 && Number(p.scan_id_b) > 0;
+        const cmpBtnHtml = canCompare
+          ? `<button type="button" class="table-btn" onclick="openCompareWithScanIds(${Number(p.scan_id_a)}, ${Number(p.scan_id_b)})">So sánh 2 bài</button>`
+          : "";
+        row.innerHTML = `
+          <div class="sim-pair-info">
+            <div class="sim-pair-names">
+              <strong>${escapeHtml(p.student_a || p.title_a)}</strong>
+              <span style="color: var(--text-muted);">↔</span>
+              <strong>${escapeHtml(p.student_b || p.title_b)}</strong>
+            </div>
+            <span class="sim-pair-reason">${escapeHtml(p.reason || "")} · ${Number(p.shared_word_count || 0)} từ chung</span>
+          </div>
+          <div class="sim-pair-actions">
+            <span class="sim-pct-badge ${lvlCls}">${Number(p.similarity_pct || 0).toFixed(1)}% giống nhau</span>
+            ${cmpBtnHtml}
+          </div>
+        `;
+        simList.appendChild(row);
+      });
+    } else {
+      simCard.classList.add("hidden");
+      simList.innerHTML = "";
+    }
+  }
 
   if (batchSkippedBox && batchSkippedText) {
     if (skippedFiles && skippedFiles.length > 0) {
@@ -3072,12 +3242,20 @@ function renderBatchDetail(batch, skippedFiles = []) {
     }
   }
 
-  renderBatchSubmissionsTable(batch.submissions || []);
+  renderBatchSubmissionsTable(batch.submissions || [], simPairs);
   batchResultPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-function renderBatchSubmissionsTable(submissions) {
+function renderBatchSubmissionsTable(submissions, simPairs = null) {
   if (!batchSubmissionsTbody) return;
+  const pairsList = Array.isArray(simPairs) ? simPairs : (activeBatchDetail?.similarity_pairs || []);
+  const maxSimByScanId = {};
+  pairsList.forEach((p) => {
+    const pct = Number(p.similarity_pct || 0);
+    if (p.scan_id_a) maxSimByScanId[p.scan_id_a] = Math.max(maxSimByScanId[p.scan_id_a] || 0, pct);
+    if (p.scan_id_b) maxSimByScanId[p.scan_id_b] = Math.max(maxSimByScanId[p.scan_id_b] || 0, pct);
+  });
+
   const filtered = submissions.filter((s) => {
     if (activeBatchRiskFilter === "all") return true;
     if (activeBatchRiskFilter === "bypass") return !!s.has_bypass_warning;
@@ -3100,6 +3278,8 @@ function renderBatchSubmissionsTable(submissions) {
     const langTag = s.language === "vi" ? "Tiếng Việt" : "Tiếng Anh";
     const bypassBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Ký tự bất thường</span>` : "";
     const safeScanId = Number(s.scan_id) || 0;
+    const simMax = maxSimByScanId[safeScanId] || 0;
+    const simBadge = simMax >= 75 ? `<span class="badge-sim-table" title="Bài nộp có độ tương đồng chéo cao với bài khác trong lớp">Trùng ${simMax.toFixed(0)}%</span>` : "";
     const safeWords = Number(s.word_count) || 0;
     const safeAiPct = (Number(s.ai_probability || 0) * 100).toFixed(1);
     const tierText = TIER_SHORT_LABELS[s.authorship_tier] || s.verdict;
@@ -3108,7 +3288,7 @@ function renderBatchSubmissionsTable(submissions) {
     tr.innerHTML = `
       <td class="table-num-cell"><b>${idx + 1}</b></td>
       <td>
-        <b>${escapeHtml(s.student_label || s.title)}</b>${bypassBadge}
+        <b>${escapeHtml(s.student_label || s.title)}</b>${bypassBadge}${simBadge}
         <div style="font-size: 11px; color: var(--text-muted);">${safeWords} từ · ${escapeHtml(s.title)}</div>
       </td>
       <td class="table-num-cell">${langTag}</td>
@@ -4857,7 +5037,447 @@ function initPersonalizationAndRolePanels() {
     }
   });
 
-  // Áp dụng cấu hình cá nhân ngay khi khởi tạo
+  // Áp dụng cấu hình cá nhân ngay khi khởi tạo & khởi tạo công cụ Đợt 2 (So sánh 2 bản)
   syncPersonalizationUI();
   loadClassSummariesAndSync();
+  initVersionCompareModal();
+}
+
+
+// ==============================================================================
+// 12. ĐỢT 2: BẢN ĐỒ CHƯƠNG/MỤC, ĐỌC HIỂU & SO SÁNH 2 PHIÊN BẢN BÀI VIẾT
+// ==============================================================================
+
+function renderReadabilityAndSections(data) {
+  // 1. Dải chỉ số phụ trợ Đọc hiểu & Trích dẫn học thuật
+  const readStrip = document.getElementById("readability-metrics-strip");
+  const readRep = data && data.readability_report;
+  if (readStrip) {
+    if (readRep && typeof readRep === "object") {
+      readStrip.classList.remove("hidden");
+      const timeEl = document.getElementById("read-time-val");
+      const avgEl = document.getElementById("read-avg-sent-val");
+      const citeEl = document.getElementById("read-citations-val");
+      const riskEl = document.getElementById("read-high-risk-val");
+      if (timeEl) timeEl.textContent = readRep.reading_time_label || "--";
+      if (avgEl) avgEl.textContent = `${readRep.avg_sentence_words || 0} từ/câu`;
+      if (citeEl) citeEl.textContent = `${readRep.citation_count || 0} trích dẫn`;
+      if (riskEl) {
+        riskEl.textContent = `${readRep.high_risk_sentence_count || 0}/${readRep.sentence_count || 0} (${readRep.high_risk_sentence_pct || 0}%)`;
+      }
+
+      const citeWrap = document.getElementById("readability-citations-wrap");
+      const citeRow = document.getElementById("readability-citations-row");
+      const samples = Array.isArray(readRep.citation_samples) ? readRep.citation_samples : [];
+      if (citeWrap && citeRow) {
+        if (samples.length > 0) {
+          citeWrap.classList.remove("hidden");
+          citeRow.innerHTML = "";
+          samples.forEach((c) => {
+            const chip = document.createElement("span");
+            chip.className = "citation-chip";
+            chip.textContent = c;
+            citeRow.appendChild(chip);
+          });
+        } else {
+          citeWrap.classList.add("hidden");
+          citeRow.innerHTML = "";
+        }
+      }
+    } else {
+      readStrip.classList.add("hidden");
+    }
+  }
+
+  // 2. Bản đồ Tỷ lệ AI theo từng Chương / Mục
+  const secCard = document.getElementById("section-breakdown-card");
+  const secList = document.getElementById("section-breakdown-list");
+  const secCount = document.getElementById("section-breakdown-count");
+  const sections = Array.isArray(data && data.section_breakdown) ? data.section_breakdown : [];
+
+  if (secCard && secList) {
+    if (sections.length >= 2) {
+      secCard.classList.remove("hidden");
+      if (secCount) secCount.textContent = `${sections.length} mục`;
+      secList.innerHTML = "";
+      sections.forEach((sec) => {
+        const risk = ["high", "moderate", "safe"].includes(sec.risk_level) ? sec.risk_level : "safe";
+        const dotCls = risk === "high" ? "ui-dot-red" : risk === "moderate" ? "ui-dot-amber" : "ui-dot-green";
+        const pctNum = Math.max(2, Math.min(100, Math.round((Number(sec.ai_probability) || 0) * 100)));
+        const row = document.createElement("div");
+        row.className = "section-row-item";
+        row.innerHTML = `
+          <div class="section-row-top">
+            <div class="section-row-title">
+              <span class="ui-dot ${dotCls}"></span>
+              <span title="${escapeHtml(sec.heading)}">${escapeHtml(sec.heading)}</span>
+            </div>
+            <div class="section-row-meta">
+              <span>${Number(sec.sentence_count || 0)} câu · ${Number(sec.word_count || 0)} từ</span>
+              <span class="section-row-pct risk-${risk}">${escapeHtml(sec.ai_percentage || "0.0%")} AI</span>
+            </div>
+          </div>
+          <div class="section-bar-track">
+            <div class="section-bar-fill risk-${risk}" style="width: ${pctNum}%;"></div>
+          </div>
+        `;
+        secList.appendChild(row);
+      });
+    } else {
+      secCard.classList.add("hidden");
+      secList.innerHTML = "";
+    }
+  }
+}
+
+let compareActiveMode = "history";
+let compareLastData = null;
+let compareActiveFilter = "all";
+let _compareModalBound = false;
+
+function initVersionCompareModal() {
+  if (_compareModalBound) return;
+  _compareModalBound = true;
+
+  const modal = document.getElementById("compare-modal");
+  const btnClose = document.getElementById("btn-close-compare-modal");
+  const tabHist = document.getElementById("tab-compare-history");
+  const tabText = document.getElementById("tab-compare-text");
+  const paneHist = document.getElementById("compare-pane-history");
+  const paneText = document.getElementById("compare-pane-text");
+  const alertEl = document.getElementById("compare-alert");
+  const resultArea = document.getElementById("compare-result-area");
+
+  const showCmpAlert = (msg) => {
+    if (!alertEl) return;
+    alertEl.textContent = msg;
+    alertEl.className = "auth-alert auth-alert-error";
+    alertEl.classList.remove("hidden");
+  };
+  const clearCmpAlert = () => {
+    if (!alertEl) return;
+    alertEl.classList.add("hidden");
+    alertEl.textContent = "";
+  };
+
+  const switchCompareMode = (mode) => {
+    compareActiveMode = mode === "text" ? "text" : "history";
+    tabHist?.classList.toggle("active", compareActiveMode === "history");
+    tabText?.classList.toggle("active", compareActiveMode === "text");
+    paneHist?.classList.toggle("hidden", compareActiveMode !== "history");
+    paneText?.classList.toggle("hidden", compareActiveMode !== "text");
+    clearCmpAlert();
+  };
+
+  const populateCompareHistorySelects = async () => {
+    const oldSel = document.getElementById("compare-old-scan");
+    const newSel = document.getElementById("compare-new-scan");
+    if (!oldSel || !newSel) return;
+
+    oldSel.innerHTML = `<option value="">Đang tải lịch sử...</option>`;
+    newSel.innerHTML = `<option value="">Đang tải lịch sử...</option>`;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/history?limit=40`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      const items = (res.ok && Array.isArray(data.history)) ? data.history : [];
+      if (items.length === 0) {
+        oldSel.innerHTML = `<option value="">Chưa có lượt quét nào trong lịch sử</option>`;
+        newSel.innerHTML = `<option value="">Chưa có lượt quét nào trong lịch sử</option>`;
+        return;
+      }
+
+      const buildOptions = (sel, defaultIdx) => {
+        sel.innerHTML = "";
+        items.forEach((it, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(it.id);
+          const aiPct = ((Number(it.ai_probability) || 0) * 100).toFixed(1);
+          const shortTitle = String(it.title || "Văn bản").slice(0, 42);
+          opt.textContent = `#${it.id} · ${shortTitle} (${aiPct}% AI · ${it.word_count} từ)`;
+          if (idx === defaultIdx) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      };
+
+      // Mặc định chọn bản cũ hơn (index 1) làm Bản cũ, bản mới nhất (index 0) làm Bản mới
+      buildOptions(oldSel, items.length > 1 ? 1 : 0);
+      buildOptions(newSel, 0);
+    } catch (e) {
+      oldSel.innerHTML = `<option value="">Lỗi tải danh sách lịch sử</option>`;
+      newSel.innerHTML = `<option value="">Lỗi tải danh sách lịch sử</option>`;
+    }
+  };
+
+  window.openCompareModal = function (preferredMode = "history") {
+    if (!modal) return;
+    clearCmpAlert();
+    resultArea?.classList.add("hidden");
+    switchCompareMode(preferredMode);
+    modal.classList.remove("hidden");
+    populateCompareHistorySelects();
+  };
+
+  // Cầu nối Đợt 3 -> Đợt 2: Mở thẳng Modal So sánh cho 1 cặp sinh viên trùng lặp chéo trong lớp học
+  window.openCompareWithScanIds = async function (scanIdA, scanIdB) {
+    if (!modal) return;
+    clearCmpAlert();
+    resultArea?.classList.add("hidden");
+    switchCompareMode("history");
+    modal.classList.remove("hidden");
+    await populateCompareHistorySelects();
+    const oldSel = document.getElementById("compare-old-scan");
+    const newSel = document.getElementById("compare-new-scan");
+    const ensureOpt = (sel, id) => {
+      if (!sel) return;
+      const val = String(id);
+      if (!Array.from(sel.options).some((o) => o.value === val)) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = `Bài nộp #${val}`;
+        sel.appendChild(opt);
+      }
+      sel.value = val;
+    };
+    ensureOpt(oldSel, scanIdA);
+    ensureOpt(newSel, scanIdB);
+    document.getElementById("btn-run-compare")?.click();
+  };
+
+  const closeCompareModal = () => {
+    modal?.classList.add("hidden");
+    clearCmpAlert();
+  };
+
+  document.getElementById("btn-open-compare")?.addEventListener("click", () => window.openCompareModal("text"));
+  document.getElementById("btn-history-compare")?.addEventListener("click", () => window.openCompareModal("history"));
+  document.getElementById("btn-sb-open-compare")?.addEventListener("click", () => {
+    closeAcademicDrawer();
+    window.openCompareModal("history");
+  });
+
+  btnClose?.addEventListener("click", closeCompareModal);
+  modal?.addEventListener("click", (e) => {
+    if (e.target === modal) closeCompareModal();
+  });
+
+  tabHist?.addEventListener("click", () => switchCompareMode("history"));
+  tabText?.addEventListener("click", () => switchCompareMode("text"));
+
+  document.getElementById("btn-compare-swap-hist")?.addEventListener("click", () => {
+    const oldSel = document.getElementById("compare-old-scan");
+    const newSel = document.getElementById("compare-new-scan");
+    if (oldSel && newSel) {
+      const tmp = oldSel.value;
+      oldSel.value = newSel.value;
+      newSel.value = tmp;
+    }
+  });
+
+  document.getElementById("btn-compare-swap-text")?.addEventListener("click", () => {
+    const oldEl = document.getElementById("compare-old-text");
+    const newEl = document.getElementById("compare-new-text");
+    if (oldEl && newEl) {
+      const tmp = oldEl.value;
+      oldEl.value = newEl.value;
+      newEl.value = tmp;
+    }
+  });
+
+  document.getElementById("btn-compare-load-sample")?.addEventListener("click", () => {
+    const oldEl = document.getElementById("compare-old-text");
+    const newEl = document.getElementById("compare-new-text");
+    if (oldEl) {
+      oldEl.value =
+        "Trí tuệ nhân tạo đang đóng vai trò then chốt trong bối cảnh chuyển đổi số giáo dục hiện nay. " +
+        "Không thể phủ nhận rằng các mô hình ngôn ngữ lớn mang lại nhiều lợi ích vượt trội cho quá trình học tập. " +
+        "Tóm lại, việc ứng dụng công nghệ một cách toàn diện là hướng đi vô cùng cấp thiết.";
+    }
+    if (newEl) {
+      newEl.value =
+        "Bộ Giáo dục và Đào tạo vừa công bố phương án tổ chức kỳ thi tốt nghiệp trung học phổ thông từ năm 2025. " +
+        "Theo đó, thí sinh sẽ thi bắt buộc hai môn Toán, Ngữ văn và hai môn tự chọn trong số các môn học còn lại. " +
+        "Phương án này nhằm giảm áp lực thi cử và tăng tính tự chủ cho học sinh.";
+    }
+  });
+
+  document.querySelectorAll("#compare-diff-filters .compare-filter-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      compareActiveFilter = btn.dataset.cmpFilter || "all";
+      document.querySelectorAll("#compare-diff-filters .compare-filter-pill").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      if (compareLastData) renderCompareDiffList(compareLastData.comparison.diff_items || []);
+    });
+  });
+
+  document.getElementById("btn-run-compare")?.addEventListener("click", async () => {
+    clearCmpAlert();
+    const payload = {
+      threshold: parseFloat(thresholdRange?.value || "50") / 100,
+    };
+
+    if (compareActiveMode === "history") {
+      const oldId = Number(document.getElementById("compare-old-scan")?.value || 0);
+      const newId = Number(document.getElementById("compare-new-scan")?.value || 0);
+      if (!oldId || !newId) {
+        showCmpAlert("Vui lòng chọn đầy đủ 2 lượt quét để so sánh.");
+        return;
+      }
+      if (oldId === newId) {
+        showCmpAlert("Vui lòng chọn 2 lượt quét khác nhau để thấy sự thay đổi.");
+        return;
+      }
+      payload.old_scan_id = oldId;
+      payload.new_scan_id = newId;
+    } else {
+      const oldTxt = (document.getElementById("compare-old-text")?.value || "").trim();
+      const newTxt = (document.getElementById("compare-new-text")?.value || "").trim();
+      if (oldTxt.length < 10 || newTxt.length < 10) {
+        showCmpAlert("Mỗi phiên bản văn bản cần có ít nhất 10 ký tự để phân tích.");
+        return;
+      }
+      payload.old_text = oldTxt;
+      payload.new_text = newTxt;
+    }
+
+    const runBtn = document.getElementById("btn-run-compare");
+    const runSpin = document.getElementById("compare-spinner");
+    const runTxt = runBtn?.querySelector(".btn-text");
+    if (runBtn) runBtn.disabled = true;
+    if (runSpin) runSpin.classList.remove("hidden");
+    if (runTxt) runTxt.textContent = "Đang phân tích & đối chiếu...";
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/compare`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Không thể so sánh 2 phiên bản.");
+      }
+      compareLastData = data;
+      compareActiveFilter = "all";
+      document.querySelectorAll("#compare-diff-filters .compare-filter-pill").forEach((b) => {
+        b.classList.toggle("active", b.dataset.cmpFilter === "all");
+      });
+      renderCompareResult(data);
+    } catch (err) {
+      showCmpAlert(err.message || "Lỗi kết nối máy chủ khi so sánh.");
+    } finally {
+      if (runBtn) runBtn.disabled = false;
+      if (runSpin) runSpin.classList.add("hidden");
+      if (runTxt) runTxt.textContent = "Phân tích & Đối chiếu 2 phiên bản";
+    }
+  });
+}
+
+function renderCompareResult(data) {
+  const area = document.getElementById("compare-result-area");
+  const banner = document.getElementById("compare-verdict-banner");
+  const cmp = data && data.comparison;
+  if (!area || !cmp) return;
+
+  area.classList.remove("hidden");
+
+  if (banner) {
+    banner.textContent = cmp.summary_verdict || "";
+    banner.className = `compare-verdict-banner tone-${cmp.summary_tone || "neutral"}`;
+  }
+
+  const deltaEl = document.getElementById("cmp-kpi-ai-delta");
+  const pairEl = document.getElementById("cmp-kpi-ai-pair");
+  if (deltaEl) {
+    const sign = cmp.delta_ai_pct > 0 ? "+" : "";
+    deltaEl.textContent = `${sign}${cmp.delta_ai_pct}%`;
+    deltaEl.className = `compare-kpi-val ${cmp.delta_ai_pct <= -3 ? "cmp-tone-green" : cmp.delta_ai_pct >= 3 ? "cmp-tone-red" : ""}`;
+  }
+  if (pairEl) pairEl.textContent = `${cmp.old_ai_pct}% → ${cmp.new_ai_pct}%`;
+
+  const wDeltaEl = document.getElementById("cmp-kpi-word-delta");
+  const wPairEl = document.getElementById("cmp-kpi-word-pair");
+  if (wDeltaEl) {
+    const wSign = cmp.word_delta > 0 ? "+" : "";
+    wDeltaEl.textContent = `${wSign}${cmp.word_delta} từ`;
+  }
+  if (wPairEl) wPairEl.textContent = `${cmp.old_word_count} → ${cmp.new_word_count} từ`;
+
+  const impEl = document.getElementById("cmp-kpi-improved");
+  const riskEl = document.getElementById("cmp-kpi-risk");
+  if (impEl) impEl.textContent = String(cmp.improved_count || 0);
+  if (riskEl) riskEl.textContent = String(cmp.remaining_risk_count || 0);
+
+  renderCompareDiffList(cmp.diff_items || []);
+}
+
+function renderCompareDiffList(items) {
+  const listEl = document.getElementById("compare-diff-list");
+  if (!listEl) return;
+
+  const filtered = items.filter((it) => {
+    if (compareActiveFilter === "all") return true;
+    if (compareActiveFilter === "improved") return it.status === "improved" || it.status === "added_safe";
+    if (compareActiveFilter === "risk") return ["unchanged_risk", "still_risk", "added_risk"].includes(it.status);
+    if (compareActiveFilter === "changed") return ["removed", "added_safe", "added_risk"].includes(it.status);
+    return true;
+  });
+
+  listEl.innerHTML = "";
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="drawer-empty-note" style="padding: 16px; text-align: center;">Không có câu nào thuộc nhóm lọc này.</div>`;
+    return;
+  }
+
+  const statusMeta = {
+    improved: { label: "Đã viết lại & giảm AI", dot: "ui-dot-green", card: "diff-improved" },
+    modified_safe: { label: "Đã chỉnh sửa (tự nhiên)", dot: "ui-dot-green", card: "diff-improved" },
+    still_risk: { label: "Đã sửa nhưng vẫn nghi AI", dot: "ui-dot-red", card: "diff-risk" },
+    unchanged_risk: { label: "Giữ nguyên câu nghi AI", dot: "ui-dot-red", card: "diff-risk" },
+    unchanged_safe: { label: "Giữ nguyên (tự nhiên)", dot: "ui-dot-green", card: "diff-safe" },
+    added_safe: { label: "Mới thêm (tự nhiên)", dot: "ui-dot-green", card: "diff-added" },
+    added_risk: { label: "Mới thêm (nghi AI)", dot: "ui-dot-red", card: "diff-risk" },
+    removed: { label: "Đã lược bỏ khỏi bản cũ", dot: "ui-dot-amber", card: "diff-removed" },
+  };
+
+  filtered.forEach((it) => {
+    const m = statusMeta[it.status] || statusMeta.unchanged_safe;
+    const card = document.createElement("div");
+    card.className = `diff-item-card ${m.card}`;
+
+    let scoreText = "";
+    if (it.old_ai_pct !== null && it.new_ai_pct !== null) {
+      const dSign = it.delta_pct > 0 ? "+" : "";
+      scoreText = `${it.old_ai_pct}% → ${it.new_ai_pct}% (${dSign}${it.delta_pct}%)`;
+    } else if (it.old_ai_pct !== null) {
+      scoreText = `Bản cũ: ${it.old_ai_pct}% AI`;
+    } else if (it.new_ai_pct !== null) {
+      scoreText = `Bản mới: ${it.new_ai_pct}% AI`;
+    }
+
+    const bodyHtml = (it.old_sentence && it.new_sentence && it.old_sentence !== it.new_sentence)
+      ? `
+        <div class="diff-pair-grid">
+          <div class="diff-side-box">
+            <span class="diff-side-label">Bản cũ</span>
+            ${escapeHtml(it.old_sentence)}
+          </div>
+          <div class="diff-side-box">
+            <span class="diff-side-label">Bản mới</span>
+            ${escapeHtml(it.new_sentence)}
+          </div>
+        </div>
+      `
+      : `<div class="diff-single-text">${escapeHtml(it.new_sentence || it.old_sentence || "")}</div>`;
+
+    card.innerHTML = `
+      <div class="diff-item-head">
+        <span class="diff-status-badge"><span class="ui-dot ${m.dot}"></span>${escapeHtml(m.label)}</span>
+        <span class="diff-score-delta">${escapeHtml(scoreText)}</span>
+      </div>
+      ${bodyHtml}
+    `;
+    listEl.appendChild(card);
+  });
 }

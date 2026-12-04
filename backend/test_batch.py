@@ -171,6 +171,93 @@ class TestBatchProcessor(unittest.TestCase):
         self.assertEqual(pdf_meta["ocr_pages"], 1)
         self.assertIn("artificial intelligence", pdf_meta["text"].lower())
 
+    def test_05_cross_student_similarity_and_history_export(self):
+        """Kiểm tra Đợt 3: Tương đồng chéo nội bộ lớp học (TF-IDF Cosine), Sheet 3 Excel & Xuất Lịch sử Excel/CSV."""
+        docs = [
+            {
+                "scan_id": 201,
+                "filename": "22110001_svA.txt",
+                "student_label": "22110001 Nguyen Van A",
+                "text": (
+                    "Trí tuệ nhân tạo đang thay đổi mạnh mẽ phương pháp giảng dạy và học tập trong các trường đại học hiện nay. "
+                    "Hệ thống kiểm định văn bản song ngữ giúp giảng viên đánh giá khách quan tính trung thực học thuật của bài tiểu luận."
+                ),
+            },
+            {
+                "scan_id": 202,
+                "filename": "22110002_svB.txt",
+                "student_label": "22110002 Tran Van B",
+                "text": (
+                    "Trí tuệ nhân tạo đang thay đổi mạnh mẽ phương pháp giảng dạy và học tập trong các trường đại học hiện nay. "
+                    "Hệ thống kiểm định văn bản song ngữ giúp giảng viên đánh giá khách quan tính trung thực học thuật của bài tiểu luận sinh viên."
+                ),
+            },
+            {
+                "scan_id": 203,
+                "filename": "22110003_svC.txt",
+                "student_label": "22110003 Le Thi C",
+                "text": (
+                    "Hôm qua mình đi thư viện tìm tài liệu về mạng máy tính và giao thức định tuyến OSPF cho bài thực hành tuần này. "
+                    "Việc cấu hình router trên Cisco Packet Tracer mất gần hai tiếng nhưng chạy thông mạng ngay từ lần đầu."
+                ),
+            },
+        ]
+        pairs = bp.detect_cross_student_similarity(docs, threshold=0.75)
+        self.assertEqual(len(pairs), 1)
+        self.assertGreaterEqual(pairs[0]["similarity_pct"], 85.0)
+        self.assertEqual(pairs[0]["scan_id_a"], 201)
+        self.assertEqual(pairs[0]["scan_id_b"], 202)
+
+        # Kiểm tra Sheet 3 Cảnh báo Trùng lặp Chéo trong Excel lớp học
+        batch_xlsx = bp.generate_batch_excel_bytes({
+            "id": 9,
+            "batch_name": "K16 - Kiểm tra trùng lặp",
+            "teacher_name": "TS. Hoàng Văn Thầy",
+            "created_at": "2026-12-04 00:10:00",
+            "total_files": 3,
+            "high_risk_count": 2,
+            "moderate_risk_count": 0,
+            "safe_count": 1,
+            "bypass_count": 0,
+            "avg_ai_probability": 0.65,
+            "similarity_pairs": pairs,
+            "submissions": [],
+        })
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(batch_xlsx))
+        self.assertIn("Canh_Bao_Trung_Lap", wb.sheetnames)
+        ws3 = wb["Canh_Bao_Trung_Lap"]
+        self.assertEqual(ws3["B5"].value, "22110001 Nguyen Van A")
+        self.assertEqual(ws3["C5"].value, "22110002 Tran Van B")
+
+        # Kiểm tra Xuất Excel & CSV cho Lịch sử cá nhân (chống Formula Injection)
+        sample_hist = [
+            {
+                "id": 301,
+                "timestamp": "2026-12-04 00:10:00",
+                "title": "=CMD|' /C calc'!A0",
+                "class_code": "SE347-K16",
+                "author_name": "TS. Hoàng Văn Thầy",
+                "language": "vi",
+                "word_count": 120,
+                "verdict": "AI-generated",
+                "ai_probability": 0.91,
+                "review_status": "revise",
+                "teacher_note": "Cần viết lại đoạn 1",
+                "has_bypass_warning": False,
+                "is_pinned": True,
+            }
+        ]
+        h_xlsx = bp.generate_history_excel_bytes(sample_hist, user_label="TS. Hoàng Văn Thầy", filter_summary="Lớp=SE347-K16")
+        wb_h = load_workbook(io.BytesIO(h_xlsx))
+        self.assertIn("Nhat_Ky_Tham_Dinh", wb_h.sheetnames)
+        self.assertIn("Thong_Ke_Loc", wb_h.sheetnames)
+        self.assertTrue(str(wb_h["Nhat_Ky_Tham_Dinh"]["E5"].value).startswith("'="))
+
+        h_csv = bp.generate_history_csv_bytes(sample_hist)
+        self.assertTrue(h_csv.startswith(b"\xef\xbb\xbf"))
+        self.assertIn("SE347-K16", h_csv.decode("utf-8-sig"))
+
 
 if __name__ == "__main__":
     unittest.main()

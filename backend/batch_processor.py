@@ -14,12 +14,14 @@ Tính năng:
 
 import csv
 import io
+import math
 import os
 import posixpath
 import re
 import zipfile
+from collections import Counter
 from datetime import datetime
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 
 from file_parser import extract_text_with_meta, IMAGE_EXTENSIONS
 import auth
@@ -404,10 +406,12 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
     ws.freeze_panes = "A5"
 
     # Sheet 2: Tổng quan lớp học
+    sim_pairs = batch_detail.get("similarity_pairs") or []
     ws2 = wb.create_sheet(title="Tong_Quan_Lop_Hoc")
     summary_rows = [
         ("THỐNG KÊ TỔNG HỢP ĐỢT CHẤM LỚP HỌC", ""),
         ("Tên đợt chấm / Môn học", batch_detail.get("batch_name", "")),
+        ("Lớp học phần", batch_detail.get("class_code") or "Không gắn lớp"),
         ("Giảng viên phụ trách", batch_detail.get("teacher_name", "")),
         ("Thời gian thực hiện", batch_detail.get("created_at", "")),
         ("Tổng số bài đã chấm", batch_detail.get("total_files", 0)),
@@ -415,6 +419,7 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
         ("Số bài Nghi vấn / Cần xem xét (Vàng)", batch_detail.get("moderate_risk_count", 0)),
         ("Số bài An toàn (Xanh)", batch_detail.get("safe_count", 0)),
         ("Số bài phát hiện tiểu xảo Anti-Bypass", batch_detail.get("bypass_count", 0)),
+        ("Số cặp bài nộp trùng lặp chéo (>= 75%)", len(sim_pairs)),
         ("Xác suất AI trung bình toàn lớp (%)", round(float(batch_detail.get("avg_ai_probability", 0.0)) * 100, 2)),
     ]
     for r_idx, (k, v) in enumerate(summary_rows, start=1):
@@ -428,8 +433,402 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
             c2.font = body_font
             c1.border = border_all
             c2.border = border_all
-    ws2.column_dimensions["A"].width = 44
+    ws2.column_dimensions["A"].width = 48
     ws2.column_dimensions["B"].width = 32
+
+    # Sheet 3: Cảnh báo Trùng lặp Chéo nội bộ lớp học (Cross-Student Similarity)
+    ws3 = wb.create_sheet(title="Canh_Bao_Trung_Lap")
+    ws3.merge_cells("A1:G1")
+    ws3["A1"] = "CẢNH BÁO TRÙNG LẶP CHÉO NỘI BỘ LỚP HỌC (CROSS-STUDENT SIMILARITY)"
+    ws3["A1"].font = title_font
+    ws3.row_dimensions[1].height = 26
+
+    ws3.merge_cells("A2:G2")
+    ws3["A2"] = (
+        f"Thuật toán TF-IDF Cosine (Word N-gram + Char 4-gram ngoại tuyến CPU) | "
+        f"Ngưỡng cảnh báo: >= 75% | Phát hiện: {len(sim_pairs)} cặp bài tương đồng bất thường"
+    )
+    ws3["A2"].font = meta_font
+    ws3.row_dimensions[2].height = 20
+
+    sim_headers = [
+        "STT",
+        "Sinh viên / Bài nộp A",
+        "Sinh viên / Bài nộp B",
+        "Độ tương đồng (%)",
+        "Mức độ cảnh báo",
+        "Số từ chung",
+        "Nhận định đối chiếu",
+    ]
+    ws3.row_dimensions[4].height = 24
+    for col_idx, text in enumerate(sim_headers, start=1):
+        cell = ws3.cell(row=4, column=col_idx, value=text)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border_all
+
+    if not sim_pairs:
+        ws3.merge_cells("A5:G5")
+        ws3["A5"] = "Không phát hiện cặp bài nộp nào có độ tương đồng >= 75% trong đợt chấm này."
+        ws3["A5"].font = body_font
+        ws3["A5"].fill = fill_safe
+        ws3["A5"].alignment = Alignment(horizontal="center", vertical="center")
+        ws3.row_dimensions[5].height = 22
+    else:
+        for p_idx, pair in enumerate(sim_pairs, start=1):
+            r_idx = 4 + p_idx
+            is_crit = pair.get("level") == "critical"
+            p_fill = fill_high if is_crit else fill_mod
+            lvl_txt = "Rất cao (>= 90%)" if is_crit else "Cao (>= 75%)"
+            p_vals = [
+                p_idx,
+                _escape_spreadsheet_cell(pair.get("student_a") or pair.get("title_a") or ""),
+                _escape_spreadsheet_cell(pair.get("student_b") or pair.get("title_b") or ""),
+                round(float(pair.get("similarity_pct", 0.0)), 1),
+                lvl_txt,
+                int(pair.get("shared_word_count", 0)),
+                pair.get("reason") or "Tương đồng cấu trúc bất thường giữa 2 bài nộp.",
+            ]
+            ws3.row_dimensions[r_idx].height = 21
+            for col_idx, val in enumerate(p_vals, start=1):
+                c = ws3.cell(row=r_idx, column=col_idx, value=val)
+                c.font = bold_font if col_idx in (4, 5) else body_font
+                c.fill = p_fill
+                c.border = border_all
+                c.alignment = Alignment(
+                    horizontal="center" if col_idx in (1, 4, 5, 6) else "left",
+                    vertical="center",
+                )
+                if col_idx == 4:
+                    c.number_format = '0.0"%"'
+
+    for col_idx, width in enumerate([6, 30, 30, 18, 18, 14, 42], start=1):
+        ws3.column_dimensions[get_column_letter(col_idx)].width = width
+    ws3.freeze_panes = "A5"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+# ==============================================================================
+# KIỂM TRA TƯƠNG ĐỒNG CHÉO NỘI BỘ LỚP HỌC (CROSS-STUDENT SIMILARITY - CPU TF-IDF)
+# ==============================================================================
+
+def _extract_similarity_features(text: str) -> Tuple[Counter, set]:
+    """Trích xuất tổ hợp Word 1-2 grams & Char 4-grams cho TF-IDF Cosine siêu nhẹ trên CPU."""
+    clean = re.sub(r"\s+", " ", str(text or "").lower()).strip()
+    words = re.findall(r"[^\W_]+", clean, flags=re.UNICODE)
+    feats: Counter = Counter()
+
+    for w in words:
+        if len(w) >= 2:
+            feats[f"w:{w}"] += 1
+    for i in range(len(words) - 1):
+        feats[f"b:{words[i]}_{words[i + 1]}"] += 1
+
+    # Bổ sung char 4-gram trên tối đa 4.000 ký tự đầu để bắt trường hợp sửa nhẹ chính tả/dấu câu
+    char_src = clean[:4000]
+    if len(char_src) >= 4:
+        for i in range(0, len(char_src) - 3, 2):
+            gram = char_src[i:i + 4]
+            if not gram.isspace():
+                feats[f"c:{gram}"] += 1
+
+    return feats, set(w for w in words if len(w) >= 2)
+
+
+def detect_cross_student_similarity(
+    docs: List[Dict[str, Any]],
+    threshold: float = 0.75,
+) -> List[Dict[str, Any]]:
+    """
+    Đối chiếu độ tương đồng TF-IDF Cosine giữa toàn bộ cặp bài nộp trong cùng 1 đợt chấm lớp học.
+    - Chạy hoàn toàn trên CPU trong vài chục mili-giây, không tốn thêm VRAM GPU.
+    - Phát hiện các cặp sinh viên chép bài nhau hoặc dùng chung một prompt AI tạo cấu trúc giống hệt nhau.
+    """
+    n_docs = len(docs or [])
+    if n_docs < 2:
+        return []
+
+    raw_counters: List[Counter] = []
+    word_sets: List[set] = []
+    df: Counter = Counter()
+
+    for d in docs:
+        c, wset = _extract_similarity_features(d.get("text", ""))
+        raw_counters.append(c)
+        word_sets.append(wset)
+        for term in c.keys():
+            df[term] += 1
+
+    # Tính vector TF-IDF chuẩn hóa L2 (smoothed IDF để hoạt động ổn định cả khi chỉ có 2-3 bài nộp)
+    tfidf_vecs: List[Dict[str, float]] = []
+    for c in raw_counters:
+        if not c:
+            tfidf_vecs.append({})
+            continue
+        vec: Dict[str, float] = {}
+        norm_sq = 0.0
+        for term, tf in c.items():
+            idf = math.log((n_docs + 1.0) / (df[term] + 1.0)) + 1.0
+            val = (1.0 + math.log(tf)) * idf
+            vec[term] = val
+            norm_sq += val * val
+        norm = math.sqrt(norm_sq) or 1.0
+        tfidf_vecs.append({k: v / norm for k, v in vec.items()})
+
+    pairs: List[Dict[str, Any]] = []
+    clamped_thresh = max(0.30, min(0.99, float(threshold)))
+
+    for i in range(n_docs):
+        vi = tfidf_vecs[i]
+        if not vi:
+            continue
+        for j in range(i + 1, n_docs):
+            vj = tfidf_vecs[j]
+            if not vj:
+                continue
+            # Nhân vô hướng trên vector ít phần tử hơn để tối ưu tốc độ
+            small, large = (vi, vj) if len(vi) <= len(vj) else (vj, vi)
+            dot = sum(val * large[k] for k, val in small.items() if k in large)
+            sim = min(1.0, max(0.0, dot))
+            if sim >= clamped_thresh:
+                shared_words = len(word_sets[i].intersection(word_sets[j]))
+                sim_pct = round(sim * 100.0, 1)
+                is_crit = sim >= 0.90
+                reason = (
+                    "Trùng khớp gần như hoàn toàn — nghi vấn sao chép trực tiếp hoặc dùng chung 1 đầu ra AI."
+                    if is_crit
+                    else "Độ tương đồng cấu trúc & từ vựng cao bất thường giữa 2 bài nộp."
+                )
+                pairs.append({
+                    "scan_id_a": docs[i].get("scan_id"),
+                    "student_a": docs[i].get("student_label") or docs[i].get("filename") or f"Bài #{i + 1}",
+                    "title_a": docs[i].get("filename") or "",
+                    "scan_id_b": docs[j].get("scan_id"),
+                    "student_b": docs[j].get("student_label") or docs[j].get("filename") or f"Bài #{j + 1}",
+                    "title_b": docs[j].get("filename") or "",
+                    "similarity": round(sim, 4),
+                    "similarity_pct": sim_pct,
+                    "shared_word_count": shared_words,
+                    "level": "critical" if is_crit else "high",
+                    "reason": reason,
+                })
+
+    pairs.sort(key=lambda p: p["similarity"], reverse=True)
+    return pairs[:60]
+
+
+# ==============================================================================
+# XUẤT EXCEL (.XLSX) & CSV CHO NHẬT KÝ LỊCH SỬ CÁ NHÂN ĐANG LỌC (ĐỢT 3)
+# ==============================================================================
+
+REVIEW_STATUS_EXPORT_VI = {
+    "approved": "Đạt yêu cầu",
+    "revise": "Cần chỉnh sửa",
+    "interview": "Yêu cầu giải trình",
+    "": "Chưa duyệt",
+}
+
+
+def generate_history_csv_bytes(items: List[Dict[str, Any]]) -> bytes:
+    """Xuất danh sách lịch sử thẩm định đang lọc ra CSV chuẩn UTF-8 BOM (chống Formula Injection)."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "STT",
+        "Mã ID",
+        "Mã chứng thực",
+        "Thời gian",
+        "Tên tài liệu / Tệp",
+        "Lớp học phần",
+        "Người nộp",
+        "Ngôn ngữ",
+        "Số từ",
+        "Kết luận",
+        "Xác suất AI (%)",
+        "Trạng thái duyệt",
+        "Nhận xét Giảng viên",
+        "Anti-Bypass",
+        "Đã ghim",
+    ])
+
+    for idx, it in enumerate(items or [], start=1):
+        lang_txt = "Tiếng Việt" if it.get("language") == "vi" else "Tiếng Anh"
+        verdict_txt = "AI-Generated" if it.get("verdict") == "AI-generated" else "Người viết"
+        review_txt = REVIEW_STATUS_EXPORT_VI.get(str(it.get("review_status") or ""), "Chưa duyệt")
+        bypass_txt = "Có cảnh báo" if it.get("has_bypass_warning") else "Không"
+        pin_txt = "Có" if it.get("is_pinned") else "Không"
+        audit_code = it.get("audit_code") or auth.compute_audit_code(
+            scan_id=int(it.get("id", 0)),
+            ai_probability=float(it.get("ai_probability", 0.0)),
+            word_count=int(it.get("word_count", 0)),
+        )
+        writer.writerow([
+            idx,
+            f"#{it.get('id', '')}",
+            audit_code,
+            it.get("timestamp", ""),
+            _escape_spreadsheet_cell(it.get("title") or ""),
+            _escape_spreadsheet_cell(it.get("class_code") or ""),
+            _escape_spreadsheet_cell(it.get("author_name") or "Khách"),
+            lang_txt,
+            int(it.get("word_count") or 0),
+            verdict_txt,
+            f"{float(it.get('ai_probability') or 0.0) * 100:.1f}%",
+            review_txt,
+            _escape_spreadsheet_cell(it.get("teacher_note") or ""),
+            bypass_txt,
+            pin_txt,
+        ])
+
+    return ("\ufeff" + output.getvalue()).encode("utf-8")
+
+
+def generate_history_excel_bytes(
+    items: List[Dict[str, Any]],
+    user_label: str = "Người dùng",
+    filter_summary: str = "Toàn bộ danh sách đang hiển thị",
+) -> bytes:
+    """Sinh tệp Excel (.xlsx) gồm 2 sheet cho Nhật ký thẩm định cá nhân đang lọc."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Nhat_Ky_Tham_Dinh"
+
+    title_font = Font(name="Arial", size=13, bold=True, color="0F172A")
+    meta_font = Font(name="Arial", size=10, italic=True, color="475569")
+    header_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Arial", size=10, color="1E293B")
+    bold_font = Font(name="Arial", size=10, bold=True, color="0F172A")
+
+    header_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    fill_ai = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    fill_human = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    fill_pin = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+
+    thin = Side(style="thin", color="CBD5E1")
+    border_all = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    total = len(items or [])
+    ai_cnt = sum(1 for it in (items or []) if it.get("verdict") == "AI-generated")
+    bypass_cnt = sum(1 for it in (items or []) if it.get("has_bypass_warning"))
+    pinned_cnt = sum(1 for it in (items or []) if it.get("is_pinned"))
+    avg_ai = round(
+        (sum(float(it.get("ai_probability") or 0.0) for it in (items or [])) / total) * 100.0, 1
+    ) if total > 0 else 0.0
+
+    ws.merge_cells("A1:O1")
+    ws["A1"] = "NHẬT KÝ KIỂM ĐỊNH VĂN BẢN — VERITEXT AI"
+    ws["A1"].font = title_font
+    ws.row_dimensions[1].height = 26
+
+    ws.merge_cells("A2:O2")
+    ws["A2"] = (
+        f"Tài khoản xuất: {user_label}  |  Thời điểm: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  |  "
+        f"Tổng số bài: {total} (AI: {ai_cnt} · TB {avg_ai}% AI · Anti-Bypass: {bypass_cnt} · Đã ghim: {pinned_cnt})  |  "
+        f"Bộ lọc: {filter_summary}"
+    )
+    ws["A2"].font = meta_font
+    ws.row_dimensions[2].height = 20
+
+    headers = [
+        "STT", "Mã ID", "Mã chứng thực", "Thời gian", "Tên tài liệu / Tệp",
+        "Lớp học phần", "Người nộp", "Ngôn ngữ", "Số từ", "Kết luận",
+        "Xác suất AI (%)", "Trạng thái duyệt", "Nhận xét Giảng viên", "Anti-Bypass", "Đã ghim",
+    ]
+    ws.row_dimensions[4].height = 24
+    for col_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=4, column=col_idx, value=h)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border_all
+
+    for idx, it in enumerate(items or [], start=1):
+        r_idx = 4 + idx
+        is_ai = it.get("verdict") == "AI-generated"
+        lang_txt = "Tiếng Việt" if it.get("language") == "vi" else "Tiếng Anh"
+        verdict_txt = "AI-Generated" if is_ai else "Người viết"
+        review_txt = REVIEW_STATUS_EXPORT_VI.get(str(it.get("review_status") or ""), "Chưa duyệt")
+        bypass_txt = "Có cảnh báo" if it.get("has_bypass_warning") else "Không"
+        pin_txt = "Đã ghim" if it.get("is_pinned") else ""
+        audit_code = it.get("audit_code") or auth.compute_audit_code(
+            scan_id=int(it.get("id", 0)),
+            ai_probability=float(it.get("ai_probability", 0.0)),
+            word_count=int(it.get("word_count", 0)),
+        )
+        vals = [
+            idx,
+            f"#{it.get('id', '')}",
+            audit_code,
+            it.get("timestamp", ""),
+            _escape_spreadsheet_cell(it.get("title") or ""),
+            _escape_spreadsheet_cell(it.get("class_code") or ""),
+            _escape_spreadsheet_cell(it.get("author_name") or "Khách"),
+            lang_txt,
+            int(it.get("word_count") or 0),
+            verdict_txt,
+            round(float(it.get("ai_probability") or 0.0) * 100.0, 1),
+            review_txt,
+            _escape_spreadsheet_cell(it.get("teacher_note") or ""),
+            bypass_txt,
+            pin_txt,
+        ]
+        ws.row_dimensions[r_idx].height = 20
+        for col_idx, val in enumerate(vals, start=1):
+            cell = ws.cell(row=r_idx, column=col_idx, value=val)
+            cell.font = bold_font if col_idx in (2, 10, 11) else body_font
+            cell.border = border_all
+            if col_idx in (10, 11):
+                cell.fill = fill_ai if is_ai else fill_human
+            elif col_idx == 15 and it.get("is_pinned"):
+                cell.fill = fill_pin
+            cell.alignment = Alignment(
+                horizontal="center" if col_idx in (1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 14, 15) else "left",
+                vertical="center",
+            )
+            if col_idx == 11:
+                cell.number_format = '0.0"%"'
+
+    col_widths = [6, 9, 22, 19, 34, 15, 22, 13, 9, 14, 15, 18, 36, 14, 11]
+    for col_idx, w in enumerate(col_widths, start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = w
+    ws.freeze_panes = "A5"
+
+    # Sheet 2: Tóm tắt thống kê theo bộ lọc
+    ws2 = wb.create_sheet(title="Thong_Ke_Loc")
+    stats_rows = [
+        ("TỔNG HỢP THỐNG KÊ DANH SÁCH LỊCH SỬ", ""),
+        ("Tài khoản xuất báo cáo", user_label),
+        ("Bộ lọc đang áp dụng", filter_summary),
+        ("Thời điểm xuất", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        ("Tổng số bài viết", total),
+        ("Số bài kết luận AI-Generated", ai_cnt),
+        ("Số bài kết luận Người viết", total - ai_cnt),
+        ("Xác suất AI trung bình (%)", avg_ai),
+        ("Số bài có cảnh báo Anti-Bypass", bypass_cnt),
+        ("Số bài đã ghim quan trọng", pinned_cnt),
+    ]
+    for r_idx, (k, v) in enumerate(stats_rows, start=1):
+        c1 = ws2.cell(row=r_idx, column=1, value=k)
+        c2 = ws2.cell(row=r_idx, column=2, value=v)
+        if r_idx == 1:
+            ws2.merge_cells("A1:B1")
+            c1.font = title_font
+        else:
+            c1.font = bold_font
+            c2.font = body_font
+            c1.border = border_all
+            c2.border = border_all
+    ws2.column_dimensions["A"].width = 36
+    ws2.column_dimensions["B"].width = 44
 
     buf = io.BytesIO()
     wb.save(buf)

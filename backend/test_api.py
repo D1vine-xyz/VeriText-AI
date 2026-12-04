@@ -963,6 +963,188 @@ class TestDetectionAPI(unittest.TestCase):
                 self.client.delete(f"/api/v1/history/{created_scan_id}", headers=t_headers)
             self.client.put("/api/v1/auth/preferences", json=orig_prefs, headers=t_headers)
 
+    def test_20_section_breakdown_readability_and_compare_api(self):
+        """Kiểm tra Đợt 2: Bản đồ Chương/Mục, Đọc hiểu/Trích dẫn, POST /api/v1/compare (văn bản + lịch sử + RBAC)."""
+        t_token = self.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+        s_token = self.client.post("/api/v1/auth/login", json={
+            "email": "sinhvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+
+        t_headers = {"Authorization": f"Bearer {t_token}"}
+        s_headers = {"Authorization": f"Bearer {s_token}"}
+        created_ids = []
+
+        try:
+            # 1. Quét bài dài nhiều chương có trích dẫn học thuật
+            multi_sec_text = (
+                "1. Cơ sở lý thuyết\n"
+                "Trí tuệ nhân tạo đang đóng vai trò then chốt trong bối cảnh chuyển đổi số giáo dục hiện nay [1]. "
+                "Không thể phủ nhận rằng các mô hình ngôn ngữ lớn (Vaswani et al., 2017) mang lại nhiều lợi ích vượt trội.\n"
+                "2. Thực nghiệm\n"
+                "Chiều nay nhóm mình ngồi phòng lab chạy thử 30 bài nộp thật của lớp K16 và đo thời gian xử lý từng mẫu. "
+                "Kết quả thực tế (Nguyễn, 2024) cho thấy tốc độ trên GPU ổn định và không bị tràn bộ nhớ."
+            )
+            r1 = self.client.post("/api/v1/detect/web", json={
+                "text": multi_sec_text,
+                "threshold": 0.5,
+                "title": "Bài tiểu luận nhiều chương Đợt 2",
+            }, headers=t_headers)
+            self.assertEqual(r1.status_code, 200)
+            d1 = r1.json()
+            created_ids.append(d1["scan_id"])
+
+            self.assertGreaterEqual(len(d1.get("section_breakdown", [])), 2)
+            read_rep = d1.get("readability_report") or {}
+            self.assertGreaterEqual(read_rep.get("citation_count", 0), 3)
+            self.assertIn("[1]", read_rep.get("citation_samples", []))
+
+            # 2. Quét bản thứ 2 tự viết hoàn toàn của Giảng viên
+            r2 = self.client.post("/api/v1/detect/web", json={
+                "text": (
+                    "Hôm qua cả nhóm họp lại ngoài thư viện để sửa toàn bộ phần lý thuyết bằng lời văn tự diễn đạt. "
+                    "Mình bỏ hết các câu mở đầu khuôn mẫu và thêm bảng số liệu đo thực tế từ máy cá nhân."
+                ),
+                "threshold": 0.5,
+                "title": "Bài sửa lần 2 Đợt 2",
+            }, headers=t_headers)
+            self.assertEqual(r2.status_code, 200)
+            d2 = r2.json()
+            created_ids.append(d2["scan_id"])
+
+            # 3. So sánh 2 lượt quét từ Lịch sử (Giảng viên) -> 200 OK
+            cmp_hist = self.client.post("/api/v1/compare", json={
+                "old_scan_id": d1["scan_id"],
+                "new_scan_id": d2["scan_id"],
+                "threshold": 0.5,
+            }, headers=t_headers)
+            self.assertEqual(cmp_hist.status_code, 200)
+            ch_data = cmp_hist.json()
+            self.assertTrue(ch_data["success"])
+            self.assertEqual(ch_data["old_meta"]["scan_id"], d1["scan_id"])
+            self.assertEqual(ch_data["new_meta"]["scan_id"], d2["scan_id"])
+            self.assertIsInstance(ch_data["comparison"]["diff_items"], list)
+
+            # 4. RBAC: Sinh viên KHÔNG được so sánh bài riêng của Giảng viên -> 404
+            cmp_rbac = self.client.post("/api/v1/compare", json={
+                "old_scan_id": d1["scan_id"],
+                "new_scan_id": d2["scan_id"],
+            }, headers=s_headers)
+            self.assertEqual(cmp_rbac.status_code, 404)
+
+            # 5. So sánh 2 đoạn văn bản dán trực tiếp -> 200 OK & phản ánh mức giảm % AI
+            cmp_text = self.client.post("/api/v1/compare", json={
+                "old_text": (
+                    "Trí tuệ nhân tạo đang đóng vai trò then chốt trong bối cảnh chuyển đổi số hiện nay. "
+                    "Không thể phủ nhận rằng công nghệ này mang lại nhiều lợi ích vượt trội cho giáo dục."
+                ),
+                "new_text": (
+                    "Sáng nay mình đi khảo sát thực tế ở lớp K16, thấy mấy bạn toàn tự ghi chép tay rồi gõ lại báo cáo. "
+                    "Nhóm cũng tự viết code đo thời gian chạy trên máy laptop chứ không chép mẫu trên mạng."
+                ),
+                "threshold": 0.5,
+            }, headers=s_headers)
+            self.assertEqual(cmp_text.status_code, 200)
+            ct = cmp_text.json()["comparison"]
+            self.assertLess(ct["delta_ai_pct"], 0.0)
+            self.assertGreaterEqual(ct["improved_count"], 1)
+        finally:
+            for sid in created_ids:
+                self.client.delete(f"/api/v1/history/{sid}", headers=t_headers)
+
+    def test_21_cross_student_zip_similarity_and_history_export_api(self):
+        """Kiểm tra Đợt 3: Chấm .ZIP phát hiện trùng lặp chéo (>=75%), lọc ngày/ghim & Xuất Excel/CSV Lịch sử cá nhân."""
+        import zipfile
+        from datetime import date
+        from openpyxl import load_workbook
+
+        t_token = self.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+        t_headers = {"Authorization": f"Bearer {t_token}"}
+
+        copied_essay = (
+            "Trí tuệ nhân tạo đang đóng vai trò then chốt trong đổi mới phương pháp giảng dạy đại học hiện nay. "
+            "Hệ thống kiểm định văn bản học thuật song ngữ hỗ trợ giảng viên rà soát bài tiểu luận minh bạch và công bằng."
+        )
+        unique_essay = (
+            "Tuần này mình thực hành cấu hình định tuyến động OSPF giữa bốn thiết bị mạng trên phòng lab tầng ba. "
+            "Lúc đầu bị sai subnet mask ở cổng nối trung gian nhưng sửa xong thì ping thông suốt tất cả các phân mạng."
+        )
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("22110011_Nguyen_A.txt", copied_essay.encode("utf-8"))
+            zf.writestr("22110012_Tran_B.txt", (copied_essay + " Xin cảm ơn.").encode("utf-8"))
+            zf.writestr("22110013_Le_C.txt", unique_essay.encode("utf-8"))
+
+        batch_id = None
+        scan_ids = []
+        try:
+            # 1. Chấm lớp .ZIP -> phát hiện đúng 1 cặp trùng lặp chéo (>= 75%)
+            res = self.client.post(
+                "/api/v1/classroom/batch-scan",
+                data={
+                    "batch_name": "Đợt test Trùng lặp Chéo Đợt 3",
+                    "class_code": "SE347-K16",
+                    "threshold": "0.5",
+                    "strictness_preset": "balanced",
+                },
+                files=[("files", ("test_sim_class.zip", io.BytesIO(zip_buf.getvalue()), "application/zip"))],
+                headers=t_headers,
+            )
+            self.assertEqual(res.status_code, 200)
+            batch = res.json()["batch"]
+            batch_id = batch["id"]
+            scan_ids = [s["scan_id"] for s in batch.get("submissions", [])]
+
+            self.assertEqual(batch["class_code"], "SE347-K16")
+            self.assertEqual(batch["similarity_pair_count"], 1)
+            self.assertGreaterEqual(batch["similarity_pairs"][0]["similarity_pct"], 85.0)
+
+            # 2. Xuất Excel lớp học phải có Sheet 3 Canh_Bao_Trung_Lap
+            b_xlsx = self.client.get(f"/api/v1/classroom/batches/{batch_id}/export?format=xlsx", headers=t_headers)
+            self.assertEqual(b_xlsx.status_code, 200)
+            wb_b = load_workbook(io.BytesIO(b_xlsx.content))
+            self.assertIn("Canh_Bao_Trung_Lap", wb_b.sheetnames)
+
+            # 3. Ghim 1 bài trong đợt, lọc theo pinned_only + date_from/date_to
+            first_sid = scan_ids[0]
+            pin_r = self.client.patch(f"/api/v1/history/{first_sid}/pin", json={"is_pinned": True}, headers=t_headers)
+            self.assertEqual(pin_r.status_code, 200)
+
+            today_str = date.today().strftime("%Y-%m-%d")
+            hist_f = self.client.get(
+                f"/api/v1/history?pinned_only=true&class_code=SE347-K16&date_from={today_str}&date_to={today_str}",
+                headers=t_headers,
+            )
+            self.assertEqual(hist_f.status_code, 200)
+            self.assertTrue(any(it["id"] == first_sid and it["is_pinned"] for it in hist_f.json()["history"]))
+
+            # 4. Xuất Excel & CSV cho Lịch sử đang lọc
+            exp_xlsx = self.client.get(
+                f"/api/v1/history/export?format=xlsx&pinned_only=true&class_code=SE347-K16&date_from={today_str}&date_to={today_str}",
+                headers=t_headers,
+            )
+            self.assertEqual(exp_xlsx.status_code, 200)
+            wb_h = load_workbook(io.BytesIO(exp_xlsx.content))
+            self.assertIn("Nhat_Ky_Tham_Dinh", wb_h.sheetnames)
+            self.assertIn("Thong_Ke_Loc", wb_h.sheetnames)
+
+            exp_csv = self.client.get(
+                f"/api/v1/history/export?format=csv&pinned_only=true&class_code=SE347-K16",
+                headers=t_headers,
+            )
+            self.assertEqual(exp_csv.status_code, 200)
+            self.assertTrue(exp_csv.content.startswith(b"\xef\xbb\xbf"))
+            self.assertIn(f"#{first_sid}", exp_csv.content.decode("utf-8-sig"))
+        finally:
+            if batch_id:
+                self.client.delete(f"/api/v1/classroom/batches/{batch_id}", headers=t_headers)
+            for sid in scan_ids:
+                self.client.delete(f"/api/v1/history/{sid}", headers=t_headers)
+
 
 if __name__ == "__main__":
     unittest.main()

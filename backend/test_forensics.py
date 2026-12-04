@@ -161,6 +161,57 @@ class TestTextForensics(unittest.TestCase):
         self.assertGreaterEqual(len(tips), 1)
         self.assertTrue(any("Câu #1" in t["detail"] for t in tips))
 
+    def test_10_section_breakdown_readability_and_version_diff(self):
+        """Kiểm tra Đợt 2: Bản đồ AI theo Chương/Mục, Thống kê Đọc hiểu/Trích dẫn & So sánh 2 phiên bản."""
+        # 1. Section Breakdown
+        sents = [
+            {"sentence": "1. Cơ sở lý thuyết", "ai_probability": 0.05, "highlight_color": "green", "word_count": 4},
+            {"sentence": "Trí tuệ nhân tạo đóng vai trò then chốt trong bối cảnh chuyển đổi số hiện nay.", "ai_probability": 0.94, "highlight_color": "red", "word_count": 16},
+            {"sentence": "2. Thực nghiệm", "ai_probability": 0.05, "highlight_color": "green", "word_count": 3},
+            {"sentence": "Nhóm mình chạy thử 30 lần trên RTX 3050 và ghi lại độ trễ từng đợt.", "ai_probability": 0.08, "highlight_color": "green", "word_count": 16},
+        ]
+        sections = tfx.analyze_section_breakdown(sents, threshold=0.5)
+        self.assertEqual(len(sections), 2)
+        self.assertEqual(sections[0]["risk_level"], "high")
+        self.assertGreater(sections[0]["ai_probability"], 0.9)
+        self.assertEqual(sections[1]["risk_level"], "safe")
+        self.assertLess(sections[1]["ai_probability"], 0.2)
+
+        # 2. Readability & Citations
+        essay = (
+            "Mô hình Transformer [1] do Vaswani et al. (2017) đề xuất đã thay đổi hoàn toàn xử lý ngôn ngữ tự nhiên. "
+            "Tại Việt Nam, các nghiên cứu gần đây (Nguyễn, 2023) cũng chứng minh hiệu quả vượt trội của PhoBERT [2, 3]."
+        )
+        read_rep = tfx.analyze_readability_and_citations(essay, sents, threshold=0.5)
+        self.assertGreaterEqual(read_rep["citation_count"], 4)
+        self.assertIn("[1]", read_rep["citation_samples"])
+        self.assertEqual(read_rep["high_risk_sentence_count"], 1)
+        self.assertTrue(read_rep["reading_time_label"])
+
+        # 3. Version Diff & AI Reduction Tracker
+        old_sents = [
+            {"sentence": "Trí tuệ nhân tạo đóng vai trò then chốt.", "ai_probability": 0.92, "highlight_color": "red"},
+            {"sentence": "Câu này vẫn giữ nguyên để kiểm tra.", "ai_probability": 0.85, "highlight_color": "red"},
+        ]
+        new_sents = [
+            {"sentence": "Nhóm tự khảo sát 40 bạn sinh viên và thấy kết quả khác rõ.", "ai_probability": 0.12, "highlight_color": "green"},
+            {"sentence": "Câu này vẫn giữ nguyên để kiểm tra.", "ai_probability": 0.85, "highlight_color": "red"},
+        ]
+        diff = tfx.compare_document_versions(
+            old_sentences=old_sents,
+            new_sentences=new_sents,
+            old_ai_prob=0.88,
+            new_ai_prob=0.45,
+            old_word_count=16,
+            new_word_count=22,
+            threshold=0.5,
+        )
+        self.assertLess(diff["delta_ai_pct"], -40.0)
+        self.assertEqual(diff["summary_tone"], "improved")
+        self.assertEqual(diff["improved_count"], 1)
+        self.assertEqual(diff["remaining_risk_count"], 1)
+        self.assertEqual(diff["word_delta"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()

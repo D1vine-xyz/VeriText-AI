@@ -205,6 +205,7 @@ def init_db(force: bool = False):
             ("bypass_count", "INT NOT NULL DEFAULT 0"),
             ("avg_ai_probability", "FLOAT NOT NULL DEFAULT 0.0"),
             ("class_code", "NVARCHAR(60) NULL"),
+            ("similarity_report", "NVARCHAR(MAX) NULL"),
         ]:
             cursor.execute(f"""
                 IF COL_LENGTH('classroom_batches', '{col_name}') IS NULL
@@ -1151,6 +1152,8 @@ def get_history(
     class_code: Optional[str] = None,
     review_status: Optional[str] = None,
     pinned_only: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Truy xuất danh sách lịch sử thẩm định theo phân quyền RBAC kết hợp tìm kiếm & lọc đa tiêu chí:
@@ -1227,6 +1230,14 @@ def get_history(
 
         if pinned_only:
             conditions.append("h.is_pinned = 1")
+
+        # Lọc theo khoảng thời gian (YYYY-MM-DD) an toàn bằng parameterized query
+        if date_from and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_from.strip()):
+            conditions.append("h.created_at >= TRY_CONVERT(DATETIME2, ?)")
+            params.append(f"{date_from.strip()} 00:00:00")
+        if date_to and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_to.strip()):
+            conditions.append("h.created_at <= TRY_CONVERT(DATETIME2, ?)")
+            params.append(f"{date_to.strip()} 23:59:59.999")
 
         where_sql = (" WHERE " + " AND ".join(conditions)) if conditions else ""
         query = (
@@ -1645,8 +1656,10 @@ def finalize_classroom_batch(
     safe_count: int,
     bypass_count: int,
     avg_ai_probability: float,
+    similarity_pairs: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
-    """Cập nhật số liệu thống kê tổng hợp sau khi quét xong toàn bộ các tệp của lớp."""
+    """Cập nhật số liệu thống kê tổng hợp và báo cáo trùng lặp chéo sau khi quét xong toàn bộ các tệp của lớp."""
+    sim_json = json.dumps(similarity_pairs or [], ensure_ascii=False)
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
@@ -1656,7 +1669,8 @@ def finalize_classroom_batch(
                 moderate_risk_count = ?,
                 safe_count = ?,
                 bypass_count = ?,
-                avg_ai_probability = ?
+                avg_ai_probability = ?,
+                similarity_report = ?
             WHERE id = ?;
         """, (
             int(total_files),
@@ -1665,9 +1679,22 @@ def finalize_classroom_batch(
             int(safe_count),
             int(bypass_count),
             round(float(avg_ai_probability), 4),
+            sim_json,
             int(batch_id),
         ))
         conn.commit()
+
+
+def _parse_similarity_report(raw_val: Any) -> List[Dict[str, Any]]:
+    if not raw_val:
+        return []
+    if isinstance(raw_val, list):
+        return raw_val
+    try:
+        parsed = json.loads(raw_val)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
 
 
 def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> List[Dict[str, Any]]:
@@ -1677,7 +1704,7 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
         base_sql = """
             SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                    b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                   b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
+                   b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code, b.similarity_report
             FROM classroom_batches b
             LEFT JOIN users u ON b.teacher_id = u.id
         """
@@ -1694,6 +1721,7 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
         rows = cursor.fetchall()
         batches = []
         for r in rows:
+            sim_pairs = _parse_similarity_report(r[12])
             batches.append({
                 "id": r[0],
                 "teacher_id": r[1],
@@ -1707,19 +1735,20 @@ def get_classroom_batches(teacher_id: Optional[int] = None, limit: int = 30) -> 
                 "avg_ai_probability": round(float(r[9] or 0.0), 4),
                 "created_at": r[10].strftime("%Y-%m-%d %H:%M:%S") if r[10] else "",
                 "class_code": r[11] or "",
+                "similarity_pair_count": len(sim_pairs),
             })
         return batches
 
 
 def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """Lấy thông tin tổng quan đợt chấm kèm danh sách bài sinh viên (có kiểm tra chủ sở hữu chống IDOR)."""
+    """Lấy thông tin tổng quan đợt chấm kèm danh sách bài sinh viên & báo cáo trùng lặp chéo (chống IDOR)."""
     with get_connection() as conn:
         cursor = conn.cursor()
         if teacher_id is not None:
             cursor.execute("""
                 SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                        b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
+                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code, b.similarity_report
                 FROM classroom_batches b
                 LEFT JOIN users u ON b.teacher_id = u.id
                 WHERE b.id = ? AND b.teacher_id = ?;
@@ -1728,7 +1757,7 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
             cursor.execute("""
                 SELECT b.id, b.teacher_id, u.full_name as teacher_name, b.batch_name,
                        b.total_files, b.high_risk_count, b.moderate_risk_count, b.safe_count,
-                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code
+                       b.bypass_count, b.avg_ai_probability, b.created_at, b.class_code, b.similarity_report
                 FROM classroom_batches b
                 LEFT JOIN users u ON b.teacher_id = u.id
                 WHERE b.id = ?;
@@ -1770,6 +1799,7 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
                 "created_at": s[15].strftime("%Y-%m-%d %H:%M:%S") if s[15] else "",
             })
 
+        sim_pairs = _parse_similarity_report(b[12])
         return {
             "id": b[0],
             "teacher_id": b[1],
@@ -1783,6 +1813,8 @@ def get_classroom_batch_detail(batch_id: int, teacher_id: Optional[int] = None) 
             "avg_ai_probability": round(float(b[9] or 0.0), 4),
             "created_at": b[10].strftime("%Y-%m-%d %H:%M:%S") if b[10] else "",
             "class_code": b[11] or "",
+            "similarity_pairs": sim_pairs,
+            "similarity_pair_count": len(sim_pairs),
             "submissions": submissions,
         }
 

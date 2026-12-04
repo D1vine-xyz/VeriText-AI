@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.27">
+  <link rel="stylesheet" href="/static/style.css?v=3.29">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
@@ -357,6 +357,7 @@
         </div>
 
         <div class="drawer-quick-links">
+          <button type="button" id="btn-sb-open-compare" class="btn-drawer-secondary">So sánh 2 phiên bản bài viết</button>
           <button type="button" id="btn-sb-goto-verify" class="btn-drawer-secondary">Xác thực mã PDF QR</button>
           <button type="button" id="btn-sb-goto-action" class="btn-drawer-secondary">Mở Chấm bài lớp (.ZIP)</button>
         </div>
@@ -542,6 +543,11 @@
               </div>
             </div>
 
+            <button id="btn-open-compare" class="btn-action-pill" type="button" title="So sánh mức giảm % AI giữa Bản nháp cũ và Bản chỉnh sửa mới">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>
+              <span>So sánh 2 bản</span>
+            </button>
+
             <button id="btn-clear" class="btn-text-only text-danger btn-clear-clean" type="button" title="Xóa trắng nội dung">
               <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
               <span>Xóa</span>
@@ -670,6 +676,32 @@
           </div>
         </div>
 
+        <!-- Readability & Academic Citation Inspector Strip -->
+        <div id="readability-metrics-strip" class="readability-strip hidden">
+          <div class="readability-grid">
+            <div class="readability-cell">
+              <span class="readability-label">Thời gian đọc</span>
+              <strong id="read-time-val" class="readability-val">--</strong>
+            </div>
+            <div class="readability-cell">
+              <span class="readability-label">Độ dài câu TB</span>
+              <strong id="read-avg-sent-val" class="readability-val">--</strong>
+            </div>
+            <div class="readability-cell">
+              <span class="readability-label">Trích dẫn học thuật</span>
+              <strong id="read-citations-val" class="readability-val">0</strong>
+            </div>
+            <div class="readability-cell">
+              <span class="readability-label">Câu rủi ro cao</span>
+              <strong id="read-high-risk-val" class="readability-val">0</strong>
+            </div>
+          </div>
+          <div id="readability-citations-wrap" class="readability-citations-wrap hidden">
+            <span class="readability-cite-title">Mẫu trích dẫn phát hiện:</span>
+            <div id="readability-citations-row" class="readability-citations-row"></div>
+          </div>
+        </div>
+
         <!-- Explainable AI (XAI) Linguistic Evidence Box -->
         <div id="xai-evidence-box" class="xai-evidence-box hidden">
           <div class="xai-header">
@@ -707,6 +739,18 @@
             <div id="xai-cliches-row" class="xai-cliches-row"></div>
           </div>
           <ul id="xai-bullets-list" class="xai-bullets-list"></ul>
+        </div>
+
+        <!-- Section-by-Section AI Breakdown (Auto-visible for multi-section essays/theses) -->
+        <div id="section-breakdown-card" class="section-breakdown-card hidden">
+          <div class="section-breakdown-head">
+            <div>
+              <h4>Bản đồ Tỷ lệ AI theo từng Chương / Mục</h4>
+              <p>Tách điểm AI riêng cho từng phần giúp phát hiện đoạn tự viết xen kẽ đoạn dùng AI.</p>
+            </div>
+            <span id="section-breakdown-count" class="role-class-pill">0 mục</span>
+          </div>
+          <div id="section-breakdown-list" class="section-breakdown-list"></div>
         </div>
 
         <!-- Ensemble / Model Breakdown -->
@@ -1082,6 +1126,22 @@
                 <span class="batch-kpi-label">Ký tự bất thường</span>
                 <strong id="bkpi-bypass">0</strong>
               </div>
+              <div class="batch-kpi-box kpi-sim">
+                <span class="batch-kpi-label">Trùng lặp chéo</span>
+                <strong id="bkpi-similarity">0</strong>
+              </div>
+            </div>
+
+            <!-- Cross-Student Similarity Warning Card (Auto-visible when pairs >= 75% found) -->
+            <div id="batch-similarity-card" class="batch-similarity-card hidden">
+              <div class="batch-similarity-head">
+                <div>
+                  <h4>Cảnh báo Trùng lặp Chéo nội bộ Lớp học (&ge; 75%)</h4>
+                  <p>Phát hiện các cặp bài nộp có cấu trúc &amp; từ vựng tương đồng bất thường (chép bài nhau hoặc dùng chung 1 prompt AI).</p>
+                </div>
+                <span id="batch-similarity-count" class="review-status-pill status-interview">0 cặp</span>
+              </div>
+              <div id="batch-similarity-list" class="batch-similarity-list"></div>
             </div>
 
             <div id="batch-skipped-box" class="filter-info-banner hidden">
@@ -1161,7 +1221,21 @@
         <div class="history-card-box">
           <div class="history-card-header">
             <h3>Nhật Ký Các Lần Thẩm Định (Microsoft SQL Server 2022 - VeriTextAI)</h3>
-            <button id="btn-refresh-history" class="btn-action-pill" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> <span>Làm mới</span></button>
+            <div class="history-header-actions">
+              <button id="btn-history-export-xlsx" class="btn-action-pill" type="button" title="Xuất danh sách đang lọc ra tệp Excel (.XLSX)">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Xuất Excel</span>
+              </button>
+              <button id="btn-history-export-csv" class="btn-action-pill" type="button" title="Xuất danh sách đang lọc ra tệp CSV chuẩn UTF-8">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span>CSV</span>
+              </button>
+              <button id="btn-history-compare" class="btn-action-pill" type="button" title="So sánh 2 lượt quét trong Lịch sử">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></svg>
+                <span>So sánh 2 bản</span>
+              </button>
+              <button id="btn-refresh-history" class="btn-action-pill" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> <span>Làm mới</span></button>
+            </div>
           </div>
           <div class="history-filter-toolbar">
             <input type="text" id="hist-search-input" class="auth-input hist-search-input" placeholder="Tìm theo tên tài liệu, sinh viên hoặc mã #ID...">
@@ -1178,10 +1252,33 @@
               <option value="AI-generated">Do AI sinh</option>
               <option value="Human-written">Do Người viết</option>
             </select>
-            <label class="filter-checkbox-label hist-bypass-chk">
-              <input type="checkbox" id="hist-filter-bypass">
-              <span>Chỉ bài có ký tự bất thường</span>
-            </label>
+            <select id="hist-filter-review" class="auth-input hist-select">
+              <option value="">Mọi trạng thái duyệt</option>
+              <option value="approved">Đạt yêu cầu</option>
+              <option value="revise">Cần chỉnh sửa</option>
+              <option value="interview">Yêu cầu giải trình</option>
+              <option value="unreviewed">Chưa đánh giá</option>
+            </select>
+          </div>
+          <div class="history-filter-toolbar history-filter-row2">
+            <div class="hist-date-range">
+              <label for="hist-date-from">Từ ngày</label>
+              <input type="date" id="hist-date-from" class="auth-input hist-date-input">
+              <span class="hist-date-sep">→</span>
+              <label for="hist-date-to">Đến ngày</label>
+              <input type="date" id="hist-date-to" class="auth-input hist-date-input">
+            </div>
+            <div class="hist-checks-inline">
+              <label class="filter-checkbox-label hist-bypass-chk">
+                <input type="checkbox" id="hist-filter-bypass">
+                <span>Chỉ bài có ký tự bất thường</span>
+              </label>
+              <label class="filter-checkbox-label hist-pin-chk">
+                <input type="checkbox" id="hist-filter-pinned">
+                <span>Chỉ bài đã ghim</span>
+              </label>
+              <button type="button" id="btn-reset-hist-filters" class="auth-inline-link hidden">Xóa bộ lọc</button>
+            </div>
           </div>
           <div class="table-wrapper">
             <table class="data-table">
@@ -1658,6 +1755,112 @@
     </div>
   </div>
 
+  <!-- ==================================================================== -->
+  <!-- VERSION COMPARE MODAL: SO SÁNH 2 PHIÊN BẢN BÀI VIẾT (DIFF & DELTA)   -->
+  <!-- ==================================================================== -->
+  <div id="compare-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
+    <div class="auth-modal-card compare-modal-card">
+      <div class="auth-modal-header auth-modal-header-clean">
+        <div class="auth-brand-stack">
+          <div class="auth-brand">
+            <img src="/static/logo.png?v=2" alt="VeriText AI" class="brand-logo-sm">
+            <span id="compare-modal-title" class="auth-modal-title">So sánh 2 Phiên bản Bài viết</span>
+          </div>
+          <p class="auth-modal-subtitle">Đối chiếu mức giảm % AI và thay đổi từng câu giữa Bản cũ và Bản sửa mới</p>
+        </div>
+        <button id="btn-close-compare-modal" class="auth-close-btn" type="button" aria-label="Đóng">&times;</button>
+      </div>
+
+      <div class="auth-tabs compare-mode-tabs">
+        <button type="button" id="tab-compare-history" class="auth-tab-btn active">Chọn từ Lịch sử đã quét</button>
+        <button type="button" id="tab-compare-text" class="auth-tab-btn">Dán 2 đoạn văn bản trực tiếp</button>
+      </div>
+
+      <div id="compare-alert" class="auth-alert hidden"></div>
+
+      <!-- Chế độ 1: Chọn 2 lượt quét từ Lịch sử -->
+      <div id="compare-pane-history" class="compare-input-pane">
+        <div class="compare-select-grid">
+          <div class="compare-field">
+            <label for="compare-old-scan">Bản cũ (Lần nộp 1)</label>
+            <select id="compare-old-scan" class="auth-input">
+              <option value="">Đang tải danh sách lịch sử...</option>
+            </select>
+          </div>
+          <button type="button" id="btn-compare-swap-hist" class="btn-compare-swap" title="Hoán đổi Bản cũ và Bản mới" aria-label="Hoán đổi">⇄</button>
+          <div class="compare-field">
+            <label for="compare-new-scan">Bản mới (Lần sửa 2)</label>
+            <select id="compare-new-scan" class="auth-input">
+              <option value="">Đang tải danh sách lịch sử...</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chế độ 2: Dán trực tiếp 2 đoạn văn bản -->
+      <div id="compare-pane-text" class="compare-input-pane hidden">
+        <div class="compare-text-grid">
+          <div class="compare-field">
+            <label for="compare-old-text">Bản nháp cũ</label>
+            <textarea id="compare-old-text" class="compare-textarea" rows="5" placeholder="Dán nội dung bản nháp cũ vào đây..."></textarea>
+          </div>
+          <div class="compare-field">
+            <label for="compare-new-text">Bản chỉnh sửa mới</label>
+            <textarea id="compare-new-text" class="compare-textarea" rows="5" placeholder="Dán nội dung bản đã tự chỉnh sửa vào đây..."></textarea>
+          </div>
+        </div>
+        <div class="compare-text-tools">
+          <button type="button" id="btn-compare-load-sample" class="auth-inline-link">Nạp ví dụ mẫu (Bản AI → Bản đã tự viết lại)</button>
+          <button type="button" id="btn-compare-swap-text" class="auth-inline-link">Hoán đổi 2 bên ⇄</button>
+        </div>
+      </div>
+
+      <div class="compare-action-row">
+        <button type="button" id="btn-run-compare" class="btn-submit-main">
+          <span class="btn-text">Phân tích &amp; Đối chiếu 2 phiên bản</span>
+          <div id="compare-spinner" class="spinner hidden"></div>
+        </button>
+      </div>
+
+      <!-- Kết quả đối chiếu -->
+      <div id="compare-result-area" class="compare-result-area hidden">
+        <div id="compare-verdict-banner" class="compare-verdict-banner"></div>
+
+        <div class="compare-kpi-grid">
+          <div class="compare-kpi-card">
+            <span class="compare-kpi-label">Biến động Xác suất AI</span>
+            <strong id="cmp-kpi-ai-delta" class="compare-kpi-val">--</strong>
+            <span id="cmp-kpi-ai-pair" class="compare-kpi-sub">-- → --</span>
+          </div>
+          <div class="compare-kpi-card">
+            <span class="compare-kpi-label">Thay đổi Độ dài</span>
+            <strong id="cmp-kpi-word-delta" class="compare-kpi-val">--</strong>
+            <span id="cmp-kpi-word-pair" class="compare-kpi-sub">-- → -- từ</span>
+          </div>
+          <div class="compare-kpi-card">
+            <span class="compare-kpi-label">Câu đã cải thiện</span>
+            <strong id="cmp-kpi-improved" class="compare-kpi-val cmp-tone-green">0</strong>
+            <span class="compare-kpi-sub">Giảm dấu hiệu AI</span>
+          </div>
+          <div class="compare-kpi-card">
+            <span class="compare-kpi-label">Câu AI còn tồn đọng</span>
+            <strong id="cmp-kpi-risk" class="compare-kpi-val cmp-tone-red">0</strong>
+            <span class="compare-kpi-sub">Cần tiếp tục rà soát</span>
+          </div>
+        </div>
+
+        <div class="compare-filter-bar" id="compare-diff-filters">
+          <button type="button" class="compare-filter-pill active" data-cmp-filter="all">Tất cả câu</button>
+          <button type="button" class="compare-filter-pill" data-cmp-filter="improved">Đã cải thiện</button>
+          <button type="button" class="compare-filter-pill" data-cmp-filter="risk">Còn dấu hiệu AI</button>
+          <button type="button" class="compare-filter-pill" data-cmp-filter="changed">Thêm / Đã xóa</button>
+        </div>
+
+        <div id="compare-diff-list" class="compare-diff-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Clean Minimalist Footer -->
   <footer class="footer">
     <div class="footer-inner">
@@ -1670,6 +1873,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.25"></script>
+  <script src="/static/app.js?v=3.28"></script>
 </body>
 </html>
