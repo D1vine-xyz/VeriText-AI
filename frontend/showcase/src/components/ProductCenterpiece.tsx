@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { ContentDict, Lang } from "../data/content";
 
@@ -7,7 +8,7 @@ interface ProductCenterpieceProps {
   onChangePreviewLang: (lang: Lang) => void;
 }
 
-export function ProductCenterpiece({
+export const ProductCenterpiece = memo(function ProductCenterpiece({
   t,
   activePreviewLang,
   onChangePreviewLang,
@@ -134,4 +135,4 @@ export function ProductCenterpiece({
       </div>
     </div>
   );
-}
+});

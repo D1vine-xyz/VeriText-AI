@@ -235,10 +235,10 @@ export default function App() {
     { scope: rootRef }
   );
 
-  const handleLangToggle = (nextLang: Lang) => {
+  const handleLangToggle = useCallback((nextLang: Lang) => {
     setLang(nextLang);
     setPreviewLang(nextLang);
-  };
+  }, []);
 
   return (
     <div
@@ -460,7 +460,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* SECTION 3 (CHAPTER B): 3 STICKY STACKING CARDS */}
+        {/* SECTION 3 (CHAPTER B): 4 STICKY STACKING CARDS */}
         <section className="mx-auto max-w-[1380px] px-6 py-20 md:px-14 lg:px-20">
           <div className="mb-14 max-w-3xl">
             <p className="font-mono-hud text-xs uppercase tracking-[0.15em] text-[#666660]">

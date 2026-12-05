@@ -3471,8 +3471,7 @@ function initVerifyCertificateModal() {
     }
 
     if (langParam === "vi" || langParam === "en") {
-      const sampleKey = langParam === "vi" ? "ai-vi" : "ai-en";
-      const sampleBtn = document.querySelector(`.sample-item[data-sample="${sampleKey}"]`);
+      const sampleBtn = langParam === "vi" ? btnSampleAiVi : btnSampleAi;
       if (sampleBtn && textInput && !textInput.value.trim()) {
         sampleBtn.click();
       }

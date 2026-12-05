@@ -88,7 +88,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
     hero: {
       eyebrow: "HỆ THỐNG THẨM ĐỊNH SONG NGỮ ANH — VIỆT",
       h1Lines: ["Chuẩn mực liêm chính", "học thuật."],
-      sub: "Định tuyến tự động PhoBERT v2 & Ensemble 3 PLMs, bóc tách XAI từng câu và chống qua mặt ký tự ẩn.",
+      sub: "Định tuyến tự động PhoBERT v2 & Ensemble 3 PLMs, bóc tách XAI theo chương mục, đối chiếu trùng lặp lớp học và chống qua mặt ký tự ẩn.",
       ctaPrimary: "Mở Phòng Thẩm Định",
       ctaSecondary: "Xem xác thực PDF QR",
     },
@@ -151,31 +151,39 @@ export const CONTENT: Record<Lang, ContentDict> = {
     cases: {
       index: "02 / TÌNH HUỐNG THỰC TẾ",
       title: "Thiết kế cho quy trình chấm bài & bảo vệ đồ án.",
-      desc: "Ba tác vụ cốt lõi chạy hoàn toàn trên hạ tầng nội bộ và lưu vết SQL Server 2022.",
+      desc: "Bốn phân hệ học thuật thực chiến vận hành trên CUDA GPU nội bộ và đồng bộ bền vững với SQL Server 2022.",
       items: [
         {
           num: "01",
-          tag: "CHẤM LỚP HÀNG LOẠT",
-          title: "Thả tệp .ZIP cả lớp, xuất bảng Excel trong một nhịp.",
+          tag: "CHẤM LỚP & ĐỐI CHIẾU CHÉO",
+          title: "Thả tệp .ZIP cả lớp, bắt trùng lặp chéo & xuất Excel 3 sheet.",
           summary:
-            "Giải nén an toàn (chống Zip Slip / Zip Bomb), đọc cả bảng biểu .DOCX, .PDF scan qua EasyOCR và xuất báo cáo tổng hợp .XLSX.",
-          meta: ["BATCH .ZIP → .XLSX", "ANTI-ZIP-BOMB", "DOCX TABLE PARSER"],
+            "Giải nén an toàn (chống Zip Slip / Zip Bomb), đọc bảng biểu .DOCX và .PDF scan qua EasyOCR, đồng thời quét tương đồng chéo TF-IDF Cosine (≥ 75%) giữa các sinh viên.",
+          meta: ["BATCH .ZIP → .XLSX", "CROSS-STUDENT ≥ 75%", "EASYOCR + PYMUPDF"],
         },
         {
           num: "02",
-          tag: "ĐỊNH TUYẾN SONG NGỮ",
-          title: "Tự nhận diện Việt — Anh, chọn đúng mô hình tối ưu.",
+          tag: "ĐỊNH TUYẾN & BẢN ĐỒ CHƯƠNG MỤC",
+          title: "Tự nhận diện Việt — Anh, soi tỷ lệ AI tới từng chương mục.",
           summary:
-            "Văn bản Việt đi qua PhoBERT base v2 + PyVi; văn bản Anh đi qua Ensemble 3 PLMs (BERT + RoBERTa + Longformer 1024) với Temperature Scaling.",
-          meta: ["PHOBERT V2 (VI)", "ENSEMBLE 3 PLMS (EN)", "SLIDING WINDOW"],
+            "Định tuyến PhoBERT v2 + PyVi và Ensemble 3 PLMs (BERT + RoBERTa + Longformer 1024), tách bản đồ rủi ro theo từng Chương/Mục kèm Từ điển thuật ngữ miễn trừ (Domain Whitelist).",
+          meta: ["PHOBERT V2 (VI)", "ENSEMBLE 3 PLMS (EN)", "SECTION BREAKDOWN"],
         },
         {
           num: "03",
-          tag: "CHỨNG THỰC BIÊN BẢN",
-          title: "Xuất PDF A4 có chữ ký số HMAC-SHA256 & mã QR.",
+          tag: "CHỨNG THỰC & LỜI PHÊ GIẢNG VIÊN",
+          title: "Xuất PDF A4 in lời phê chính thức, ký số HMAC-SHA256 & QR.",
           summary:
-            "Mỗi biên bản thẩm định được băm khóa HMAC-SHA256 lưu trên SQL Server, cho phép hội đồng quét QR kiểm tra tính nguyên vẹn tức thì.",
-          meta: ["PDF REPORTLAB A4", "HMAC-SHA256", "QR VERIFICATION"],
+            "Giảng viên duyệt trạng thái và ghi nhận xét trực tiếp lên biên bản PDF A4; mã kiểm chứng HMAC-SHA256 lưu trên SQL Server cho phép quét QR đối chiếu tức thì.",
+          meta: ["LECTURER REVIEW", "HMAC-SHA256", "QR VERIFICATION"],
+        },
+        {
+          num: "04",
+          tag: "CÁ NHÂN HÓA & TIỆN ÍCH THỰC CHIẾN",
+          title: "So sánh 2 phiên bản bài sửa, gợi ý tự rà soát & lệnh nhanh Ctrl + K.",
+          summary:
+            "Theo dõi mức giảm % AI giữa bản nháp cũ và bản viết lại (Version Diff), gợi ý cải thiện diễn đạt cho sinh viên, lọc lịch sử đa chiều và điều khiển tức thì qua Ctrl + K.",
+          meta: ["VERSION DIFF", "ROLE-ADAPTIVE", "COMMAND PALETTE CTRL+K"],
         },
       ],
     },
@@ -206,11 +214,11 @@ export const CONTENT: Record<Lang, ContentDict> = {
           sub: "252 bài luận ngoại miền · Recall đạt 100.00% · AUC 96.82%",
         },
         {
-          value: 30,
+          value: 37,
           decimals: 0,
-          suffix: "/30",
+          suffix: "/37",
           label: "Kiểm thử Tự động Xanh",
-          sub: "Unit & Integration E2E (Forensics, Batch .ZIP, RBAC, PDF QR)",
+          sub: "Unit & Integration E2E (Forensics, Version Diff, Trùng lặp chéo, RBAC, PDF QR)",
         },
       ],
       ctaTitle: "Sẵn sàng kiểm tra văn bản thật?",
@@ -234,7 +242,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
     hero: {
       eyebrow: "BILINGUAL AI TEXT FORENSICS SYSTEM",
       h1Lines: ["Academic integrity,", "forensically verified."],
-      sub: "Dynamic routing across PhoBERT v2 & 3-PLM Ensemble, sentence-level XAI, and anti-bypass normalization.",
+      sub: "Dynamic routing across PhoBERT v2 & 3-PLM Ensemble, chapter-level XAI, cross-student similarity, and anti-bypass normalization.",
       ctaPrimary: "Open Workspace",
       ctaSecondary: "Verify PDF QR",
     },
@@ -297,31 +305,39 @@ export const CONTENT: Record<Lang, ContentDict> = {
     cases: {
       index: "02 / REAL-WORLD WORKFLOWS",
       title: "Engineered for classroom grading and thesis defense.",
-      desc: "Three core academic workflows running on-premise with SQL Server 2022 audit trails.",
+      desc: "Four role-personalized academic workflows running on local CUDA GPU with SQL Server 2022 persistence.",
       items: [
         {
           num: "01",
-          tag: "BATCH CLASSROOM GRADING",
-          title: "Drop a .ZIP archive, export an Excel gradebook in one pass.",
+          tag: "BATCH GRADING & CROSS-SIMILARITY",
+          title: "Drop a .ZIP archive, flag cross-student overlap & export 3-sheet Excel.",
           summary:
-            "Hardened extraction against Zip Slip/Zip Bomb, parses .DOCX tables and scanned .PDF via EasyOCR, and exports .XLSX reports.",
-          meta: ["BATCH .ZIP → .XLSX", "ANTI-ZIP-BOMB", "DOCX TABLE PARSER"],
+            "Hardened extraction against Zip Slip/Zip Bomb, parses .DOCX tables and scanned .PDF via EasyOCR, and detects ≥ 75% TF-IDF Cosine overlap across submissions.",
+          meta: ["BATCH .ZIP → .XLSX", "CROSS-STUDENT ≥ 75%", "EASYOCR + PYMUPDF"],
         },
         {
           num: "02",
-          tag: "DYNAMIC BILINGUAL ROUTER",
-          title: "Detects Vietnamese & English automatically per document.",
+          tag: "BILINGUAL ROUTER & SECTION MAP",
+          title: "Routes Vietnamese & English with chapter-by-chapter AI breakdown.",
           summary:
-            "Routes Vietnamese to PhoBERT v2 + PyVi and English to a calibrated Ensemble of BERT, RoBERTa, and Longformer (1024 tokens).",
-          meta: ["PHOBERT V2 (VI)", "ENSEMBLE 3 PLMS (EN)", "SLIDING WINDOW"],
+            "Dispatches PhoBERT v2 + PyVi and calibrated 3-PLM Ensemble (BERT, RoBERTa, Longformer 1024) with per-section heatbars and custom Domain Whitelists.",
+          meta: ["PHOBERT V2 (VI)", "ENSEMBLE 3 PLMS (EN)", "SECTION BREAKDOWN"],
         },
         {
           num: "03",
-          tag: "CRYPTOGRAPHIC PDF SEAL",
-          title: "A4 audit reports signed with HMAC-SHA256 & QR code.",
+          tag: "LECTURER REVIEW & PDF SEAL",
+          title: "Signed A4 PDF reports with official lecturer evaluation & QR.",
           summary:
-            "Every inspection record is hashed and persisted in SQL Server so committees can verify PDF authenticity via QR scan.",
-          meta: ["PDF REPORTLAB A4", "HMAC-SHA256", "QR VERIFICATION"],
+            "Lecturers record approval status and feedback directly onto HMAC-SHA256 signed PDF reports backed by SQL Server instant QR verification.",
+          meta: ["LECTURER REVIEW", "HMAC-SHA256", "QR VERIFICATION"],
+        },
+        {
+          num: "04",
+          tag: "VERSION DIFF & COMMAND PALETTE",
+          title: "Compare draft revisions, coach student writing & jump via Ctrl + K.",
+          summary:
+            "Track sentence-level AI reduction across drafts, guide student self-revision without ghostwriting, and control every workflow from the Ctrl + K palette.",
+          meta: ["VERSION DIFF", "ROLE-ADAPTIVE", "COMMAND PALETTE CTRL+K"],
         },
       ],
     },
@@ -352,11 +368,11 @@ export const CONTENT: Record<Lang, ContentDict> = {
           sub: "252 unseen essays · 100.00% Recall · AUC 96.82%",
         },
         {
-          value: 30,
+          value: 37,
           decimals: 0,
-          suffix: "/30",
+          suffix: "/37",
           label: "Automated Test Suite",
-          sub: "Unit & Integration E2E (Forensics, Batch .ZIP, RBAC, PDF QR)",
+          sub: "Unit & Integration E2E (Forensics, Version Diff, Cross-Similarity, RBAC, PDF QR)",
         },
       ],
       ctaTitle: "Ready to inspect real documents?",
