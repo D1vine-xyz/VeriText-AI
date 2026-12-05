@@ -8,14 +8,14 @@ chrome.runtime.onInstalled.addListener(() => {
     // 1. Menu chuột phải khi bôi đen văn bản
     chrome.contextMenus.create({
       id: "ai_detect_selection",
-      title: "🔍 Quét đoạn văn bản bôi đen (VeriText AI)",
+      title: "Quét đoạn văn bản bôi đen (VeriText AI)",
       contexts: ["selection"],
     });
 
     // 2. Menu chuột phải quét toàn trang LMS / Google Classroom / Blog
     chrome.contextMenus.create({
       id: "ai_detect_full_page",
-      title: "🌐 Quét toàn trang web hiện tại (VeriText AI)",
+      title: "Quét toàn trang web hiện tại (VeriText AI)",
       contexts: ["page"],
     });
   });

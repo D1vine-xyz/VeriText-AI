@@ -84,9 +84,10 @@ app = FastAPI(
     title="VeriText AI - Bilingual AI Text Detection API",
     description=(
         "Hệ thống Phát hiện Văn bản AI Song ngữ Anh-Việt (Ensemble BERT + RoBERTa + Longformer & PhoBERT v2), "
-        "tích hợp Anti-Bypass, XAI, Chấm bài lớp học (.ZIP -> Excel), SQL Server RBAC & Google OAuth 2.0."
+        "tích hợp Anti-Bypass, XAI, Cá nhân hóa theo vai trò, So sánh 2 phiên bản, Chấm lớp (.ZIP + Trùng lặp chéo -> Excel), "
+        "Biên bản PDF QR HMAC-SHA256 & SQL Server RBAC."
     ),
-    version="3.0.0",
+    version="3.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,

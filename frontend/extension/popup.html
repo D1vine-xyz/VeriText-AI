@@ -13,7 +13,7 @@
       <div class="brand">
         <img src="icons/icon32.png" alt="Logo" class="logo">
         <div class="brand-text">
-          <h1>VeriText AI <span class="version-tag">v3.0</span></h1>
+          <h1>VeriText AI <span class="version-tag">v3.1</span></h1>
           <span class="subtitle">Song ngữ Anh-Việt • Anti-Bypass • XAI</span>
         </div>
       </div>
@@ -31,21 +31,28 @@
           <span class="auth-dot guest"></span>
           <span>Chế độ khách <small>(Chưa đồng bộ lịch sử)</small></span>
         </div>
-        <button id="btn-toggle-login" class="btn-auth-pill" type="button">🔐 Đăng nhập</button>
+        <button id="btn-toggle-login" class="btn-auth-pill" type="button">
+          <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Đăng nhập</span>
+        </button>
       </div>
 
       <!-- Logged-in View -->
       <div id="auth-user-view" class="auth-bar-row hidden">
         <div class="auth-user-meta">
           <img id="auth-avatar" class="auth-avatar hidden" alt="Avatar">
-          <span id="auth-role-icon" class="auth-role-icon">👨‍🏫</span>
+          <span id="auth-role-icon" class="auth-role-icon">
+            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
           <div class="auth-user-text">
             <strong id="auth-user-name">Giảng viên</strong>
-            <span id="auth-user-sub" class="auth-sync-tag">✓ Đồng bộ SQL Server</span>
+            <span id="auth-user-sub" class="auth-sync-tag">Đã đồng bộ SQL Server</span>
           </div>
         </div>
         <div class="auth-user-actions">
-          <button id="btn-open-dashboard" class="icon-mini-btn" title="Mở Web Dashboard" type="button">📊</button>
+          <button id="btn-open-dashboard" class="icon-mini-btn" title="Mở Web Dashboard" type="button">
+            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+          </button>
           <button id="btn-logout" class="btn-logout-mini" type="button">Thoát</button>
         </div>
       </div>
@@ -74,7 +81,8 @@
     <main class="main-content">
       <!-- Quick Full-Page LMS Scan Banner -->
       <button id="btn-scan-page" class="btn-page-scan" type="button">
-        <span>🌐 Quét Toàn Trang Web Hiện Tại (LMS / Classroom / Blog)</span>
+        <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span>Quét Toàn Trang Web Hiện Tại (LMS / Classroom / Blog)</span>
       </button>
       <div id="page-source-banner" class="page-source-banner hidden">
         <span id="page-source-text"></span>
@@ -86,8 +94,14 @@
         <div class="input-header">
           <label for="text-input">Văn bản cần thẩm định:</label>
           <div class="action-links">
-            <button id="btn-paste" class="text-btn" type="button">📋 Dán</button>
-            <button id="btn-clear" class="text-btn" type="button">🗑️ Xóa</button>
+            <button id="btn-paste" class="text-btn" type="button">
+              <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+              <span>Dán</span>
+            </button>
+            <button id="btn-clear" class="text-btn" type="button">
+              <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>
+              <span>Xóa</span>
+            </button>
           </div>
         </div>
         <textarea id="text-input" placeholder="Dán văn bản cần kiểm tra hoặc bấm 'Quét Toàn Trang Web Hiện Tại' ở trên..."></textarea>
@@ -116,7 +130,7 @@
 
       <!-- Analyze Button -->
       <button id="btn-analyze" class="btn-primary" type="button">
-        <span class="btn-text">🔍 Phân tích Văn bản (Ensemble + XAI)</span>
+        <span class="btn-text">Phân tích Văn bản (Ensemble + XAI)</span>
         <div id="spinner" class="spinner hidden"></div>
       </button>
 
@@ -127,13 +141,13 @@
       <div id="results-card" class="results-card hidden">
         <!-- Anti-Bypass Warning Banner -->
         <div id="bypass-banner" class="bypass-banner hidden">
-          <div class="bypass-banner-title">🚨 PHÁT HIỆN LÁCH LUẬT (ANTI-BYPASS)</div>
+          <div class="bypass-banner-title">PHÁT HIỆN LÁCH LUẬT (ANTI-BYPASS)</div>
           <div id="bypass-summary" class="bypass-banner-body"></div>
         </div>
 
         <div class="result-header">
           <div id="verdict-badge" class="verdict-badge">
-            <span id="verdict-icon">🤖</span>
+            <span id="verdict-icon"></span>
             <span id="verdict-title">AI-GENERATED</span>
           </div>
           <span id="inference-time" class="time-tag">150 ms</span>
@@ -159,7 +173,7 @@
 
         <!-- Compact XAI Metrics Strip -->
         <div id="xai-strip" class="xai-strip hidden">
-          <div class="xai-header">🧠 Bằng chứng Ngôn ngữ học (XAI)</div>
+          <div class="xai-header">Bằng chứng Ngôn ngữ học (XAI)</div>
           <div class="xai-grid">
             <div class="xai-metric">
               <span class="xai-label">Burstiness</span>
@@ -179,7 +193,7 @@
 
         <!-- Model Breakdown -->
         <div class="breakdown-card">
-          <div class="breakdown-title">📊 Đóng góp từ các mô hình thành phần:</div>
+          <div class="breakdown-title">Đóng góp từ các mô hình thành phần:</div>
           <div class="model-row">
             <span class="model-name">Longformer / PhoBERT <small class="weight-tag">Primary</small></span>
             <span id="score-longformer" class="model-score">--%</span>
@@ -196,14 +210,14 @@
 
         <!-- SQL Server History Sync Status -->
         <div id="sync-result-bar" class="sync-result-bar hidden">
-          <span id="sync-result-text">✓ Đã lưu vào SQL Server</span>
+          <span id="sync-result-text">Đã lưu vào SQL Server</span>
           <a href="#" id="link-view-history">Xem Dashboard ↗</a>
         </div>
 
         <!-- Sentence Breakdown Toggle -->
         <div class="sentences-section">
           <button id="btn-toggle-sentences" class="btn-secondary" type="button">
-            📑 Xem chi tiết từng câu (AI Hotspots)
+            Xem chi tiết từng câu (AI Hotspots)
           </button>
           <div id="sentences-list" class="sentences-list hidden"></div>
         </div>

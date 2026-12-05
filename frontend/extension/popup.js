@@ -196,6 +196,30 @@ function setApiStatus(isOnline, text) {
 // 2. QUẢN LÝ ĐĂNG NHẬP JWT & ĐỒNG BỘ TÀI KHOẢN
 // ==============================================================================
 
+async function syncUserPreferencesToExtension(user) {
+  const prefs = user && user.preferences;
+  if (!prefs || typeof prefs !== "object") return;
+
+  const patch = {};
+  if (typeof prefs.default_threshold === "number") {
+    const clamped = Math.max(0.1, Math.min(0.9, prefs.default_threshold));
+    patch.threshold = clamped;
+    thresholdSlider.value = Math.round(clamped * 100);
+    thresholdValEl.textContent = `${thresholdSlider.value}%`;
+  }
+  if (typeof prefs.default_filter_quotes === "boolean") {
+    patch.filter_quotes = prefs.default_filter_quotes;
+    chkFilterQuotes.checked = prefs.default_filter_quotes;
+  }
+  if (typeof prefs.default_filter_references === "boolean") {
+    patch.filter_references = prefs.default_filter_references;
+    chkFilterReferences.checked = prefs.default_filter_references;
+  }
+  if (Object.keys(patch).length > 0) {
+    await storageSet(patch);
+  }
+}
+
 async function verifyStoredSession() {
   if (!currentAuthToken) return;
   try {
@@ -208,6 +232,7 @@ async function verifyStoredSession() {
       if (data.user) {
         currentAuthUser = data.user;
         await storageSet({ auth_user: currentAuthUser });
+        await syncUserPreferencesToExtension(currentAuthUser);
         renderAuthUI();
       }
     } else if (res.status === 401) {
@@ -219,6 +244,10 @@ async function verifyStoredSession() {
   }
 }
 
+const EXT_SVG_ROLE_TEACHER = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`;
+const EXT_SVG_ROLE_STUDENT = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+const EXT_SVG_SCAN = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`;
+
 function renderAuthUI() {
   if (currentAuthToken && currentAuthUser) {
     authGuestView.classList.add("hidden");
@@ -228,8 +257,8 @@ function renderAuthUI() {
     const isTeacher = currentAuthUser.role === "teacher" || currentAuthUser.role === "admin";
     authUserName.textContent = currentAuthUser.full_name || currentAuthUser.email;
     authUserSub.textContent = isTeacher
-      ? "👨‍🏫 Giảng viên • Đồng bộ SQL Server"
-      : "🎓 Sinh viên • Đồng bộ SQL Server";
+      ? "Giảng viên • Đồng bộ SQL Server"
+      : "Sinh viên • Đồng bộ SQL Server";
 
     if (currentAuthUser.avatar_url) {
       authAvatar.src = currentAuthUser.avatar_url;
@@ -238,7 +267,7 @@ function renderAuthUI() {
     } else {
       authAvatar.classList.add("hidden");
       authRoleIcon.classList.remove("hidden");
-      authRoleIcon.textContent = isTeacher ? "👨‍🏫" : "🎓";
+      authRoleIcon.innerHTML = isTeacher ? EXT_SVG_ROLE_TEACHER : EXT_SVG_ROLE_STUDENT;
     }
   } else {
     authUserView.classList.add("hidden");
@@ -297,6 +326,7 @@ loginDrawer.addEventListener("submit", async (e) => {
       auth_token: currentAuthToken,
       auth_user: currentAuthUser,
     });
+    await syncUserPreferencesToExtension(currentAuthUser);
     loginPassword.value = "";
     renderAuthUI();
   } catch (err) {
@@ -431,7 +461,7 @@ btnScanPage.addEventListener("click", async () => {
 
   btnScanPage.disabled = true;
   const origLabel = btnScanPage.innerHTML;
-  btnScanPage.innerHTML = "<span>⏳ Đang trích xuất nội dung trang web...</span>";
+  btnScanPage.innerHTML = "<span>Đang trích xuất nội dung trang web...</span>";
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -454,7 +484,7 @@ btnScanPage.addEventListener("click", async () => {
 
     textInput.value = payload.text;
     activePageTitle = `[LMS/Web] ${payload.title}`.slice(0, 120);
-    pageSourceText.textContent = `🌐 Đã lấy ${payload.wordCount} từ từ: ${payload.title.slice(0, 42)}${payload.title.length > 42 ? "..." : ""}${payload.truncated ? " (đã rút gọn)" : ""}`;
+    pageSourceText.textContent = `Đã lấy ${payload.wordCount} từ từ: ${payload.title.slice(0, 42)}${payload.title.length > 42 ? "..." : ""}${payload.truncated ? " (đã rút gọn)" : ""}`;
     pageSourceBanner.classList.remove("hidden");
     updateCounts();
 
@@ -601,7 +631,7 @@ function renderResults(fullResponse, data, sentences) {
 
   // 2. Badge kết luận chính
   verdictBadge.className = "verdict-badge " + (isAI ? "badge-ai" : "badge-human");
-  verdictIcon.textContent = isAI ? "🤖" : "👤";
+  verdictIcon.innerHTML = isAI ? EXT_SVG_SCAN : EXT_SVG_ROLE_STUDENT;
   verdictTitle.textContent = isAI ? "DO AI SINH (ChatGPT/LLM)" : "DO NGƯỜI VIẾT (HUMAN)";
 
   // 3. Phân loại 4 cấp độ thực tế
@@ -633,7 +663,7 @@ function renderResults(fullResponse, data, sentences) {
 
     if (xai.ai_cliches && xai.ai_cliches.length > 0) {
       const phrases = xai.ai_cliches.slice(0, 4).map((c) => `"${c.phrase}"`).join(", ");
-      xaiCliches.textContent = `⚠️ Văn mẫu AI (${xai.ai_cliche_count}): ${phrases}`;
+      xaiCliches.textContent = `Văn mẫu AI (${xai.ai_cliche_count}): ${phrases}`;
       xaiCliches.classList.remove("hidden");
     } else {
       xaiCliches.classList.add("hidden");
@@ -655,7 +685,7 @@ function renderResults(fullResponse, data, sentences) {
       } else {
         scoreLongformer.textContent = `${aiPct}% (PhoBERT)`;
         scoreBert.textContent = "100% (PyVi)";
-        scoreRoberta.textContent = "Tiếng Việt 🇻🇳";
+        scoreRoberta.textContent = "Tiếng Việt (VI)";
       }
     } else {
       scoreLongformer.textContent = `${(m.longformer.probability * 100).toFixed(1)}% AI`;
@@ -669,13 +699,13 @@ function renderResults(fullResponse, data, sentences) {
     let prefixText = "";
     if (fullResponse.saved_by_user) {
       const ownerName = fullResponse.saved_user_name || (currentAuthUser && currentAuthUser.full_name) || "Tài khoản";
-      prefixText = `✓ Đã lưu #${fullResponse.scan_id} (${ownerName})`;
+      prefixText = `Đã lưu #${fullResponse.scan_id} (${ownerName})`;
     } else if (currentAuthToken) {
       // Token hết hạn -> dọn phiên và báo rõ cho người dùng
       clearAuthSession();
-      prefixText = `⚠️ Hết hạn phiên • Quét khách (#${fullResponse.scan_id})`;
+      prefixText = `Hết hạn phiên • Quét khách (#${fullResponse.scan_id})`;
     } else {
-      prefixText = `✓ Đã quét (#${fullResponse.scan_id})`;
+      prefixText = `Đã quét (#${fullResponse.scan_id})`;
     }
 
     syncResultText.textContent = prefixText;
@@ -685,7 +715,7 @@ function renderResults(fullResponse, data, sentences) {
       link.href = `${API_BASE_URL}/workspace?verify=${encodeURIComponent(fullResponse.audit_code)}`;
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = `🔐 ${fullResponse.audit_code}`;
+      link.textContent = fullResponse.audit_code;
       link.style.color = "inherit";
       link.style.textDecoration = "underline";
       link.addEventListener("click", (ev) => {
@@ -730,7 +760,7 @@ function renderSentencesList(sentences) {
 btnToggleSentences.addEventListener("click", () => {
   sentencesList.classList.toggle("hidden");
   if (sentencesList.classList.contains("hidden")) {
-    btnToggleSentences.textContent = "📑 Xem chi tiết từng câu (AI Hotspots)";
+    btnToggleSentences.textContent = "Xem chi tiết từng câu (AI Hotspots)";
   } else {
     btnToggleSentences.textContent = "Ẩn chi tiết từng câu";
   }
@@ -748,7 +778,7 @@ function setLoading(isLoading) {
     btnText.textContent = "Đang phân tích...";
     spinner.classList.remove("hidden");
   } else {
-    btnText.textContent = "🔍 Phân tích Văn bản (Ensemble + XAI)";
+    btnText.textContent = "Phân tích Văn bản (Ensemble + XAI)";
     spinner.classList.add("hidden");
   }
 }

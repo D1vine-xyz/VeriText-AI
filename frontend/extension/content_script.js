@@ -120,7 +120,7 @@ function getOrCreateFloatingBtn() {
     floatingBtn = document.createElement("div");
     floatingBtn.id = "ai-detect-floating-btn";
     floatingBtn.className = "ai-detect-floating-btn hidden";
-    floatingBtn.innerHTML = `<span>🤖 Quét AI</span>`;
+    floatingBtn.innerHTML = `<svg class="ai-ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg><span>Quét AI</span>`;
     document.body.appendChild(floatingBtn);
 
     floatingBtn.addEventListener("mousedown", (e) => {
@@ -216,7 +216,7 @@ function showErrorModal(message) {
   positionModalNearSelection(true);
   modal.innerHTML = `
     <div class="ai-detect-modal-header">
-      <strong>⚠️ Lỗi Phân Tích</strong>
+      <strong>Lỗi Phân Tích</strong>
       <button class="ai-detect-close-btn" id="ai-detect-close">&times;</button>
     </div>
     <div class="ai-detect-error-body">
@@ -244,7 +244,7 @@ async function triggerDetection(text, options = {}) {
   modal.innerHTML = `
     <div class="ai-detect-modal-header">
       <div class="ai-detect-brand">
-        <span class="ai-detect-icon">🛡️</span>
+        <span class="ai-detect-icon"><svg class="ai-ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
         <strong>VeriText AI ${isFullPage ? "• Quét Toàn Trang" : ""}</strong>
       </div>
       <button class="ai-detect-close-btn" id="ai-detect-close">&times;</button>
@@ -320,14 +320,14 @@ function renderModalResults(data, authUser, isSynced) {
   const isAI = data.overall.label === "AI-generated";
   const prob = (data.overall.ai_probability * 100).toFixed(1);
   const colorClass = isAI ? "verdict-ai" : "verdict-human";
-  const badgeText = isAI ? "🤖 DO AI SINH (ChatGPT/LLM)" : "👤 DO NGƯỜI VIẾT (HUMAN)";
+  const badgeText = isAI ? "DO AI SINH (ChatGPT/LLM)" : "DO NGƯỜI VIẾT (HUMAN)";
 
   // Anti-Bypass Warning Banner
   const bypass = data.bypass_report;
   const bypassHtml =
     bypass && bypass.has_bypass_warning
       ? `<div class="ai-detect-bypass-alert">
-           <strong>🚨 CẢNH BÁO ANTI-BYPASS:</strong>
+           <strong>CẢNH BÁO ANTI-BYPASS:</strong>
            <span>${escapeHtml(bypass.summary)}</span>
          </div>`
       : "";
@@ -347,7 +347,7 @@ function renderModalResults(data, authUser, isSynced) {
   if (xai && typeof xai.burstiness_score === "number") {
     const clichesHtml =
       xai.ai_cliches && xai.ai_cliches.length > 0
-        ? `<div class="ai-detect-cliches">⚠️ Văn mẫu AI (${escapeHtml(xai.ai_cliche_count)}): ${xai.ai_cliches
+        ? `<div class="ai-detect-cliches">Văn mẫu AI (${escapeHtml(xai.ai_cliche_count)}): ${xai.ai_cliches
             .slice(0, 3)
             .map((c) => `"${escapeHtml(c.phrase)}"`)
             .join(", ")}</div>`
@@ -369,13 +369,13 @@ function renderModalResults(data, authUser, isSynced) {
   const actuallySynced = Boolean(data.saved_by_user);
   const ownerDisplay = data.saved_user_name || (authUser && (authUser.full_name || authUser.email)) || "Tài khoản";
   const auditChip = data.audit_code
-    ? ` • <a href="${API_BASE_URL}/workspace?verify=${encodeURIComponent(data.audit_code)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">🔐 ${escapeHtml(data.audit_code)}</a>`
+    ? ` • <a href="${API_BASE_URL}/workspace?verify=${encodeURIComponent(data.audit_code)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">${escapeHtml(data.audit_code)}</a>`
     : "";
   const syncHtml = actuallySynced
-    ? `<div class="ai-detect-sync-chip synced">✓ Đã đồng bộ SQL Server (#${escapeHtml(data.scan_id || "")}) • ${escapeHtml(ownerDisplay)}${auditChip}</div>`
+    ? `<div class="ai-detect-sync-chip synced">Đã đồng bộ SQL Server (#${escapeHtml(data.scan_id || "")}) • ${escapeHtml(ownerDisplay)}${auditChip}</div>`
     : isSynced
-    ? `<div class="ai-detect-sync-chip guest">⚠️ Phiên đăng nhập hết hạn • Đăng nhập lại ở Popup Extension để đồng bộ${auditChip}</div>`
-    : `<div class="ai-detect-sync-chip guest">ℹ️ Chế độ khách • Đăng nhập ở Popup Extension để lưu lịch sử${auditChip}</div>`;
+    ? `<div class="ai-detect-sync-chip guest">Phiên đăng nhập hết hạn • Đăng nhập lại ở Popup Extension để đồng bộ${auditChip}</div>`
+    : `<div class="ai-detect-sync-chip guest">Chế độ khách • Đăng nhập ở Popup Extension để lưu lịch sử${auditChip}</div>`;
 
   let sentencesHtml = "";
   if (data.sentences && data.sentences.length > 0) {
@@ -391,12 +391,12 @@ function renderModalResults(data, authUser, isSynced) {
       .join("");
   }
 
-  const langTag = data.overall.language === "vi" ? "🇻🇳 Tiếng Việt (PhoBERT)" : "🇬🇧 Tiếng Anh (Ensemble)";
+  const langTag = data.overall.language === "vi" ? "Tiếng Việt (PhoBERT)" : "Tiếng Anh (Ensemble)";
 
   modal.innerHTML = `
     <div class="ai-detect-modal-header">
       <div class="ai-detect-brand">
-        <span class="ai-detect-icon">🛡️</span>
+        <span class="ai-detect-icon"><svg class="ai-ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
         <strong>VeriText AI • ${langTag}</strong>
       </div>
       <button class="ai-detect-close-btn" id="ai-detect-close">&times;</button>
@@ -423,7 +423,7 @@ function renderModalResults(data, authUser, isSynced) {
       <!-- Hotspots -->
       <div class="ai-detect-hotspots-box">
         <div class="hotspots-header">
-          <strong>📑 Bóc tách chi tiết từng câu:</strong>
+          <strong>Bóc tách chi tiết từng câu:</strong>
           <small>Đỏ: AI • Vàng: Nghi vấn • Xanh: Người</small>
         </div>
         <div class="ai-detect-sentences-scroll">

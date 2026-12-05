@@ -691,6 +691,7 @@ textarea.main-textarea::placeholder {
 .bottom-right-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
 }
 
@@ -1369,7 +1370,7 @@ textarea.main-textarea::placeholder {
 }
 
 .user-display-name {
-  max-width: 195px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2859,6 +2860,15 @@ textarea.main-textarea::placeholder {
   }
   .sample-dropdown-menu {
     width: min(310px, calc(100vw - 32px));
+  }
+  .bottom-right-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .btn-submit-main {
+    width: 100%;
+    justify-content: center;
   }
 }
 

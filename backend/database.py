@@ -261,10 +261,10 @@ def init_db(force: bool = False):
         cursor.execute("""
             IF NOT EXISTS (
                 SELECT 1 FROM sys.indexes
-                WHERE name = 'IX_detection_history_user_id' AND object_id = OBJECT_ID(N'detection_history')
+                WHERE name = 'IX_detection_history_user_id_desc' AND object_id = OBJECT_ID(N'detection_history')
             )
             BEGIN
-                CREATE INDEX IX_detection_history_user_id ON detection_history(user_id, id DESC);
+                CREATE INDEX IX_detection_history_user_id_desc ON detection_history(user_id, id DESC);
             END
         """)
 
