@@ -228,19 +228,13 @@ def detect_bypass_attempts(text: str) -> Dict[str, Any]:
     weird_space_count = 0
     flagged_samples: List[str] = []
 
-    # Ký tự Hy Lạp thường dùng làm ký hiệu toán học/thống kê (vd: "α = 0.05") -> chỉ tính homoglyph nếu trộn trong từ có chữ Latin
-    greek_math_chars = {
-        ch for ch in HOMOGLYPH_MAP
-        if 0x0370 <= ord(ch) <= 0x03FF
-    }
-
     def _is_latin_alpha(c: str) -> bool:
         o = ord(c)
         return (65 <= o <= 90) or (97 <= o <= 122) or (0x00C0 <= o <= 0x024F) or (0x1E00 <= o <= 0x1EFF)
 
     # Quét từng từ để gom ví dụ cụ thể và phát hiện chính xác vị trí homoglyph thực sự
     sanitized_parts: List[str] = []
-    for part in re.findall(r"\S+|\s+", text):
+    for part in _TOKEN_OR_WS_RE.findall(text):
         if part.isspace():
             for ch in part:
                 if ch in ZERO_WIDTH_CHARS:
@@ -267,7 +261,7 @@ def detect_bypass_attempts(text: str) -> Dict[str, Any]:
                 continue
             if ch in HOMOGLYPH_MAP:
                 # Nếu là chữ Hy Lạp đứng độc lập không trộn cùng chữ Latin -> giữ nguyên ký hiệu toán học
-                if ch in greek_math_chars and not tok_has_latin:
+                if ch in _GREEK_MATH_CHARS and not tok_has_latin:
                     clean_chars.append(ch)
                     continue
                 homoglyph_count += 1
@@ -288,7 +282,7 @@ def detect_bypass_attempts(text: str) -> Dict[str, Any]:
 
     sanitized_text = unicodedata.normalize("NFC", "".join(sanitized_parts))
     # Gom khoảng trắng thừa liên tiếp nhưng giữ ngắt đoạn \n
-    sanitized_text = re.sub(r"[ \t]{2,}", " ", sanitized_text).strip()
+    sanitized_text = _COLLAPSE_HSPACE_RE.sub(" ", sanitized_text).strip()
 
     # Chỉ coi weird_space là bất thường nếu xuất hiện dày (>= 5 lần) hoặc đi kèm zw/homoglyph
     significant_weird_space = weird_space_count if (weird_space_count >= 5 or zero_width_count > 0 or homoglyph_count > 0) else 0
@@ -341,23 +335,31 @@ REFERENCE_HEADING_PATTERN = re.compile(
 )
 
 LONG_QUOTE_PATTERN = re.compile(r'"([^"\n]{35,})"|“([^”\n]{35,})”|«([^»\n]{35,})»')
+_GREEK_MATH_CHARS = frozenset(ch for ch in HOMOGLYPH_MAP if 0x0370 <= ord(ch) <= 0x03FF)
+_TOKEN_OR_WS_RE = re.compile(r"\S+|\s+")
+_COLLAPSE_HSPACE_RE = re.compile(r"[ \t]{2,}")
+_NEWLINE_SPLIT_RE = re.compile(r"\n+")
+_NUM_PREFIX_RE = re.compile(r"^(\d{1,2}\.)\s+(.*)$")
+_SENT_END_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+_LEADING_NONWORD_RE = re.compile(r"^\W+")
+_WORD_TOKEN_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
 def split_sentences_smart(text: str) -> List[str]:
     """Tách câu theo dấu ngắt dòng và dấu kết thúc câu, giữ nguyên tiền tố đánh số đầu mục (vd: '1. Mở đầu')."""
     sentences: List[str] = []
-    for line in re.split(r"\n+", text.strip()):
+    for line in _NEWLINE_SPLIT_RE.split(text.strip()):
         line = line.strip()
         if not line:
             continue
-        m_prefix = re.match(r"^(\d{1,2}\.)\s+(.*)$", line)
+        m_prefix = _NUM_PREFIX_RE.match(line)
         if m_prefix:
             prefix, rest = m_prefix.group(1), m_prefix.group(2)
-            parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", rest) if p.strip()]
+            parts = [p.strip() for p in _SENT_END_SPLIT_RE.split(rest) if p.strip()]
             if parts:
                 parts[0] = f"{prefix} {parts[0]}"
         else:
-            parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", line) if p.strip()]
+            parts = [p.strip() for p in _SENT_END_SPLIT_RE.split(line) if p.strip()]
         sentences.extend(parts)
     return sentences
 
@@ -464,6 +466,10 @@ def _compute_mattr(tokens: List[str], window: int = 50) -> float:
     return total_ttr / (steps + 1)
 
 
+_CLICHE_PATTERNS_VI = [(p, re.compile(r"(?<!\w)" + re.escape(p) + r"(?!\w)")) for p in AI_CLICHES_VI]
+_CLICHE_PATTERNS_EN = [(p, re.compile(r"(?<!\w)" + re.escape(p) + r"(?!\w)")) for p in AI_CLICHES_EN]
+
+
 def analyze_linguistic_xai(
     text: str,
     language: str = "en",
@@ -521,13 +527,13 @@ def analyze_linguistic_xai(
         burstiness_label = "Cao (Nhịp điệu tự nhiên kiểu Người)"
 
     # Tỷ lệ lặp từ mở đầu câu
-    starters = [re.sub(r"^\W+", "", s.split()[0].lower()) for s in sentences if s.split()]
+    starters = [_LEADING_NONWORD_RE.sub("", s.split()[0].lower()) for s in sentences if s.split()]
     starter_rep_rate = 0.0
     if len(starters) >= 3:
         starter_rep_rate = round((1.0 - (len(set(starters)) / len(starters))) * 100.0, 1)
 
     # 2. Phân tích từ vựng -> TTR, MATTR & Shannon Entropy
-    word_tokens = re.findall(r"[^\W_]+", clean.lower(), flags=re.UNICODE)
+    word_tokens = _WORD_TOKEN_RE.findall(clean.lower())
     n_tokens = len(word_tokens)
     ttr = (len(set(word_tokens)) / n_tokens) if n_tokens > 0 else 0.0
     mattr = _compute_mattr(word_tokens, window=50)
@@ -544,14 +550,14 @@ def analyze_linguistic_xai(
 
     # 3. Bắt cụm từ khuôn mẫu (AI Clichés) có loại trừ Từ điển chuyên ngành cá nhân (Domain Whitelist)
     lower_text = clean.lower()
-    cliche_bank = AI_CLICHES_VI if language == "vi" else AI_CLICHES_EN
+    cliche_patterns = _CLICHE_PATTERNS_VI if language == "vi" else _CLICHE_PATTERNS_EN
     wl_norm = [str(w).strip().lower() for w in (domain_whitelist or []) if str(w or "").strip()]
     matched_cliches: List[Dict[str, Any]] = []
     whitelisted_excluded: List[str] = []
     total_cliche_hits = 0
 
-    for phrase in cliche_bank:
-        occurrences = len(re.findall(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", lower_text))
+    for phrase, pat in cliche_patterns:
+        occurrences = sum(1 for _ in pat.finditer(lower_text))
         if occurrences > 0:
             is_whitelisted = any(w == phrase or w in phrase or phrase in w for w in wl_norm)
             if is_whitelisted:
@@ -726,7 +732,6 @@ def classify_authorship_tier(
     sentences: List[Dict[str, Any]],
     threshold: float = 0.5,
     has_bypass_warning: bool = False,
-    xai_metrics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Phân loại mức độ can thiệp AI thực tế cho môi trường giáo dục thành 4 trạng thái:
@@ -830,6 +835,10 @@ _NUMBERED_HEADING_RE = re.compile(
 )
 
 
+_HEADING_TRAIL_PUNCT_RE = re.compile(r"[:.\-–—]+$")
+_YEAR_START_RE = re.compile(r"^(?:19|20)\d{2}\b")
+
+
 def _is_section_heading(sentence_obj: Dict[str, Any]) -> bool:
     """Nhận diện một dòng/câu có phải tiêu đề Chương / Mục học thuật hay không."""
     raw = str(sentence_obj.get("sentence") or "").strip()
@@ -842,12 +851,12 @@ def _is_section_heading(sentence_obj: Dict[str, Any]) -> bool:
         return False
 
     # Chuẩn hóa bỏ dấu hai chấm / chấm cuối để đối chiếu tiêu đề chuẩn
-    norm = re.sub(r"[:.\-–—]+$", "", raw).strip().lower()
+    norm = _HEADING_TRAIL_PUNCT_RE.sub("", raw).strip().lower()
     if norm in _STANDARD_SECTION_TITLES:
         return True
 
     # Tránh nhầm câu trần thuật đầy đủ bắt đầu bằng năm (vd "2024 là năm...")
-    if re.match(r"^(?:19|20)\d{2}\b", raw):
+    if _YEAR_START_RE.match(raw):
         return False
 
     if _NUMBERED_HEADING_RE.match(raw):

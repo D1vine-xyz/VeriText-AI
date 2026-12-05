@@ -408,12 +408,13 @@ document.addEventListener("DOMContentLoaded", () => {
   updateTextCounts();
   initAuth();
 
-  // Tự động kiểm tra định kỳ trạng thái máy chủ (tạm dừng khi tab ẩn để tiết kiệm tài nguyên)
+  // Tự động kiểm tra định kỳ trạng thái máy chủ (chống nhân đôi timer khi mạng phản hồi chồng lấn)
   let healthInterval = setInterval(async () => {
-    if (document.hidden) return;
+    if (document.hidden || !healthInterval) return;
     const isOnline = await checkServerHealth();
-    if (isOnline) {
+    if (isOnline && healthInterval) {
       clearInterval(healthInterval);
+      healthInterval = null;
       setInterval(() => {
         if (!document.hidden) checkServerHealth();
       }, 20000);
@@ -1868,6 +1869,9 @@ window.deleteHistoryItem = async function(id) {
     if (res.ok) {
       showToast(`Đã xóa lượt quét #${id}.`, "success", 2500);
       loadHistoryAndStats();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || "Không thể xóa lượt quét này.", "error");
     }
   } catch (err) {
     showToast("Lỗi xóa mục: " + err.message, "error");
@@ -3151,6 +3155,9 @@ window.deleteClassroomBatch = async function(batchId) {
       }
       showToast(`Đã xóa đợt chấm #${batchId}.`, "success", 2500);
       loadSavedBatches();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || "Không thể xóa đợt chấm này.", "error");
     }
   } catch (err) {
     showToast("Lỗi xóa đợt chấm: " + err.message, "error");
@@ -3520,7 +3527,6 @@ function syncAcademicSidebar() {
 
   renderSidebarClasses();
   renderSidebarChecklist();
-  highlightSelectedAvatarPreset(activeAvatar);
   if (typeof syncPersonalizationUI === "function") {
     syncPersonalizationUI();
   }
@@ -3530,12 +3536,6 @@ function syncAcademicSidebar() {
   if (lastRenderedResult && typeof renderRoleEvaluationPanels === "function") {
     renderRoleEvaluationPanels(lastRenderedResult);
   }
-}
-
-function highlightSelectedAvatarPreset(url) {
-  document.querySelectorAll("#sb-avatar-presets .avatar-preset-btn").forEach((btn) => {
-    btn.classList.toggle("selected", Boolean(url && btn.dataset.presetUrl === url));
-  });
 }
 
 function renderSidebarClasses() {
@@ -3813,7 +3813,6 @@ function initAcademicSidebar() {
       const compressed = await compressAvatarImageFile(file);
       draftAvatarUrl = compressed;
       renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), compressed, currentUser?.full_name, currentUser?.role === "teacher");
-      highlightSelectedAvatarPreset("");
       showToast("Đã chọn ảnh đại diện mới — nhấn 'Lưu Hồ Sơ' để lưu!", "info", 2800);
     } catch (err) {
       showToast(err.message || "Không thể xử lý ảnh đại diện.", "error");
@@ -3825,7 +3824,6 @@ function initAcademicSidebar() {
   document.getElementById("btn-sb-clear-avatar")?.addEventListener("click", () => {
     draftAvatarUrl = "";
     renderAvatarIntoElement(document.getElementById("sb-avatar-preview"), "", currentUser?.full_name, currentUser?.role === "teacher");
-    highlightSelectedAvatarPreset("");
   });
 
   // Save Profile Form
@@ -3926,78 +3924,34 @@ function initAcademicSidebar() {
     document.querySelector('[data-tab="tab-history"]')?.click();
   });
 
-  syncAcademicSidebar();
+  // Chỉ gọi đồng bộ lần đầu khi chưa đăng nhập (nếu đã đăng nhập, initAuth đã gọi sẵn)
+  if (!currentUser) {
+    syncAcademicSidebar();
+  }
 }
 
 
 // ==============================================================================
-// 10. LANDING SHOWCASE BELOW THE FOLD (SCROLL-REVEAL, INTERACTIVE LAB & TOOLKIT)
+// 10. EDITORIAL FAQ ACCORDION
 // ==============================================================================
 
 function initLandingShowcase() {
-  const root = document.getElementById("vt-showcase-root");
-  if (!root) return;
-
-  // 1. Scroll-Reveal via IntersectionObserver
-  const revealEls = root.querySelectorAll(".vt-reveal");
-  if ("IntersectionObserver" in window && !isReducedMotionPreferred()) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("vt-revealed");
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
-    );
-    revealEls.forEach((el) => io.observe(el));
-  } else {
-    revealEls.forEach((el) => el.classList.add("vt-revealed"));
-  }
-
-  // 4. FAQ Accordion
   const faqList = document.getElementById("vt-faq-list");
-  if (faqList) {
-    faqList.querySelectorAll(".vt-faq-q").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const item = btn.closest(".vt-faq-item");
-        if (!item) return;
-        const willOpen = !item.classList.contains("open");
-        faqList.querySelectorAll(".vt-faq-item").forEach((other) => {
-          other.classList.remove("open");
-          other.querySelector(".vt-faq-q")?.setAttribute("aria-expanded", "false");
-        });
-        if (willOpen) {
-          item.classList.add("open");
-          btn.setAttribute("aria-expanded", "true");
-        }
-      });
-    });
-  }
-
-  // 5. Showcase CTA Routing Buttons
-  root.querySelectorAll("[data-showcase-cta]").forEach((btn) => {
+  if (!faqList) return;
+  faqList.querySelectorAll(".vt-faq-q").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const action = btn.dataset.showcaseCta;
-      if (action === "inspect") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        setTimeout(() => textInput?.focus(), 380);
-      } else if (action === "classroom") {
-        document.querySelector('[data-tab="tab-classroom"]')?.click();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else if (action === "verify") {
-        btnOpenVerify?.click();
-      } else if (action === "architecture") {
-        document.querySelector('[data-tab="tab-architecture"]')?.click();
-        window.scrollTo({ top: 0, behavior: "smooth" });
+      const item = btn.closest(".vt-faq-item");
+      if (!item) return;
+      const willOpen = !item.classList.contains("open");
+      faqList.querySelectorAll(".vt-faq-item").forEach((other) => {
+        other.classList.remove("open");
+        other.querySelector(".vt-faq-q")?.setAttribute("aria-expanded", "false");
+      });
+      if (willOpen) {
+        item.classList.add("open");
+        btn.setAttribute("aria-expanded", "true");
       }
     });
-  });
-
-  document.getElementById("btn-faq-open-sidebar")?.addEventListener("click", () => {
-    openAcademicDrawer("guide");
   });
 }
 
@@ -4163,18 +4117,26 @@ async function saveUserPreferencesPatch(patch, successMsg = "Đã lưu cấu hì
   }
 }
 
+let _classSummaryPromise = null;
 async function loadClassSummariesAndSync() {
-  try {
-    const res = await fetch(`${API_BASE}/api/v1/classes/summary`, {
-      headers: getAuthHeaders(),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      classSummariesCache = data.classes || {};
-      renderSidebarClasses();
-      syncClassSelectors();
+  if (_classSummaryPromise) return _classSummaryPromise;
+  _classSummaryPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/classes/summary`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        classSummariesCache = data.classes || {};
+        renderSidebarClasses();
+        syncClassSelectors();
+      }
+    } catch (e) {
+    } finally {
+      _classSummaryPromise = null;
     }
-  } catch (e) {}
+  })();
+  return _classSummaryPromise;
 }
 
 function syncClassSelectors() {
@@ -4572,7 +4534,6 @@ function initPersonalizationAndRolePanels() {
 
   // Áp dụng cấu hình cá nhân ngay khi khởi tạo & khởi tạo Đợt 2 (So sánh 2 bản) + Đợt 4 (Ctrl + K)
   syncPersonalizationUI();
-  loadClassSummariesAndSync();
   initVersionCompareModal();
   initCommandPalette();
 }

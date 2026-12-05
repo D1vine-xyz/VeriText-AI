@@ -378,10 +378,7 @@ def login_with_google(req: GoogleAuthRequest):
 @app.get("/api/v1/auth/me", tags=["Authentication"])
 def get_my_profile(current_user: Dict[str, Any] = Depends(auth.get_current_user)):
     """Lấy thông tin tài khoản đang đăng nhập từ JWT Token."""
-    user = db.get_user_by_id(current_user["id"])
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Người dùng không tồn tại.")
-    return {"user": user}
+    return {"user": current_user}
 
 
 @app.put("/api/v1/auth/profile", tags=["Authentication"])
@@ -413,10 +410,7 @@ def update_my_profile(
 @app.get("/api/v1/auth/preferences", tags=["Authentication"])
 def get_my_preferences(current_user: Dict[str, Any] = Depends(auth.get_current_user)):
     """Lấy toàn bộ cấu hình cá nhân hoá (ngưỡng mặc định, từ điển miễn trừ, cỡ chữ, mẫu lời phê)."""
-    user = db.get_user_by_id(current_user["id"])
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Người dùng không tồn tại.")
-    return {"preferences": user.get("preferences") or {}}
+    return {"preferences": current_user.get("preferences") or {}}
 
 
 @app.put("/api/v1/auth/preferences", tags=["Authentication"])
@@ -599,7 +593,10 @@ async def health_check():
 # ==============================================================================
 
 @app.post("/api/v1/detect", tags=["Detection"])
-async def detect_text(req: DetectRequest):
+async def detect_text(
+    req: DetectRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+):
     """
     Phân tích một đoạn văn bản thô:
     Trả về xác suất văn bản do AI sinh (%), nhãn nhị phân, mức độ tin cậy
@@ -618,6 +615,10 @@ async def detect_text(req: DetectRequest):
             detail="Văn bản quá ngắn để có thể nhận diện tin cậy.",
         )
 
+    user_whitelist: List[str] = []
+    if current_user and isinstance(current_user.get("preferences"), dict):
+        user_whitelist = list(current_user["preferences"].get("domain_whitelist") or [])
+
     def _run_detect_pipeline():
         eff_threshold, preset_label = tfx.resolve_threshold(req.threshold, req.strictness_preset)
         bypass_raw = tfx.detect_bypass_attempts(clean_text)
@@ -635,7 +636,11 @@ async def detect_text(req: DetectRequest):
             detailed=req.detailed,
             force_language=req.language,
         )
-        xai_metrics = tfx.analyze_linguistic_xai(eval_text, language=result.get("language", "en"))
+        xai_metrics = tfx.analyze_linguistic_xai(
+            eval_text,
+            language=result.get("language", "en"),
+            domain_whitelist=user_whitelist,
+        )
         result["preset_used"] = preset_label
         result["bypass_report"] = {k: v for k, v in bypass_raw.items() if k != "sanitized_text"}
         result["filter_report"] = {k: v for k, v in filter_raw.items() if k != "filtered_text"}
@@ -699,15 +704,18 @@ def _execute_full_analysis_and_save(
     """
     t0 = time.time()
 
-    # Tải Từ điển thuật ngữ miễn trừ cá nhân nếu người dùng đã đăng nhập
+    # Đọc trực tiếp Từ điển miễn trừ đã nạp sẵn trong current_user (tránh truy vấn lặp N+1 khi chấm lô .ZIP)
     user_whitelist: List[str] = []
-    if current_user and current_user.get("id"):
-        try:
-            full_user = db.get_user_by_id(int(current_user["id"]))
-            if full_user and isinstance(full_user.get("preferences"), dict):
-                user_whitelist = list(full_user["preferences"].get("domain_whitelist") or [])
-        except Exception:
-            user_whitelist = []
+    if current_user:
+        if isinstance(current_user.get("preferences"), dict):
+            user_whitelist = list(current_user["preferences"].get("domain_whitelist") or [])
+        elif current_user.get("id"):
+            try:
+                full_user = db.get_user_by_id(int(current_user["id"]))
+                if full_user and isinstance(full_user.get("preferences"), dict):
+                    user_whitelist = list(full_user["preferences"].get("domain_whitelist") or [])
+            except Exception:
+                user_whitelist = []
 
     # 1. Ngưỡng & Tiền kiểm tra Anti-Bypass (phát hiện + khôi phục văn bản sạch)
     eff_threshold, preset_label = tfx.resolve_threshold(threshold, strictness_preset)
@@ -747,7 +755,6 @@ def _execute_full_analysis_and_save(
         sentences=sentences,
         threshold=eff_threshold,
         has_bypass_warning=bypass_raw["has_bypass_warning"],
-        xai_metrics=xai_metrics,
     )
     self_check_tips = tfx.build_student_self_check_tips(
         overall_ai_prob=overall_pred["ai_probability"],
@@ -771,11 +778,6 @@ def _execute_full_analysis_and_save(
     yellow_count = sum(1 for s in sentences if s["highlight_color"] == "yellow")
     green_count = sum(1 for s in sentences if s["highlight_color"] == "green")
 
-    ind_models = overall_pred.get("model_breakdown", {}).get("individual_models", {})
-    score_bert = float(ind_models.get("bert", {}).get("probability", overall_pred["ai_probability"]))
-    score_roberta = float(ind_models.get("roberta", {}).get("probability", overall_pred["ai_probability"]))
-    score_longformer = float(ind_models.get("longformer", {}).get("probability", overall_pred["ai_probability"]))
-
     bypass_public = {k: v for k, v in bypass_raw.items() if k != "sanitized_text"}
     filter_public = {k: v for k, v in filter_raw.items() if k != "filtered_text"}
     risk_level = bp.classify_risk_level(
@@ -785,20 +787,18 @@ def _execute_full_analysis_and_save(
     )
 
     auto_title = title or (f"Tài liệu: {filename}" if filename else sanitized_text[:45] + ("..." if len(sanitized_text) > 45 else ""))
+    eval_word_count = len(eval_text.split())
 
     scan_id = db.save_scan(
         title=auto_title,
         filename=filename,
         full_text=clean_text,
-        word_count=len(eval_text.split()),
+        word_count=eval_word_count,
         char_count=len(eval_text),
         ai_probability=overall_pred["ai_probability"],
         verdict=overall_pred["label"],
         confidence=overall_pred["confidence"],
         inference_time_ms=total_time_ms,
-        score_bert=score_bert,
-        score_roberta=score_roberta,
-        score_longformer=score_longformer,
         details_json={
             "language": detected_lang,
             "language_label": overall_pred.get("language_label", "Tiếng Anh"),
@@ -826,7 +826,6 @@ def _execute_full_analysis_and_save(
     )
 
     overall_pred["preset_used"] = preset_label
-    eval_word_count = len(eval_text.split())
     audit_code = auth.compute_audit_code(
         scan_id=scan_id,
         ai_probability=overall_pred["ai_probability"],
@@ -1326,13 +1325,12 @@ def save_teacher_review(
     current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
 ):
     """Giảng viên ghi trạng thái duyệt & lời phê cho lượt quét (lưu SQL Server và đồng bộ ra PDF QR)."""
-    full_user = db.get_user_by_id(current_user["id"]) or current_user
-    org_parts = [p for p in [full_user.get("department_name"), full_user.get("school_name")] if p]
+    org_parts = [p for p in [current_user.get("department_name"), current_user.get("school_name")] if p]
     reviewer_org = " — ".join(org_parts)
     try:
         updated = db.update_scan_review(
             scan_id=scan_id,
-            reviewer_name=full_user.get("full_name") or "Giảng viên",
+            reviewer_name=current_user.get("full_name") or "Giảng viên",
             reviewer_org=reviewer_org,
             review_status=req.review_status,
             teacher_note=req.teacher_note,

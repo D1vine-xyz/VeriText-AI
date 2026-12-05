@@ -681,14 +681,14 @@ def upsert_google_user(
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, email, full_name, role, is_active, created_at, auth_provider, google_id, avatar_url
+            SELECT id, is_active, avatar_url
             FROM users
             WHERE google_id = ? OR email = ?;
         """, (google_id, email_clean))
         row = cursor.fetchone()
 
         if row:
-            uid, u_email, u_name, u_role, is_active, created_at, u_provider, u_gid, u_avatar = row
+            uid, is_active, u_avatar = row
             if not is_active:
                 raise ValueError("Tài khoản này đã bị vô hiệu hóa.")
             new_avatar = u_avatar or avatar_url or ""
@@ -1053,9 +1053,6 @@ def save_scan(
     verdict: str,
     confidence: str,
     inference_time_ms: float,
-    score_bert: float,
-    score_roberta: float,
-    score_longformer: float,
     details_json: Dict[str, Any],
     filename: Optional[str] = None,
     user_id: Optional[int] = None,

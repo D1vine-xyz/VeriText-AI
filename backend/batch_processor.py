@@ -21,7 +21,7 @@ import re
 import zipfile
 from collections import Counter
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Tuple
 
 from file_parser import extract_text_with_meta, IMAGE_EXTENSIONS
 import auth
@@ -75,13 +75,13 @@ def parse_student_label(filename: str) -> str:
     parts = [p for p in norm_path.split("/") if p]
     base = parts[-1] if parts else "Khong_ten"
     stem, _ = os.path.splitext(base)
-    clean_stem = re.sub(r"\s{2,}", " ", re.sub(r"[_\-]+", " ", stem)).strip()
+    clean_stem = _MULTI_SPACE_RE.sub(" ", _UNDERSCORE_DASH_RE.sub(" ", stem)).strip()
 
     # Nếu tệp nằm trong thư mục con tên sinh viên (Moodle/Classroom ZIP), ưu tiên giữ danh tính sinh viên
     if len(parts) >= 2:
         parent = parts[-2]
-        parent_cleaned = re.sub(r"_\d+_assignsubmission_file_?$", "", parent, flags=re.IGNORECASE)
-        parent_label = re.sub(r"\s{2,}", " ", re.sub(r"[_\-]+", " ", parent_cleaned)).strip()
+        parent_cleaned = _MOODLE_SUFFIX_RE.sub("", parent)
+        parent_label = _MULTI_SPACE_RE.sub(" ", _UNDERSCORE_DASH_RE.sub(" ", parent_cleaned)).strip()
         generic_folders = {"submissions", "bai nop", "bainop", "files", "docs", "data", "upload", "uploads", "root"}
         if (
             parent_label
@@ -517,10 +517,17 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
 # KIỂM TRA TƯƠNG ĐỒNG CHÉO NỘI BỘ LỚP HỌC (CROSS-STUDENT SIMILARITY - CPU TF-IDF)
 # ==============================================================================
 
+_MOODLE_SUFFIX_RE = re.compile(r"_\d+_assignsubmission_file_?$", flags=re.IGNORECASE)
+_UNDERSCORE_DASH_RE = re.compile(r"[_\-]+")
+_MULTI_SPACE_RE = re.compile(r"\s{2,}")
+_WS_NORM_RE = re.compile(r"\s+")
+_UNICODE_WORD_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
+
+
 def _extract_similarity_features(text: str) -> Tuple[Counter, set]:
     """Trích xuất tổ hợp Word 1-2 grams & Char 4-grams cho TF-IDF Cosine siêu nhẹ trên CPU."""
-    clean = re.sub(r"\s+", " ", str(text or "").lower()).strip()
-    words = re.findall(r"[^\W_]+", clean, flags=re.UNICODE)
+    clean = _WS_NORM_RE.sub(" ", str(text or "").lower()).strip()
+    words = _UNICODE_WORD_RE.findall(clean)
     feats: Counter = Counter()
 
     for w in words:
@@ -564,7 +571,12 @@ def detect_cross_student_similarity(
         for term in c.keys():
             df[term] += 1
 
-    # Tính vector TF-IDF chuẩn hóa L2 (smoothed IDF để hoạt động ổn định cả khi chỉ có 2-3 bài nộp)
+    # Tính trước bảng tra IDF một lần duy nhất thay vì tính lặp math.log trong vòng lặp lồng nhau
+    idf_map: Dict[str, float] = {
+        term: math.log((n_docs + 1.0) / (doc_freq + 1.0)) + 1.0
+        for term, doc_freq in df.items()
+    }
+
     tfidf_vecs: List[Dict[str, float]] = []
     for c in raw_counters:
         if not c:
@@ -573,8 +585,7 @@ def detect_cross_student_similarity(
         vec: Dict[str, float] = {}
         norm_sq = 0.0
         for term, tf in c.items():
-            idf = math.log((n_docs + 1.0) / (df[term] + 1.0)) + 1.0
-            val = (1.0 + math.log(tf)) * idf
+            val = (1.0 + math.log(tf)) * idf_map[term]
             vec[term] = val
             norm_sq += val * val
         norm = math.sqrt(norm_sq) or 1.0

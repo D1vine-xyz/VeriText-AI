@@ -7,12 +7,12 @@ import os
 import io
 import re
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import (
     SimpleDocTemplate,
     Paragraph,
@@ -119,8 +119,6 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         topMargin=50,
         bottomMargin=50,
     )
-
-    styles = getSampleStyleSheet()
 
     # Định nghĩa các styles chuẩn thẩm mỹ
     title_style = ParagraphStyle(

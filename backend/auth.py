@@ -115,12 +115,7 @@ def _resolve_active_user(payload: Optional[Dict[str, Any]]) -> Optional[Dict[str
         user = db.get_user_by_id(int(payload["id"]))
         if not user or not user.get("is_active", True):
             return None
-        return {
-            "id": user["id"],
-            "email": user["email"],
-            "full_name": user["full_name"],
-            "role": user.get("role", "student"),
-        }
+        return user
     except Exception:
         return None
 

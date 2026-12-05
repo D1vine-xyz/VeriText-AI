@@ -16,7 +16,6 @@ Tính năng chính:
 
 import os
 import sys
-import re
 import json
 import time
 import threading
@@ -662,7 +661,10 @@ class AITextDetector:
         # ======================================================================
         # NHÁNH TIẾNG ANH (ENSEMBLE PLMs + SLIDING-WINDOW FOR >1024 TOKENS)
         # ======================================================================
-        token_count = len(self.tokenizer_roberta.encode(text, add_special_tokens=False, truncation=False))
+        if word_count <= 850:
+            token_count = len(self.tokenizer_roberta.encode(text, add_special_tokens=False, truncation=False))
+        else:
+            token_count = int(word_count * 1.28)
 
         if token_count <= 1000:
             en_chunks = batch_text
@@ -672,6 +674,10 @@ class AITextDetector:
         else:
             en_chunks, en_weights = self._split_into_sliding_chunks(
                 text, chunk_words=680, overlap_words=80, max_chunks=12
+            )
+            token_count = sum(
+                len(self.tokenizer_roberta.encode(ec, add_special_tokens=False, truncation=False))
+                for ec in en_chunks
             )
             chunk_cnt = len(en_chunks)
             coverage_str = f"Sliding-Window ({chunk_cnt} chunks • Full Essay)"
