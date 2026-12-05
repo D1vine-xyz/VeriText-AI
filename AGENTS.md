@@ -18,3 +18,4 @@
 - KHÔNG xóa hoặc ghi đè các file checkpoint `backend/output/*_best.pt` và thư mục `backend/output/backup_pre_option_b/` khi chưa có xác nhận rõ ràng.
 - Khi sửa API hoặc UI liên quan đến RBAC / Anti-Bypass / PDF QR, luôn chạy lại bộ test tương ứng để xác nhận xanh 100%.
 - Trả lời ngắn gọn bằng tiếng Việt; mọi số liệu báo cáo phải đọc trực tiếp từ file JSON/CSV trong `backend/output/`, không suy đoán.
+- **Tự động Git Push từng việc một (`auto-git-push`):** Bất kỳ chỉnh sửa nào (kể cả nhỏ nhất) hoặc khi một yêu cầu có nhiều hạng mục, cứ hoàn thành và kiểm chứng xong **từng hạng mục một** là tự động `git commit` (tiêu đề tiếng Việt gọn) và `git push` ngay lên `origin/main` (không dồn cục), trừ khi người dùng dặn rõ chưa push.

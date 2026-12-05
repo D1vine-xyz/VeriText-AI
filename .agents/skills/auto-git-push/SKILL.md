@@ -1,32 +1,32 @@
 ---
 name: auto-git-push
 description: >-
-  Tự động kiểm tra thay đổi, commit với tiêu đề tiếng Việt súc tích và push lên
-  GitHub ngay sau khi hoàn thành bất kỳ tác vụ chỉnh sửa code, giao diện, cấu
-  hình hay tài liệu nào (kể cả thay đổi nhỏ nhất). Kích hoạt cuối mỗi lượt thực
-  hiện thay đổi tệp trong thư mục có Git.
+  Tự động commit và push từng hạng mục một (atomic commit) lên GitHub NGAY LẬP
+  TỨC sau khi hoàn thành mỗi việc nhỏ hoặc mỗi lần sửa lẻ, kể cả khi một prompt
+  có nhiều hạng mục cần làm liên tiếp. Không dồn nhiều thay đổi vào một commit
+  cuối lượt.
 ---
 
-# Tự Động Commit & Push Lên GitHub (`auto-git-push`)
+# Tự Động Commit & Push Từng Hạng Mục Một (`auto-git-push`)
 
-Mục tiêu của skill này là giữ cho kho GitHub luôn đồng bộ tức thì sau **mỗi hạng mục hoàn thành** (dù lớn hay nhỏ), không để sót thay đổi cục bộ hoặc quên đồng bộ giữa các phiên làm việc.
+Mục tiêu của skill này là đồng bộ GitHub theo nguyên tắc **1 việc xong = 1 commit gọn = push ngay lập tức**, giúp lịch sử Git rõ ràng, dễ theo dõi và dễ khôi phục từng thay đổi nhỏ dù một prompt có nhiều đầu việc.
 
-## Khi nào kích hoạt
-- Ngay sau khi hoàn thành bất kỳ yêu cầu nào có tạo mới, chỉnh sửa hoặc xóa tệp trong một kho Git (sửa 1 dòng CSS/JS, sửa bug nhỏ, cập nhật tài liệu, thêm skill, tối ưu code...).
-- **Ngoại lệ duy nhất:** Người dùng ra lệnh rõ *"chưa commit / đừng push vội"* hoặc yêu cầu chờ duyệt trước khi chốt.
+## Luật bắt buộc: Xong từng cái một — Push từng cái một
+- **Trong prompt nhiều việc / sửa nhiều chỗ:** Chia thành từng hạng mục độc lập. Ngay khi hoàn thành và kiểm chứng xong **hạng mục #1**, lập tức `git add` đúng tệp của hạng mục #1 -> `git commit` -> `git push`, rồi mới chuyển sang làm **hạng mục #2** -> `commit` -> `push`, cứ thế tiếp diễn tới hết.
+- **Không dồn cục (No Bundling):** Tuyệt đối không đợi làm xong toàn bộ 3–5 việc rồi mới gom thành 1 commit duy nhất cuối phiên.
+- **Kể cả thay đổi nhỏ nhất:** Sửa 1 dòng CSS, đổi 1 nhãn chữ, fix 1 lỗi nhỏ hay cập nhật 1 file cấu hình — hễ xong và xác nhận ổn là commit & push ngay.
+- **Ngoại lệ duy nhất:** Người dùng nói rõ *"đừng push / khoan commit"* cho lượt đó.
 
-## Quy trình 4 bước bắt buộc trước khi kết thúc lượt trả lời
+## Quy trình 4 bước cho MỖI hạng mục hoàn thành
 
-1. **Kiểm tra trạng thái Git & Remote:**
-   - Chạy `git status -s` và `git remote -v`. Nếu thư mục không phải Git repo hoặc chưa có remote `origin`, bỏ qua bước push và thông báo ngắn gọn.
-   - Nếu `git status -s` rỗng (không có thay đổi nào mới), không cần tạo commit rỗng.
-2. **Rà soát an toàn tệp chuẩn bị đẩy:**
-   - Đảm bảo không vô tình stage tệp nhạy cảm (`.env`, khóa API, `*.key`, `kaggle.json`) hoặc tệp nặng/rác (`*.pt`, `node_modules/`, `venv/`, `~$*.docx`).
-   - Nếu có sửa code (Python / JS / TS), xác nhận đã chạy kiểm tra cú pháp hoặc test tương ứng đạt chuẩn trước khi commit.
-3. **Commit & Push tức thì:**
-   - Stage đúng các tệp vừa thực hiện cho yêu cầu hiện tại (`git add <files>`).
-   - Đặt message commit tiếng Việt ngắn gọn, nêu rõ đúng việc vừa làm (ví dụ: `Sửa căn lề nút đăng nhập trên mobile`, `Tối ưu truy vấn SQL lấy lịch sử`).
-   - Chạy `git commit -m "..." ; git push`.
-   - Nếu `git push` báo lỗi do remote có commit mới (`non-fast-forward`), kiểm tra `git status` rồi `git pull --rebase` (chỉ khi an toàn không xung đột) và push lại; nếu có xung đột hoặc lỗi xác thực thì dừng lại báo rõ cho người dùng.
-4. **Báo cáo ngắn gọn khi bàn giao:**
-   - Luôn đính kèm mã commit ngắn (`git log -n 1 --oneline`) và nhánh vừa push ở cuối câu trả lời để người dùng nắm được kho GitHub đã đồng bộ.
+1. **Kiểm tra nhanh phạm vi tệp (`git status -s`):**
+   - Đảm bảo đang ở trong kho Git có remote `origin` và chỉ stage đúng các tệp thuộc hạng mục vừa hoàn thành (`git add <files>`).
+   - Luôn loại trừ tệp nhạy cảm (`.env`, `*.key`, `kaggle.json`) và tệp nặng/rác (`*.pt`, `node_modules/`, `venv/`, `~$*.docx`).
+2. **Kiểm chứng gọn trước khi đẩy:**
+   - Với code (Python / JS / TS / CSS): chạy kiểm tra cú pháp hoặc bài test liên quan để chắc chắn không đẩy code lỗi lên nhánh chính.
+3. **Commit & Push ngay:**
+   - Tiêu đề commit tiếng Việt ngắn gọn, ghi đúng 1 việc vừa làm (ví dụ: `Sửa căn lề nút đăng nhập mobile`, `Bỏ truy vấn SQL lặp khi chấm ZIP`).
+   - Thực thi `git commit -m "..." ; git push`.
+   - Nếu gặp `non-fast-forward`, chạy `git pull --rebase` (khi không có xung đột) rồi `git push`; nếu có xung đột hoặc lỗi xác thực thì dừng lại báo rõ cho người dùng.
+4. **Ghi nhận mã commit:**
+   - Trong câu trả lời cho người dùng, liệt kê ngắn gọn danh sách từng mã commit (`<sha> — <tiêu đề>`) tương ứng với từng hạng mục đã push.
