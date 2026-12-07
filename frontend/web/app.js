@@ -974,7 +974,15 @@ function renderResults(data) {
   resultContent.classList.remove("result-reveal-active");
   void resultContent.offsetWidth;
   resultContent.classList.add("result-reveal-active");
-  resultActions.classList.remove("hidden");
+
+  const isGuestResult = !currentUser || Boolean(data && data.guest_mode) || !currentScanId;
+  if (resultActions) {
+    resultActions.classList.toggle("hidden", isGuestResult);
+  }
+  const guestProCta = document.getElementById("guest-pro-cta-card");
+  if (guestProCta) {
+    guestProCta.classList.toggle("hidden", Boolean(currentUser));
+  }
 
   const overall = data.overall || data;
   const aiProb = Math.max(0, Math.min(1, Number(overall.ai_probability) || 0));
@@ -1501,6 +1509,11 @@ function renderSentences(sentences) {
 }
 
 async function openAuthenticatedPdf(scanId) {
+  if (!currentUser) {
+    showToast("Vui lòng đăng nhập để xuất Biên bản PDF có mã QR chứng thực.", "warning", 3200);
+    showAuthModal("login");
+    return;
+  }
   try {
     const res = await fetch(`${API_BASE}/api/v1/report/pdf/${scanId}`, {
       headers: getAuthHeaders(),
@@ -1533,8 +1546,13 @@ async function openAuthenticatedPdf(scanId) {
 
 // Export PDF Button
 btnExportPdf.addEventListener("click", () => {
+  if (!currentUser) {
+    showToast("Vui lòng đăng nhập để xuất Biên bản PDF có mã QR chứng thực.", "warning", 3200);
+    showAuthModal("login");
+    return;
+  }
   if (!currentScanId) {
-    showToast("Chưa có lượt quét nào để xuất báo cáo PDF.", "warning");
+    showToast("Lượt quét này thực hiện ở chế độ Khách chưa lưu CSDL. Hãy nhấn Kiểm tra lại để lưu và xuất PDF + QR.", "info", 3800);
     return;
   }
   openAuthenticatedPdf(currentScanId);
@@ -1639,6 +1657,11 @@ function hasActiveHistoryFilter() {
 }
 
 async function downloadHistoryExport(format = "xlsx") {
+  if (!currentUser) {
+    showToast("Vui lòng đăng nhập để xuất Lịch sử ra tệp Excel / CSV.", "warning", 3200);
+    showAuthModal("login");
+    return;
+  }
   try {
     const params = buildHistoryFilterParams("500");
     params.delete("limit");
@@ -1666,6 +1689,12 @@ async function downloadHistoryExport(format = "xlsx") {
 }
 
 async function loadHistoryAndStats() {
+  if (!currentUser) {
+    if (typeof syncGuestModeAccessUI === "function") {
+      syncGuestModeAccessUI();
+    }
+    return;
+  }
   if (historyAbortCtrl) {
     historyAbortCtrl.abort();
   }
@@ -1935,7 +1964,19 @@ function initAuth() {
     } catch (e) {
       handleLogout();
     }
+  } else {
+    if (typeof syncGuestModeAccessUI === "function") {
+      syncGuestModeAccessUI();
+    }
   }
+
+  // Option 2: Nút đăng nhập nhanh trên Guest CTA (kết quả quét) & Cổng khóa Lịch sử
+  document.getElementById("btn-history-open-auth")?.addEventListener("click", () => showAuthModal("login"));
+  document.getElementById("btn-history-quick-teacher")?.addEventListener("click", () => handleLogin("giangvien@veritext.ai", "123456"));
+  document.getElementById("btn-history-quick-student")?.addEventListener("click", () => handleLogin("sinhvien@veritext.ai", "123456"));
+  document.getElementById("btn-guest-cta-auth")?.addEventListener("click", () => showAuthModal("login"));
+  document.getElementById("btn-guest-cta-teacher")?.addEventListener("click", () => handleLogin("giangvien@veritext.ai", "123456"));
+  document.getElementById("btn-guest-cta-student")?.addEventListener("click", () => handleLogin("sinhvien@veritext.ai", "123456"));
 
   if (btnOpenAuth) {
     btnOpenAuth.addEventListener("click", () => showAuthModal("login"));
@@ -2733,8 +2774,45 @@ function updateAuthUI(user) {
     if (avatarImg) avatarImg.classList.add("hidden");
   }
   syncClassroomAccessUI();
+  if (typeof syncGuestModeAccessUI === "function") {
+    syncGuestModeAccessUI();
+  }
   if (typeof syncAcademicSidebar === "function") {
     syncAcademicSidebar();
+  }
+}
+
+function syncGuestModeAccessUI() {
+  const isLoggedIn = Boolean(currentUser);
+
+  const histGate = document.getElementById("history-guest-gate");
+  const histContent = document.getElementById("history-workspace-content");
+  if (histGate) histGate.classList.toggle("hidden", isLoggedIn);
+  if (histContent) histContent.classList.toggle("hidden", !isLoggedIn);
+
+  const btnCompare = document.getElementById("btn-open-compare");
+  if (btnCompare) {
+    btnCompare.title = isLoggedIn
+      ? "So sánh mức giảm % AI giữa Bản nháp cũ và Bản chỉnh sửa mới"
+      : "Đăng nhập để so sánh 2 phiên bản bài viết";
+  }
+
+  const guestCta = document.getElementById("guest-pro-cta-card");
+  if (guestCta) {
+    guestCta.classList.toggle("hidden", isLoggedIn || !lastRenderedResult);
+  }
+
+  if (lastRenderedResult) {
+    const isGuestScan = !isLoggedIn || Boolean(lastRenderedResult.guest_mode) || !currentScanId;
+    if (resultActions) {
+      resultActions.classList.toggle("hidden", isGuestScan);
+    }
+    if (typeof renderRoleEvaluationPanels === "function") {
+      renderRoleEvaluationPanels(lastRenderedResult);
+    }
+    if (typeof renderReadabilityAndSections === "function") {
+      renderReadabilityAndSections(lastRenderedResult);
+    }
   }
 }
 
@@ -3726,6 +3804,12 @@ async function loadSidebarQuickStats() {
   const aEl = document.getElementById("sb-kpi-ai");
   const wEl = document.getElementById("sb-kpi-words");
   if (!sEl) return;
+  if (!currentUser) {
+    sEl.textContent = "--";
+    if (aEl) aEl.textContent = "--%";
+    if (wEl) wEl.textContent = "--";
+    return;
+  }
   try {
     const res = await fetch(`${API_BASE}/api/v1/stats`, { headers: getAuthHeaders() });
     if (!res.ok) return;
@@ -3739,6 +3823,19 @@ async function loadSidebarQuickStats() {
 async function loadSidebarRecentScans() {
   const listEl = document.getElementById("sb-recent-list");
   if (!listEl) return;
+  if (!currentUser) {
+    listEl.innerHTML = `
+      <div class="sb-recent-guest-wrap">
+        <p>Chế độ Khách chỉ kiểm tra nhanh (như Extension), không lưu lịch sử. Đăng nhập để xem lại các bài đã quét.</p>
+        <button type="button" id="btn-sb-recent-login" class="btn-drawer-primary" style="width: 100%;">Đăng nhập ngay</button>
+      </div>
+    `;
+    document.getElementById("btn-sb-recent-login")?.addEventListener("click", () => {
+      closeAcademicDrawer();
+      showAuthModal("login");
+    });
+    return;
+  }
   listEl.innerHTML = `<div class="drawer-empty-note">Đang tải lượt quét gần đây...</div>`;
   try {
     const res = await fetch(`${API_BASE}/api/v1/history?limit=6`, { headers: getAuthHeaders() });
@@ -4139,6 +4236,12 @@ async function saveUserPreferencesPatch(patch, successMsg = "Đã lưu cấu hì
 
 let _classSummaryPromise = null;
 async function loadClassSummariesAndSync() {
+  if (!currentUser) {
+    classSummariesCache = {};
+    renderSidebarClasses();
+    syncClassSelectors();
+    return;
+  }
   if (_classSummaryPromise) return _classSummaryPromise;
   _classSummaryPromise = (async () => {
     try {
@@ -4235,6 +4338,12 @@ function renderRoleEvaluationPanels(data) {
   const teacherCard = document.getElementById("teacher-review-card");
   const studentCard = document.getElementById("student-coach-card");
   if (!teacherCard || !studentCard) return;
+
+  if (!currentUser || Boolean(data && data.guest_mode) || !currentScanId) {
+    teacherCard.classList.add("hidden");
+    studentCard.classList.add("hidden");
+    return;
+  }
 
   const isTeacher = Boolean(currentUser && (currentUser.role === "teacher" || currentUser.role === "admin"));
   const reviewStatus = (data && data.review_status) || "";
@@ -4414,6 +4523,12 @@ function initPersonalizationAndRolePanels() {
 
   // 3. Thêm thuật ngữ vào Từ điển miễn trừ (Domain Whitelist)
   const addWhitelistTerm = () => {
+    if (!currentUser) {
+      showToast("Đăng nhập để lưu Từ điển thuật ngữ miễn trừ vào tài khoản.", "warning", 3200);
+      closeAcademicDrawer();
+      showAuthModal("login");
+      return;
+    }
     const inp = document.getElementById("sb-whitelist-input");
     const raw = (inp?.value || "").trim();
     if (!raw || raw.length < 2) return;
@@ -4433,6 +4548,12 @@ function initPersonalizationAndRolePanels() {
 
   // 4. Lưu toàn bộ cấu hình cá nhân hoá lên SQL Server
   document.getElementById("btn-sb-save-prefs")?.addEventListener("click", async () => {
+    if (!currentUser) {
+      showToast("Đăng nhập để lưu cấu hình cá nhân hoá lên SQL Server.", "warning", 3200);
+      closeAcademicDrawer();
+      showAuthModal("login");
+      return;
+    }
     const btn = document.getElementById("btn-sb-save-prefs");
     if (btn) btn.disabled = true;
     const pct = Number(document.getElementById("sb-pref-threshold-range")?.value || 50);
@@ -4566,6 +4687,14 @@ function initPersonalizationAndRolePanels() {
 function renderReadabilityAndSections(data) {
   // 1. Dải chỉ số phụ trợ Đọc hiểu & Trích dẫn học thuật
   const readStrip = document.getElementById("readability-metrics-strip");
+  const secCard = document.getElementById("section-breakdown-card");
+  const secList = document.getElementById("section-breakdown-list");
+  if (!currentUser || Boolean(data && data.guest_mode)) {
+    if (readStrip) readStrip.classList.add("hidden");
+    if (secCard) secCard.classList.add("hidden");
+    if (secList) secList.innerHTML = "";
+    return;
+  }
   const readRep = data && data.readability_report;
   if (readStrip) {
     if (readRep && typeof readRep === "object") {
@@ -4605,8 +4734,6 @@ function renderReadabilityAndSections(data) {
   }
 
   // 2. Bản đồ Tỷ lệ AI theo từng Chương / Mục
-  const secCard = document.getElementById("section-breakdown-card");
-  const secList = document.getElementById("section-breakdown-list");
   const secCount = document.getElementById("section-breakdown-count");
   const sections = Array.isArray(data && data.section_breakdown) ? data.section_breakdown : [];
 
@@ -4725,6 +4852,11 @@ function initVersionCompareModal() {
   };
 
   window.openCompareModal = function (preferredMode = "history") {
+    if (!currentUser) {
+      showToast("Vui lòng đăng nhập để sử dụng công cụ So sánh 2 phiên bản bài viết.", "warning", 3200);
+      showAuthModal("login");
+      return;
+    }
     if (!modal) return;
     clearCmpAlert();
     resultArea?.classList.add("hidden");
@@ -4735,6 +4867,11 @@ function initVersionCompareModal() {
 
   // Cầu nối Đợt 3 -> Đợt 2: Mở thẳng Modal So sánh cho 1 cặp sinh viên trùng lặp chéo trong lớp học
   window.openCompareWithScanIds = async function (scanIdA, scanIdB) {
+    if (!currentUser) {
+      showToast("Vui lòng đăng nhập để sử dụng công cụ So sánh 2 phiên bản bài viết.", "warning", 3200);
+      showAuthModal("login");
+      return;
+    }
     if (!modal) return;
     clearCmpAlert();
     resultArea?.classList.add("hidden");
@@ -5077,6 +5214,7 @@ function initCommandPalette() {
   const buildBaseCommands = () => {
     const isLargeFont = document.documentElement.getAttribute("data-reading-size") === "large";
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const isLoggedIn = Boolean(currentUser);
     const isTeacher = Boolean(currentUser && (currentUser.role === "teacher" || currentUser.role === "admin"));
 
     const cmds = [
@@ -5104,10 +5242,10 @@ function initCommandPalette() {
       {
         group: "Điều hướng nhanh",
         title: "Lịch Sử & Thống Kê (SQL Server)",
-        sub: "Xem nhật ký quét, lọc đa chiều, ghim bài & xuất Excel",
+        sub: isLoggedIn ? "Xem nhật ký quét, lọc đa chiều, ghim bài & xuất Excel" : "Yêu cầu đăng nhập để lưu & xem lịch sử",
         keywords: "lich su thong ke history ghim filter",
         icon: CMD_ICONS.nav,
-        badge: "Tab 3",
+        badge: isLoggedIn ? "Tab 3" : "Đăng nhập",
         run: () => document.querySelector('[data-tab="tab-history"]')?.click(),
       },
       {
@@ -5122,10 +5260,10 @@ function initCommandPalette() {
       {
         group: "Công cụ & Tiện ích",
         title: "So sánh 2 Phiên bản Bài viết (Version Diff)",
-        sub: "Đối chiếu mức giảm % AI giữa Bản cũ và Bản sửa mới",
+        sub: isLoggedIn ? "Đối chiếu mức giảm % AI giữa Bản cũ và Bản sửa mới" : "Yêu cầu đăng nhập",
         keywords: "so sanh phien ban diff compare ban nhap",
         icon: CMD_ICONS.compare,
-        badge: "Diff",
+        badge: isLoggedIn ? "Diff" : "Đăng nhập",
         run: () => window.openCompareModal?.("history"),
       },
       {
@@ -5140,19 +5278,19 @@ function initCommandPalette() {
       {
         group: "Công cụ & Tiện ích",
         title: "Xuất Lịch sử hiện tại ra tệp Excel (.XLSX)",
-        sub: "Tải bảng Excel 2 sheet kèm thống kê theo bộ lọc đang dùng",
+        sub: isLoggedIn ? "Tải bảng Excel 2 sheet kèm thống kê theo bộ lọc đang dùng" : "Yêu cầu đăng nhập",
         keywords: "xuat excel export xlsx csv lich su",
         icon: CMD_ICONS.exportIcon,
-        badge: ".XLSX",
+        badge: isLoggedIn ? ".XLSX" : "Đăng nhập",
         run: () => downloadHistoryExport?.("xlsx"),
       },
       {
         group: "Công cụ & Tiện ích",
         title: "Mở Cấu hình Cá nhân hoá & Từ điển miễn trừ",
-        sub: "Chỉnh ngưỡng chấm mặc định, lọc trích dẫn và Domain Whitelist",
+        sub: isLoggedIn ? "Chỉnh ngưỡng chấm mặc định, lọc trích dẫn và Domain Whitelist" : "Yêu cầu đăng nhập để đồng bộ cá nhân hoá",
         keywords: "ca nhan hoa cau hinh tu dien mien tru whitelist preferences",
         icon: CMD_ICONS.sliders,
-        badge: "Tiện ích",
+        badge: isLoggedIn ? "Tiện ích" : "Đăng nhập",
         run: () => openAcademicDrawer?.("tools"),
       },
       {
@@ -5325,7 +5463,7 @@ function initCommandPalette() {
     if (_cmdSearchTimer) clearTimeout(_cmdSearchTimer);
     if (_cmdSearchAbort) _cmdSearchAbort.abort();
 
-    if (val.length < 2) {
+    if (val.length < 2 || !currentUser) {
       _cmdHistoryResults = [];
       return;
     }

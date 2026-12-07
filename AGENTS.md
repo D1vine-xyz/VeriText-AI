@@ -4,7 +4,7 @@
 - Hệ điều hành: Windows (PowerShell). Luôn chạy Python bằng môi trường ảo: `c:\DoAn\venv\Scripts\python.exe` (PyTorch `2.14.1+cu126`, CUDA GPU `NVIDIA GeForce RTX 3050 Laptop GPU` với Mixed Precision FP16).
 - Khởi chạy server: chạy `backend/run_server.py` hoặc `start_server.bat` (Showcase tại `http://localhost:8000/`, Trạm làm việc Workspace tại `http://localhost:8000/workspace`, Swagger UI tại `http://localhost:8000/docs`).
 - Build lại trang Showcase (khi sửa `frontend/showcase/`): `Set-Location c:\DoAn\frontend\showcase ; npm run build`.
-- Chạy bộ kiểm thử tự động (37 tests — từ thư mục `backend/`):
+- Chạy bộ kiểm thử tự động (38 tests — từ thư mục `backend/`):
   `..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v`
 
 ## 2. Kiến trúc & Số liệu hiện hành (Bản nâng cấp mới nhất)

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.36">
+  <link rel="stylesheet" href="/static/style.css?v=3.37">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -898,6 +898,24 @@
           <div id="student-coach-list" class="student-coach-list"></div>
         </div>
 
+        <!-- Guest Mode Banner (Option 2: Quick Check like Extension, login to unlock full suite) -->
+        <div id="guest-pro-cta-card" class="guest-pro-cta-card hidden">
+          <div class="guest-pro-cta-left">
+            <div class="guest-pro-cta-icon" aria-hidden="true">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div class="guest-pro-cta-copy">
+              <strong>Chế độ Khách — Kiểm tra nhanh (tương đương Chrome Extension)</strong>
+              <p>Lượt quét này chưa được lưu vào CSDL. Đăng nhập để lưu lịch sử SQL Server, xem Bản đồ Chương/Mục, So sánh 2 phiên bản và xuất Biên bản PDF có mã QR.</p>
+            </div>
+          </div>
+          <div class="guest-pro-cta-actions">
+            <button type="button" id="btn-guest-cta-auth" class="btn-submit-main btn-guest-compact">Đăng nhập / Đăng ký</button>
+            <button type="button" id="btn-guest-cta-teacher" class="btn-action-pill">Dùng thử Giảng viên</button>
+            <button type="button" id="btn-guest-cta-student" class="btn-action-pill">Dùng thử Sinh viên</button>
+          </div>
+        </div>
+
         <!-- Footer Actions with Cryptographic Audit Code, Copy Summary & PDF Export -->
         <div id="result-actions" class="result-footer-actions">
           <button id="btn-copy-audit-code" class="audit-code-pill hidden" type="button" title="Nhấp để kiểm chứng chống giả mạo và sao chép mã">
@@ -1204,6 +1222,29 @@
     <!-- ==================================================================== -->
     <section id="tab-history" class="tab-pane">
       <div class="history-layout">
+        <!-- Guest Auth Gate (Option 2: History & Stats require login) -->
+        <div id="history-guest-gate" class="teacher-gate-card">
+          <div class="gate-icon"><svg class="ui-icon" style="width:28px;height:28px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <h2>Đăng Nhập Để Lưu &amp; Xem Lịch Sử Thẩm Định</h2>
+          <p>
+            Ở chế độ <b>Khách</b>, bạn có thể kiểm tra nhanh văn bản, tệp <code>.DOCX</code> / <code>.PDF</code> và xem giải thích XAI tương tự Chrome Extension (không lưu vào CSDL).
+            Hãy đăng nhập bằng tài khoản <b>Sinh viên</b> hoặc <b>Giảng viên</b> để lưu lịch sử SQL Server, lọc đa chiều, ghim bài, so sánh 2 phiên bản và xuất báo cáo Excel/PDF có mã QR.
+          </p>
+          <div class="gate-actions">
+            <button type="button" id="btn-history-open-auth" class="btn-submit-main">
+              <span>Đăng nhập / Đăng ký</span>
+            </button>
+            <button type="button" id="btn-history-quick-teacher" class="btn-action-pill">
+              <span>Dùng thử Giảng viên</span>
+            </button>
+            <button type="button" id="btn-history-quick-student" class="btn-action-pill">
+              <span>Dùng thử Sinh viên</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Logged-in History Workspace -->
+        <div id="history-workspace-content" class="hidden">
         <!-- 4 KPI Summary Cards -->
         <div class="kpi-row">
           <div class="kpi-minimal-card">
@@ -1309,6 +1350,7 @@
             </table>
           </div>
         </div>
+        </div>
       </div>
     </section>
 
@@ -1323,7 +1365,7 @@
           <h4>1. TẦNG KHÁCH HÀNG (CLIENT APPLICATION LAYER)</h4>
           <div class="arch-chips-row">
             <span class="arch-chip-item">Web Workspace SPA &amp; Showcase Editorial (/ &amp; /workspace)</span>
-            <span class="arch-chip-item">Chrome Extension v3.0 (Quét toàn trang LMS &amp; Đồng bộ JWT)</span>
+            <span class="arch-chip-item">Chrome Extension v3.2 (Kiểm tra nhanh không cần đăng nhập &amp; Giải thích XAI)</span>
             <span class="arch-chip-item">CLI Interface (inference.py interactive &amp; benchmark)</span>
           </div>
         </div>
@@ -1899,6 +1941,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.36"></script>
+  <script src="/static/app.js?v=3.37"></script>
 </body>
 </html>
