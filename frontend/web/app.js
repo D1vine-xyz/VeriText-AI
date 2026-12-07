@@ -132,7 +132,10 @@ function animateNumericValue(el, targetVal, formatter, durationMs = 640) {
 function updateNavTabIndicator(activeTabEl) {
   if (!navTabsWrap || !navTabIndicator) return;
   const target = activeTabEl || navTabsWrap.querySelector(".nav-tab.active");
-  if (!target || target.offsetWidth === 0) return;
+  if (!target || target.offsetWidth === 0) {
+    navTabsWrap.classList.remove("has-indicator");
+    return;
+  }
   navTabIndicator.style.width = `${target.offsetWidth}px`;
   navTabIndicator.style.transform = `translateX(${target.offsetLeft}px)`;
   navTabsWrap.classList.add("has-indicator");
@@ -421,24 +424,45 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }, 3500);
 
-  // Tab switching
-  navTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const targetId = tab.dataset.tab;
-      navTabs.forEach((t) => t.classList.remove("active"));
-      tabPanes.forEach((p) => p.classList.remove("active"));
+  // Unified tab switcher (Top Navbar tabs + Left Rail Kiến trúc Hệ thống)
+  const railArchBtn = document.getElementById("rail-btn-architecture");
+  window.activateWorkspaceTab = function (targetId, scrollTop = false) {
+    if (!targetId) return;
+    navTabs.forEach((t) => t.classList.remove("active"));
+    tabPanes.forEach((p) => p.classList.remove("active"));
+    railArchBtn?.classList.remove("active");
 
-      tab.classList.add("active");
-      updateNavTabIndicator(tab);
-      const targetPane = document.getElementById(targetId);
-      if (targetPane) targetPane.classList.add("active");
-
-      if (targetId === "tab-history") {
-        loadHistoryAndStats();
-      } else if (targetId === "tab-classroom") {
-        syncClassroomAccessUI();
+    const topTab = document.querySelector(`.nav-tab[data-tab="${targetId}"]`);
+    if (topTab) {
+      topTab.classList.add("active");
+      updateNavTabIndicator(topTab);
+    } else {
+      updateNavTabIndicator(null);
+      if (targetId === "tab-architecture") {
+        if (typeof closeAcademicDrawer === "function") closeAcademicDrawer();
+        railArchBtn?.classList.add("active");
       }
-    });
+    }
+
+    const targetPane = document.getElementById(targetId);
+    if (targetPane) targetPane.classList.add("active");
+
+    if (targetId === "tab-history") {
+      loadHistoryAndStats();
+    } else if (targetId === "tab-classroom") {
+      syncClassroomAccessUI();
+    }
+    if (scrollTop) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  navTabs.forEach((tab) => {
+    tab.addEventListener("click", () => window.activateWorkspaceTab(tab.dataset.tab));
+  });
+
+  railArchBtn?.addEventListener("click", () => {
+    window.activateWorkspaceTab("tab-architecture", true);
   });
 
   // Click logo -> quay về Tab Thẩm định chính
@@ -446,8 +470,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (brandHome) {
     brandHome.style.cursor = "pointer";
     brandHome.addEventListener("click", () => {
-      const inspectTab = document.querySelector('[data-tab="tab-inspect"]');
-      if (inspectTab) inspectTab.click();
+      window.activateWorkspaceTab("tab-inspect", true);
     });
   }
 
@@ -464,10 +487,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[data-open-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const targetTab = btn.getAttribute("data-open-tab");
-      const tabBtn = document.querySelector(`.nav-tab[data-tab="${targetTab}"]`);
-      if (tabBtn) {
-        tabBtn.click();
-        window.scrollTo({ top: 0, behavior: "smooth" });
+      if (targetTab) {
+        window.activateWorkspaceTab(targetTab, true);
       }
     });
   });
@@ -3245,8 +3266,7 @@ function initVerifyCertificateModal() {
     }
 
     if (tabParam && ["inspect", "classroom", "history", "architecture"].includes(tabParam)) {
-      const targetBtn = document.querySelector(`[data-tab="tab-${tabParam}"]`);
-      if (targetBtn) targetBtn.click();
+      window.activateWorkspaceTab?.(`tab-${tabParam}`);
     }
 
     if (langParam === "vi" || langParam === "en") {
@@ -5096,8 +5116,8 @@ function initCommandPalette() {
         sub: "Xem chi tiết PhoBERT v2, Ensemble 3 PLMs & bảng đối chứng",
         keywords: "kien truc benchmark phobert ensemble architecture",
         icon: CMD_ICONS.nav,
-        badge: "Tab 4",
-        run: () => document.querySelector('[data-tab="tab-architecture"]')?.click(),
+        badge: "Thanh trái",
+        run: () => window.activateWorkspaceTab?.("tab-architecture", true),
       },
       {
         group: "Công cụ & Tiện ích",
