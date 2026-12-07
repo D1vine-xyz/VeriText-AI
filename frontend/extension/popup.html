@@ -3,97 +3,67 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VeriText AI - Phân Tích Văn Bản AI</title>
+  <title>VeriText AI — Kiểm tra nhanh Văn bản &amp; Tệp</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <div class="app-container">
-    <!-- Header -->
+    <!-- Compact Header (No login chrome) -->
     <header class="header">
       <div class="brand">
         <img src="icons/icon32.png" alt="Logo" class="logo">
         <div class="brand-text">
-          <h1>VeriText AI <span class="version-tag">v3.1</span></h1>
-          <span class="subtitle">Song ngữ Anh-Việt • Anti-Bypass • XAI</span>
+          <h1>VeriText AI <span class="version-tag">v3.2</span></h1>
+          <span class="subtitle">Kiểm tra nhanh .DOCX, .PDF, Ảnh &amp; giải thích lý do</span>
         </div>
       </div>
-      <div id="api-status" class="status-badge status-checking">
-        <span class="status-dot"></span>
-        <span id="status-text">Đang kết nối...</span>
+      <div class="header-right">
+        <div id="api-status" class="status-badge status-checking" title="Nhấp để kiểm tra lại kết nối Backend FastAPI">
+          <span class="status-dot"></span>
+          <span id="status-text">Đang kết nối...</span>
+        </div>
+        <button id="btn-popout-tab" class="icon-mini-btn" type="button" title="Mở rộng sang tab riêng (tiện chọn nhiều tệp)">
+          <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+        </button>
       </div>
     </header>
 
-    <!-- Account Sync Bar (JWT + SQL Server) -->
-    <section class="auth-bar" id="auth-bar">
-      <!-- Guest View -->
-      <div id="auth-guest-view" class="auth-bar-row">
-        <div class="auth-status-info">
-          <span class="auth-dot guest"></span>
-          <span>Chế độ khách <small>(Chưa đồng bộ lịch sử)</small></span>
-        </div>
-        <button id="btn-toggle-login" class="btn-auth-pill" type="button">
-          <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span>Đăng nhập</span>
-        </button>
-      </div>
-
-      <!-- Logged-in View -->
-      <div id="auth-user-view" class="auth-bar-row hidden">
-        <div class="auth-user-meta">
-          <img id="auth-avatar" class="auth-avatar hidden" alt="Avatar">
-          <span id="auth-role-icon" class="auth-role-icon">
-            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </span>
-          <div class="auth-user-text">
-            <strong id="auth-user-name">Giảng viên</strong>
-            <span id="auth-user-sub" class="auth-sync-tag">Đã đồng bộ SQL Server</span>
-          </div>
-        </div>
-        <div class="auth-user-actions">
-          <button id="btn-open-dashboard" class="icon-mini-btn" title="Mở Web Dashboard" type="button">
-            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
-          </button>
-          <button id="btn-logout" class="btn-logout-mini" type="button">Thoát</button>
-        </div>
-      </div>
-
-      <!-- Inline Login Form Drawer -->
-      <form id="login-drawer" class="login-drawer hidden">
-        <div class="login-drawer-title">
-          <span>Đăng nhập để đồng bộ lịch sử &amp; PDF</span>
-          <button id="btn-close-login" type="button" class="text-link-btn">Đóng</button>
-        </div>
-        <input type="email" id="login-email" placeholder="Email (vd: giangvien@veritext.ai)" required autocomplete="username">
-        <input type="password" id="login-password" placeholder="Mật khẩu" required autocomplete="current-password">
-        <div id="login-error" class="login-error hidden"></div>
-        <div class="login-drawer-actions">
-          <button id="btn-login-submit" type="submit" class="btn-login-submit">Đăng nhập</button>
-          <button id="btn-demo-teacher" type="button" class="btn-demo-fill" title="Điền nhanh tài khoản Giảng viên mẫu">Demo GV</button>
-        </div>
-        <div class="login-drawer-footer">
-          <span>Chưa có tài khoản hoặc dùng Google?</span>
-          <a href="#" id="link-open-web-auth">Mở Web Dashboard ↗</a>
-        </div>
-      </form>
-    </section>
-
     <!-- Main Content -->
     <main class="main-content">
-      <!-- Quick Full-Page LMS Scan Banner -->
-      <button id="btn-scan-page" class="btn-page-scan" type="button">
-        <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        <span>Quét Toàn Trang Web Hiện Tại (LMS / Classroom / Blog)</span>
-      </button>
-      <div id="page-source-banner" class="page-source-banner hidden">
-        <span id="page-source-text"></span>
-        <button id="btn-clear-source" type="button" class="source-close-btn">&times;</button>
+      <!-- Quick File Upload Dropzone (.DOCX, .PDF, .DOC, .TXT, Ảnh OCR) -->
+      <div id="file-drop-zone" class="file-drop-zone" role="button" tabindex="0" aria-label="Chọn hoặc kéo thả tệp tài liệu để kiểm tra">
+        <input type="file" id="file-input" class="hidden" accept=".docx,.doc,.pdf,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff">
+        <div id="file-empty-prompt" class="file-empty-prompt">
+          <div class="file-upload-icon">
+            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div class="file-prompt-text">
+            <strong>Chọn hoặc kéo thả tệp để kiểm tra nhanh</strong>
+            <span>Hỗ trợ .DOCX, .PDF (cả bản scan OCR), .DOC, .TXT, ảnh chụp</span>
+          </div>
+        </div>
+
+        <div id="file-selected-pill" class="file-selected-pill hidden">
+          <div class="file-pill-left">
+            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <div class="file-pill-meta">
+              <strong id="file-name-text">document.docx</strong>
+              <span id="file-size-text">0 KB</span>
+            </div>
+          </div>
+          <button id="btn-remove-file" type="button" class="source-close-btn" title="Gỡ tệp này">&times;</button>
+        </div>
       </div>
 
-      <!-- Input Section -->
+      <!-- Text Input Card -->
       <div class="input-card">
         <div class="input-header">
-          <label for="text-input">Văn bản cần thẩm định:</label>
+          <label for="text-input">Hoặc dán trực tiếp văn bản:</label>
           <div class="action-links">
+            <button id="btn-scan-page" class="text-btn" type="button" title="Lấy văn bản từ trang web đang mở">
+              <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span>Lấy từ trang</span>
+            </button>
             <button id="btn-paste" class="text-btn" type="button">
               <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
               <span>Dán</span>
@@ -104,9 +74,15 @@
             </button>
           </div>
         </div>
-        <textarea id="text-input" placeholder="Dán văn bản cần kiểm tra hoặc bấm 'Quét Toàn Trang Web Hiện Tại' ở trên..."></textarea>
 
-        <!-- Academic Filter Checkboxes -->
+        <div id="page-source-banner" class="page-source-banner hidden">
+          <span id="page-source-text"></span>
+          <button id="btn-clear-source" type="button" class="source-close-btn">&times;</button>
+        </div>
+
+        <textarea id="text-input" placeholder="Nhập hoặc dán đoạn văn bản Tiếng Việt / Tiếng Anh... (bỏ trống nếu đã chọn tệp ở trên)"></textarea>
+
+        <!-- Minimal Academic Filter Checkboxes -->
         <div class="academic-filters">
           <label class="filter-chip" title="Loại trừ trích dẫn nguyên văn trong ngoặc kép dài (>= 8 từ)">
             <input type="checkbox" id="chk-filter-quotes">
@@ -119,7 +95,7 @@
         </div>
 
         <div class="input-footer">
-          <span id="word-count">0 từ | 0 ký tự</span>
+          <span id="word-count">0 từ • 0 ký tự</span>
           <div class="threshold-control">
             <label for="threshold-slider">Ngưỡng:</label>
             <input type="range" id="threshold-slider" min="10" max="90" value="50" step="5">
@@ -130,53 +106,65 @@
 
       <!-- Analyze Button -->
       <button id="btn-analyze" class="btn-primary" type="button">
-        <span class="btn-text">Phân tích Văn bản (Ensemble + XAI)</span>
+        <span class="btn-text">Kiểm tra nội dung AI</span>
         <div id="spinner" class="spinner hidden"></div>
       </button>
 
       <!-- Alert Message Box -->
       <div id="error-box" class="alert-box alert-error hidden"></div>
 
-      <!-- Results Section -->
+      <!-- Results Section: Kết luận + Đánh giá tại sao lại như thế -->
       <div id="results-card" class="results-card hidden">
         <!-- Anti-Bypass Warning Banner -->
         <div id="bypass-banner" class="bypass-banner hidden">
-          <div class="bypass-banner-title">PHÁT HIỆN LÁCH LUẬT (ANTI-BYPASS)</div>
+          <div class="bypass-banner-title">PHÁT HIỆN KÝ TỰ LÁCH BỘ LỌC (ANTI-BYPASS)</div>
           <div id="bypass-summary" class="bypass-banner-body"></div>
         </div>
 
+        <!-- OCR Info Banner (only when scanned PDF / image OCR used) -->
+        <div id="ocr-banner" class="ocr-banner hidden"></div>
+
+        <!-- Main Verdict -->
         <div class="result-header">
           <div id="verdict-badge" class="verdict-badge">
             <span id="verdict-icon"></span>
-            <span id="verdict-title">AI-GENERATED</span>
+            <span id="verdict-title">DO AI SINH</span>
           </div>
           <span id="inference-time" class="time-tag">150 ms</span>
         </div>
 
-        <!-- 4-Tier Authorship Badge -->
-        <div id="tier-badge" class="tier-badge hidden"></div>
+        <div class="result-sub-meta">
+          <span id="lang-model-pill" class="lang-model-pill">Tiếng Việt • PhoBERT v2</span>
+          <span id="tier-badge" class="tier-badge hidden"></span>
+        </div>
 
         <!-- Gauge Bar -->
         <div class="gauge-section">
           <div class="gauge-labels">
-            <span>Xác suất AI:</span>
-            <span id="ai-percentage-text" class="percentage-val">98.5%</span>
+            <span>Tỷ lệ nghi ngờ AI:</span>
+            <span id="ai-percentage-text" class="percentage-val">0.0%</span>
           </div>
           <div class="gauge-bar-bg">
             <div id="gauge-bar-fill" class="gauge-bar-fill" style="width: 0%;"></div>
           </div>
           <div class="gauge-sub-labels">
-            <span id="human-percentage-text">Người viết: 1.5%</span>
-            <span id="confidence-text">Độ tin cậy: Rất cao</span>
+            <span id="human-percentage-text">Người viết: 100%</span>
+            <span id="confidence-text">Độ tin cậy: --</span>
           </div>
         </div>
 
-        <!-- Compact XAI Metrics Strip -->
-        <div id="xai-strip" class="xai-strip hidden">
-          <div class="xai-header">Bằng chứng Ngôn ngữ học (XAI)</div>
-          <div class="xai-grid">
+        <!-- WHY EXPLANATION BOX ("Tại sao lại có kết quả như thế?") -->
+        <div id="why-box" class="why-box">
+          <div class="why-header">
+            <svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            <span>Đánh giá: Vì sao hệ thống kết luận như vậy?</span>
+          </div>
+          <p id="why-summary" class="why-summary"></p>
+
+          <!-- 3 Core Linguistic Indicators -->
+          <div id="xai-grid" class="xai-grid hidden">
             <div class="xai-metric">
-              <span class="xai-label">Burstiness</span>
+              <span class="xai-label">Nhịp câu (Burstiness)</span>
               <strong id="xai-burstiness" class="xai-val">--</strong>
             </div>
             <div class="xai-metric">
@@ -184,49 +172,32 @@
               <strong id="xai-mattr" class="xai-val">--</strong>
             </div>
             <div class="xai-metric">
-              <span class="xai-label">Perplexity</span>
+              <span class="xai-label">Độ bất ngờ</span>
               <strong id="xai-perplexity" class="xai-val">--</strong>
             </div>
           </div>
+
+          <!-- Detailed Bullet Explanations -->
+          <ul id="why-bullets" class="why-bullets hidden"></ul>
+
+          <!-- Detected AI Cliché Phrases -->
           <div id="xai-cliches" class="xai-cliches hidden"></div>
-        </div>
-
-        <!-- Model Breakdown -->
-        <div class="breakdown-card">
-          <div class="breakdown-title">Đóng góp từ các mô hình thành phần:</div>
-          <div class="model-row">
-            <span class="model-name">Longformer / PhoBERT <small class="weight-tag">Primary</small></span>
-            <span id="score-longformer" class="model-score">--%</span>
-          </div>
-          <div class="model-row">
-            <span class="model-name">BERT / Tokenizer <small class="weight-tag">Support</small></span>
-            <span id="score-bert" class="model-score">--%</span>
-          </div>
-          <div class="model-row">
-            <span class="model-name">RoBERTa / Router <small class="weight-tag">Ensemble</small></span>
-            <span id="score-roberta" class="model-score">--%</span>
-          </div>
-        </div>
-
-        <!-- SQL Server History Sync Status -->
-        <div id="sync-result-bar" class="sync-result-bar hidden">
-          <span id="sync-result-text">Đã lưu vào SQL Server</span>
-          <a href="#" id="link-view-history">Xem Dashboard ↗</a>
         </div>
 
         <!-- Sentence Breakdown Toggle -->
         <div class="sentences-section">
           <button id="btn-toggle-sentences" class="btn-secondary" type="button">
-            Xem chi tiết từng câu (AI Hotspots)
+            Xem phân tích từng câu (AI Hotspots)
           </button>
           <div id="sentences-list" class="sentences-list hidden"></div>
         </div>
       </div>
     </main>
 
-    <!-- Footer -->
+    <!-- Minimal Footer -->
     <footer class="footer">
-      <span>VeriText AI • FastAPI &amp; SQL Server 2022</span>
+      <span>VeriText AI • Không cần đăng nhập</span>
+      <a href="#" id="link-open-workspace">Mở Web đầy đủ ↗</a>
     </footer>
   </div>
 

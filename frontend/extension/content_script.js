@@ -1,9 +1,8 @@
 /**
- * VeriText AI - Content Script (Manifest v3)
+ * VeriText AI - Content Script (Manifest v3 - v3.2 Minimal Quick Inspector)
  * - Bắt sự kiện bôi đen (selection) trên mọi trang web -> Floating Button & Tooltip Modal
- * - Hỗ trợ Quét Toàn Trang Web (LMS / Google Classroom / Blog) từ Context Menu chuột phải
- * - Tự động đính kèm JWT Token từ chrome.storage.local để đồng bộ lịch sử SQL Server
- * - Hiển thị cảnh báo Anti-Bypass, Phân loại 4 cấp độ & Bằng chứng XAI rút gọn
+ * - Hỗ trợ Quét Toàn Trang Web từ Context Menu chuột phải (không cần đăng nhập)
+ * - Hiển thị tỷ lệ AI, giải thích lý do chi tiết (XAI) và bóc tách từng câu
  */
 
 const API_BASE_URL = "http://localhost:8000";
@@ -22,11 +21,15 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function stripLeadingEmoji(str) {
+  return String(str || "").replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\s]+/gu, "").trim();
+}
+
 function getExtensionSettings() {
   return new Promise((resolve) => {
     if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
       chrome.storage.local.get(
-        ["auth_token", "auth_user", "threshold", "filter_quotes", "filter_references"],
+        ["threshold", "filter_quotes", "filter_references"],
         (res) => resolve(res || {})
       );
     } else {
@@ -266,18 +269,13 @@ async function triggerDetection(text, options = {}) {
   try {
     const settings = await getExtensionSettings();
     const threshold = typeof settings.threshold === "number" ? settings.threshold : 0.5;
-    const headers = { "Content-Type": "application/json" };
-    if (settings.auth_token) {
-      headers["Authorization"] = `Bearer ${settings.auth_token}`;
-    }
-
     const scanTitle = isFullPage
-      ? `[LMS/Web] ${pageTitle}`.slice(0, 120)
+      ? `[Web] ${pageTitle}`.slice(0, 120)
       : `[Bôi đen] ${pageTitle}`.slice(0, 120);
 
     const res = await fetch(`${API_BASE_URL}/api/v1/detect/sentences`, {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text: text,
         threshold: threshold,
@@ -295,7 +293,7 @@ async function triggerDetection(text, options = {}) {
     }
 
     const data = await res.json();
-    renderModalResults(data, settings.auth_user || null, Boolean(settings.auth_token));
+    renderModalResults(data);
   } catch (err) {
     showErrorModal(err.message || "Không thể phân tích văn bản.");
   }
@@ -315,12 +313,12 @@ function positionModalNearSelection(centerTop = false) {
   }
 }
 
-function renderModalResults(data, authUser, isSynced) {
+function renderModalResults(data) {
   const modal = getOrCreateTooltipModal();
   const isAI = data.overall.label === "AI-generated";
   const prob = (data.overall.ai_probability * 100).toFixed(1);
   const colorClass = isAI ? "verdict-ai" : "verdict-human";
-  const badgeText = isAI ? "DO AI SINH (ChatGPT/LLM)" : "DO NGƯỜI VIẾT (HUMAN)";
+  const badgeText = isAI ? "DO AI SINH (LLM)" : "DO NGƯỜI VIẾT";
 
   // Anti-Bypass Warning Banner
   const bypass = data.bypass_report;
@@ -332,19 +330,32 @@ function renderModalResults(data, authUser, isSynced) {
          </div>`
       : "";
 
-  // 4-Tier Authorship Badge
+  // 4-Tier Authorship Badge (clean label, no emoji)
   const tier = data.authorship_tier;
   const tierHtml =
     tier && tier.label_vi
-      ? `<div class="ai-detect-tier ${escapeHtml(tier.badge_class || "")}" title="${escapeHtml(tier.reason || "")}">
-           ${escapeHtml(tier.label_vi)}
+      ? `<div class="ai-detect-tier ${escapeHtml(tier.badge_class || "")}">
+           ${escapeHtml(stripLeadingEmoji(tier.label_vi))}
          </div>`
       : "";
 
-  // Compact XAI Strip
+  // Đánh giá: Vì sao hệ thống kết luận như vậy? (XAI Reason + Bullets + Metrics + Clichés)
   const xai = data.xai_metrics;
+  const reasonText =
+    (tier && tier.reason) ||
+    (isAI
+      ? `Xác suất AI đạt ${prob}%, vượt ngưỡng phát hiện.`
+      : `Xác suất AI ở mức thấp (${prob}%), nhịp câu tự nhiên.`);
+
   let xaiHtml = "";
   if (xai && typeof xai.burstiness_score === "number") {
+    const bullets = Array.isArray(xai.explanation_bullets) ? xai.explanation_bullets.slice(0, 3) : [];
+    const bulletsHtml =
+      bullets.length > 0
+        ? `<ul class="ai-detect-why-bullets">${bullets
+            .map((b) => `<li>${escapeHtml(stripLeadingEmoji(b))}</li>`)
+            .join("")}</ul>`
+        : "";
     const clichesHtml =
       xai.ai_cliches && xai.ai_cliches.length > 0
         ? `<div class="ai-detect-cliches">Văn mẫu AI (${escapeHtml(xai.ai_cliche_count)}): ${xai.ai_cliches
@@ -355,27 +366,18 @@ function renderModalResults(data, authUser, isSynced) {
 
     xaiHtml = `
       <div class="ai-detect-xai-box">
+        <div class="ai-detect-why-title">Đánh giá: Vì sao kết luận như vậy?</div>
+        <div class="ai-detect-why-reason">${escapeHtml(reasonText)}</div>
         <div class="ai-detect-xai-grid">
-          <div class="ai-detect-xai-cell"><span>Burstiness</span><b>${escapeHtml(xai.burstiness_score)}/100</b></div>
+          <div class="ai-detect-xai-cell"><span>Nhịp câu</span><b>${escapeHtml(xai.burstiness_score)}/100</b></div>
           <div class="ai-detect-xai-cell"><span>Từ vựng</span><b>${escapeHtml(xai.lexical_diversity)}%</b></div>
-          <div class="ai-detect-xai-cell"><span>Perplexity</span><b>${escapeHtml(xai.perplexity_score)}/100</b></div>
+          <div class="ai-detect-xai-cell"><span>Độ bất ngờ</span><b>${escapeHtml(xai.perplexity_score)}/100</b></div>
         </div>
+        ${bulletsHtml}
         ${clichesHtml}
       </div>
     `;
   }
-
-  // Sync status chip (đối chiếu cờ saved_by_user thực tế từ Backend + mã chứng thực chống giả mạo)
-  const actuallySynced = Boolean(data.saved_by_user);
-  const ownerDisplay = data.saved_user_name || (authUser && (authUser.full_name || authUser.email)) || "Tài khoản";
-  const auditChip = data.audit_code
-    ? ` • <a href="${API_BASE_URL}/workspace?verify=${encodeURIComponent(data.audit_code)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">${escapeHtml(data.audit_code)}</a>`
-    : "";
-  const syncHtml = actuallySynced
-    ? `<div class="ai-detect-sync-chip synced">Đã đồng bộ SQL Server (#${escapeHtml(data.scan_id || "")}) • ${escapeHtml(ownerDisplay)}${auditChip}</div>`
-    : isSynced
-    ? `<div class="ai-detect-sync-chip guest">Phiên đăng nhập hết hạn • Đăng nhập lại ở Popup Extension để đồng bộ${auditChip}</div>`
-    : `<div class="ai-detect-sync-chip guest">Chế độ khách • Đăng nhập ở Popup Extension để lưu lịch sử${auditChip}</div>`;
 
   let sentencesHtml = "";
   if (data.sentences && data.sentences.length > 0) {
@@ -430,8 +432,6 @@ function renderModalResults(data, authUser, isSynced) {
           ${sentencesHtml}
         </div>
       </div>
-
-      ${syncHtml}
     </div>
   `;
 

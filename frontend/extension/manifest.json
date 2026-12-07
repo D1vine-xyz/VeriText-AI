@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "VeriText AI - Phát hiện Văn bản AI Song ngữ",
-  "version": "3.1.0",
-  "description": "Phát hiện văn bản AI song ngữ Anh-Việt (Ensemble PLMs + PhoBERT v2), chống lách luật Anti-Bypass, XAI, đồng bộ tài khoản SQL Server và quét toàn trang LMS.",
+  "name": "VeriText AI - Kiểm tra nhanh Văn bản & Tệp AI",
+  "version": "3.2.0",
+  "description": "Kiểm tra nhanh văn bản, tệp .DOCX, .PDF (kể cả bản scan OCR), .TXT và ảnh chụp không cần đăng nhập — hiển thị tỷ lệ AI và giải thích chi tiết lý do (XAI).",
   "permissions": [
     "activeTab",
     "scripting",
@@ -40,4 +40,3 @@
     }
   ]
 }
-

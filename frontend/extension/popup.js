@@ -1,90 +1,90 @@
 /**
- * VeriText AI - Chrome Extension Popup Logic (Manifest v3)
- * - Đồng bộ tài khoản JWT + SQL Server qua chrome.storage.local
- * - Quét Toàn Trang Web Hiện Tại (LMS / Google Classroom / Blog)
- * - Hiển thị Anti-Bypass, Phân loại 4 cấp độ & Bằng chứng XAI rút gọn
+ * VeriText AI — Chrome Extension Popup Controller (v3.2 Minimal Quick Inspector)
+ * Không cần đăng nhập: kiểm tra nhanh tệp (.DOCX, .PDF, .DOC, .TXT, ảnh OCR) hoặc văn bản,
+ * hiển thị kết quả kèm phần đánh giá chi tiết vì sao hệ thống kết luận như vậy (XAI).
  */
 
 const API_BASE_URL = "http://localhost:8000";
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ALLOWED_EXTS = [".docx", ".doc", ".pdf", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"];
 
-// Core DOM Elements
+const SVG_SCAN = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`;
+const SVG_HUMAN = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+
+// DOM Elements
+const apiStatusEl = document.getElementById("api-status");
+const statusTextEl = document.getElementById("status-text");
+const btnPopoutTab = document.getElementById("btn-popout-tab");
+
+const fileDropZone = document.getElementById("file-drop-zone");
+const fileInput = document.getElementById("file-input");
+const fileEmptyPrompt = document.getElementById("file-empty-prompt");
+const fileSelectedPill = document.getElementById("file-selected-pill");
+const fileNameText = document.getElementById("file-name-text");
+const fileSizeText = document.getElementById("file-size-text");
+const btnRemoveFile = document.getElementById("btn-remove-file");
+
 const textInput = document.getElementById("text-input");
 const wordCountEl = document.getElementById("word-count");
 const thresholdSlider = document.getElementById("threshold-slider");
 const thresholdValEl = document.getElementById("threshold-val");
 const chkFilterQuotes = document.getElementById("chk-filter-quotes");
 const chkFilterReferences = document.getElementById("chk-filter-references");
-const btnPaste = document.getElementById("btn-paste");
-const btnClear = document.getElementById("btn-clear");
-const btnAnalyze = document.getElementById("btn-analyze");
+
 const btnScanPage = document.getElementById("btn-scan-page");
 const pageSourceBanner = document.getElementById("page-source-banner");
 const pageSourceText = document.getElementById("page-source-text");
 const btnClearSource = document.getElementById("btn-clear-source");
+const btnPaste = document.getElementById("btn-paste");
+const btnClear = document.getElementById("btn-clear");
+const btnAnalyze = document.getElementById("btn-analyze");
 const spinner = document.getElementById("spinner");
-const apiStatusEl = document.getElementById("api-status");
-const statusTextEl = document.getElementById("status-text");
 const errorBox = document.getElementById("error-box");
 
-// Auth DOM Elements
-const authGuestView = document.getElementById("auth-guest-view");
-const authUserView = document.getElementById("auth-user-view");
-const btnToggleLogin = document.getElementById("btn-toggle-login");
-const btnCloseLogin = document.getElementById("btn-close-login");
-const loginDrawer = document.getElementById("login-drawer");
-const loginEmail = document.getElementById("login-email");
-const loginPassword = document.getElementById("login-password");
-const loginError = document.getElementById("login-error");
-const btnLoginSubmit = document.getElementById("btn-login-submit");
-const btnDemoTeacher = document.getElementById("btn-demo-teacher");
-const linkOpenWebAuth = document.getElementById("link-open-web-auth");
-const authAvatar = document.getElementById("auth-avatar");
-const authRoleIcon = document.getElementById("auth-role-icon");
-const authUserName = document.getElementById("auth-user-name");
-const authUserSub = document.getElementById("auth-user-sub");
-const btnOpenDashboard = document.getElementById("btn-open-dashboard");
-const btnLogout = document.getElementById("btn-logout");
-
-// Results DOM Elements
 const resultsCard = document.getElementById("results-card");
 const bypassBanner = document.getElementById("bypass-banner");
 const bypassSummary = document.getElementById("bypass-summary");
+const ocrBanner = document.getElementById("ocr-banner");
 const verdictBadge = document.getElementById("verdict-badge");
 const verdictIcon = document.getElementById("verdict-icon");
 const verdictTitle = document.getElementById("verdict-title");
-const tierBadge = document.getElementById("tier-badge");
 const inferenceTimeEl = document.getElementById("inference-time");
+const langModelPill = document.getElementById("lang-model-pill");
+const tierBadge = document.getElementById("tier-badge");
+
 const aiPercentageText = document.getElementById("ai-percentage-text");
 const gaugeBarFill = document.getElementById("gauge-bar-fill");
 const humanPercentageText = document.getElementById("human-percentage-text");
 const confidenceText = document.getElementById("confidence-text");
-const xaiStrip = document.getElementById("xai-strip");
+
+const whySummary = document.getElementById("why-summary");
+const xaiGrid = document.getElementById("xai-grid");
 const xaiBurstiness = document.getElementById("xai-burstiness");
 const xaiMattr = document.getElementById("xai-mattr");
 const xaiPerplexity = document.getElementById("xai-perplexity");
+const whyBullets = document.getElementById("why-bullets");
 const xaiCliches = document.getElementById("xai-cliches");
-const scoreLongformer = document.getElementById("score-longformer");
-const scoreBert = document.getElementById("score-bert");
-const scoreRoberta = document.getElementById("score-roberta");
-const syncResultBar = document.getElementById("sync-result-bar");
-const syncResultText = document.getElementById("sync-result-text");
-const linkViewHistory = document.getElementById("link-view-history");
+
 const btnToggleSentences = document.getElementById("btn-toggle-sentences");
 const sentencesList = document.getElementById("sentences-list");
+const linkOpenWorkspace = document.getElementById("link-open-workspace");
 
-// State
-let currentSentenceData = [];
-let currentAuthToken = null;
-let currentAuthUser = null;
+let selectedFile = null;
 let activePageTitle = null;
 
-// ==============================================================================
-// 1. KHỞI TẠO, NẠP CÀI ĐẶT & ĐỒNG BỘ PHIÊN ĐĂNG NHẬP
-// ==============================================================================
+function stripLeadingEmoji(str) {
+  return String(str || "").replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\s]+/gu, "").trim();
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 function storageGet(keys) {
   return new Promise((resolve) => {
-    if (chrome.storage && chrome.storage.local) {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
       chrome.storage.local.get(keys, (res) => resolve(res || {}));
     } else {
       resolve({});
@@ -94,7 +94,7 @@ function storageGet(keys) {
 
 function storageSet(obj) {
   return new Promise((resolve) => {
-    if (chrome.storage && chrome.storage.local) {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
       chrome.storage.local.set(obj, () => resolve());
     } else {
       resolve();
@@ -102,25 +102,18 @@ function storageSet(obj) {
   });
 }
 
-function storageRemove(keys) {
-  return new Promise((resolve) => {
-    if (chrome.storage && chrome.storage.local) {
-      chrome.storage.local.remove(keys, () => resolve());
-    } else {
-      resolve();
-    }
-  });
-}
+// ==============================================================================
+// 1. KHỞI TẠO & KIỂM TRA SỨC KHỎE BACKEND
+// ==============================================================================
 
 document.addEventListener("DOMContentLoaded", async () => {
-  const saved = await storageGet([
-    "threshold",
-    "filter_quotes",
-    "filter_references",
-    "auth_token",
-    "auth_user",
-  ]);
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("standalone") === "1" || window.innerWidth > 520) {
+    document.body.classList.add("standalone-mode");
+    btnPopoutTab?.classList.add("hidden");
+  }
 
+  const saved = await storageGet(["threshold", "filter_quotes", "filter_references"]);
   if (typeof saved.threshold === "number") {
     thresholdSlider.value = Math.round(saved.threshold * 100);
     thresholdValEl.textContent = `${thresholdSlider.value}%`;
@@ -132,25 +125,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     chkFilterReferences.checked = saved.filter_references;
   }
 
-  currentAuthToken = saved.auth_token || null;
-  currentAuthUser = saved.auth_user || null;
-  renderAuthUI();
-
   updateCounts();
-  const isOnline = await checkApiHealth();
-  if (isOnline && currentAuthToken) {
-    await verifyStoredSession();
-  }
+  await checkApiHealth();
 
-  // Nhấp vào badge trạng thái API để kết nối lại nhanh mà không cần đóng/mở popup
-  apiStatusEl.style.cursor = "pointer";
-  apiStatusEl.title = "Nhấp để kiểm tra lại kết nối Backend FastAPI";
   apiStatusEl.addEventListener("click", async () => {
     statusTextEl.textContent = "Đang kiểm tra...";
-    const ok = await checkApiHealth();
-    if (ok && currentAuthToken) {
-      await verifyStoredSession();
-    }
+    await checkApiHealth();
   });
 });
 
@@ -158,26 +138,22 @@ async function checkApiHealth() {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-    const res = await fetch(`${API_BASE_URL}/health`, {
-      method: "GET",
-      signal: controller.signal,
-    });
+    const res = await fetch(`${API_BASE_URL}/health`, { method: "GET", signal: controller.signal });
     clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();
       if (data.ready) {
-        setApiStatus(true, `API Sẵn sàng (${data.device})`);
+        setApiStatus(true, "Sẵn sàng");
         return true;
       }
-      setApiStatus(false, "Đang nạp mô hình...");
+      setApiStatus(false, "Đang nạp AI...");
       return false;
     }
-    setApiStatus(false, "Lỗi phản hồi API");
+    setApiStatus(false, "Lỗi API");
     return false;
-  } catch (err) {
-    setApiStatus(false, "Backend chưa chạy");
+  } catch (_) {
+    setApiStatus(false, "Chưa chạy");
     return false;
   }
 }
@@ -186,344 +162,131 @@ function setApiStatus(isOnline, text) {
   apiStatusEl.className = "status-badge " + (isOnline ? "status-online" : "status-offline");
   statusTextEl.textContent = text;
   if (!isOnline) {
-    showError("Không thể kết nối Backend FastAPI! Vui lòng chạy 'start_server.bat' trước.");
+    showError("Backend FastAPI chưa chạy tại http://localhost:8000. Hãy chạy 'start_server.bat' trước.");
   } else {
     hideError();
   }
 }
 
-// ==============================================================================
-// 2. QUẢN LÝ ĐĂNG NHẬP JWT & ĐỒNG BỘ TÀI KHOẢN
-// ==============================================================================
-
-async function syncUserPreferencesToExtension(user) {
-  const prefs = user && user.preferences;
-  if (!prefs || typeof prefs !== "object") return;
-
-  const patch = {};
-  if (typeof prefs.default_threshold === "number") {
-    const clamped = Math.max(0.1, Math.min(0.9, prefs.default_threshold));
-    patch.threshold = clamped;
-    thresholdSlider.value = Math.round(clamped * 100);
-    thresholdValEl.textContent = `${thresholdSlider.value}%`;
-  }
-  if (typeof prefs.default_filter_quotes === "boolean") {
-    patch.filter_quotes = prefs.default_filter_quotes;
-    chkFilterQuotes.checked = prefs.default_filter_quotes;
-  }
-  if (typeof prefs.default_filter_references === "boolean") {
-    patch.filter_references = prefs.default_filter_references;
-    chkFilterReferences.checked = prefs.default_filter_references;
-  }
-  if (Object.keys(patch).length > 0) {
-    await storageSet(patch);
-  }
-}
-
-async function verifyStoredSession() {
-  if (!currentAuthToken) return;
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${currentAuthToken}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.user) {
-        currentAuthUser = data.user;
-        await storageSet({ auth_user: currentAuthUser });
-        await syncUserPreferencesToExtension(currentAuthUser);
-        renderAuthUI();
-      }
-    } else if (res.status === 401) {
-      // Token hết hạn -> dọn sạch phiên
-      await clearAuthSession();
-    }
-  } catch (_) {
-    // Bỏ qua nếu mất mạng tạm thời
-  }
-}
-
-const EXT_SVG_ROLE_TEACHER = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`;
-const EXT_SVG_ROLE_STUDENT = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
-const EXT_SVG_SCAN = `<svg class="ext-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`;
-
-function renderAuthUI() {
-  if (currentAuthToken && currentAuthUser) {
-    authGuestView.classList.add("hidden");
-    loginDrawer.classList.add("hidden");
-    authUserView.classList.remove("hidden");
-
-    const isTeacher = currentAuthUser.role === "teacher" || currentAuthUser.role === "admin";
-    authUserName.textContent = currentAuthUser.full_name || currentAuthUser.email;
-    authUserSub.textContent = isTeacher
-      ? "Giảng viên • Đồng bộ SQL Server"
-      : "Sinh viên • Đồng bộ SQL Server";
-
-    if (currentAuthUser.avatar_url) {
-      authAvatar.src = currentAuthUser.avatar_url;
-      authAvatar.classList.remove("hidden");
-      authRoleIcon.classList.add("hidden");
-    } else {
-      authAvatar.classList.add("hidden");
-      authRoleIcon.classList.remove("hidden");
-      authRoleIcon.innerHTML = isTeacher ? EXT_SVG_ROLE_TEACHER : EXT_SVG_ROLE_STUDENT;
-    }
-  } else {
-    authUserView.classList.add("hidden");
-    authGuestView.classList.remove("hidden");
-  }
-}
-
-async function clearAuthSession() {
-  currentAuthToken = null;
-  currentAuthUser = null;
-  await storageRemove(["auth_token", "auth_user"]);
-  renderAuthUI();
-}
-
-btnToggleLogin.addEventListener("click", () => {
-  loginDrawer.classList.toggle("hidden");
-  loginError.classList.add("hidden");
-  if (!loginDrawer.classList.contains("hidden")) {
-    loginEmail.focus();
+btnPopoutTab?.addEventListener("click", () => {
+  if (typeof chrome !== "undefined" && chrome.tabs && chrome.runtime && chrome.runtime.getURL) {
+    chrome.tabs.create({ url: chrome.runtime.getURL("popup.html?standalone=1") });
   }
 });
 
-btnCloseLogin.addEventListener("click", () => {
-  loginDrawer.classList.add("hidden");
-});
-
-btnDemoTeacher.addEventListener("click", () => {
-  loginEmail.value = "giangvien@veritext.ai";
-  loginPassword.value = "123456";
-  loginError.classList.add("hidden");
-});
-
-loginDrawer.addEventListener("submit", async (e) => {
+linkOpenWorkspace?.addEventListener("click", (e) => {
   e.preventDefault();
-  loginError.classList.add("hidden");
-  btnLoginSubmit.disabled = true;
-  btnLoginSubmit.textContent = "Đang đăng nhập...";
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: loginEmail.value.trim(),
-        password: loginPassword.value,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.detail || "Email hoặc mật khẩu không chính xác!");
-    }
-
-    currentAuthToken = data.access_token;
-    currentAuthUser = data.user;
-    await storageSet({
-      auth_token: currentAuthToken,
-      auth_user: currentAuthUser,
-    });
-    await syncUserPreferencesToExtension(currentAuthUser);
-    loginPassword.value = "";
-    renderAuthUI();
-  } catch (err) {
-    loginError.textContent = err.message || "Không thể kết nối máy chủ đăng nhập.";
-    loginError.classList.remove("hidden");
-  } finally {
-    btnLoginSubmit.disabled = false;
-    btnLoginSubmit.textContent = "Đăng nhập";
-  }
-});
-
-btnLogout.addEventListener("click", async () => {
-  await clearAuthSession();
-  syncResultBar.classList.add("hidden");
-});
-
-function openWebDashboard(e, path = "/workspace") {
-  if (e) e.preventDefault();
-  const targetUrl = `${API_BASE_URL}${path}`;
-  if (chrome.tabs && chrome.tabs.create) {
-    chrome.tabs.create({ url: targetUrl });
+  const url = `${API_BASE_URL}/workspace`;
+  if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create) {
+    chrome.tabs.create({ url });
   } else {
-    window.open(targetUrl, "_blank");
+    window.open(url, "_blank");
   }
-}
-
-btnOpenDashboard.addEventListener("click", (e) => openWebDashboard(e, "/workspace"));
-linkOpenWebAuth.addEventListener("click", (e) => openWebDashboard(e, "/workspace?action=auth"));
-linkViewHistory.addEventListener("click", (e) => openWebDashboard(e, "/workspace?tab=history"));
+});
 
 // ==============================================================================
-// 3. QUÉT TOÀN TRANG WEB HIỆN TẠI (LMS / GOOGLE CLASSROOM / BLOG)
+// 2. CHỌN / KÉO THẢ TỆP (.DOCX, .PDF, .DOC, .TXT, ẢNH OCR)
 // ==============================================================================
 
-/**
- * Hàm chạy trực tiếp trong context của tab đang mở để trích xuất nội dung bài viết chính,
- * ưu tiên các khung bài nộp LMS / article / main và loại bỏ thanh điều hướng, menu, script.
- */
-function extractMainPageTextFromDOM() {
-  const MAX_CHARS = 12000;
-  const candidateSelectors = [
-    ".submissionstatustable",
-    ".assignsubmission_onlinetext",
-    "#region-main",
-    ".kix-appview-editor",
-    "article",
-    "main",
-    "[role='main']",
-    ".post-content",
-    ".entry-content",
-    ".article-content",
-  ];
-
-  let rootEl = null;
-  for (const sel of candidateSelectors) {
-    const el = document.querySelector(sel);
-    if (el && (el.innerText || "").trim().length >= 80) {
-      rootEl = el;
-      break;
-    }
-  }
-  if (!rootEl) {
-    rootEl = document.body;
-  }
-
-  const SKIP_TAGS = new Set([
-    "SCRIPT", "STYLE", "NOSCRIPT", "SVG", "IFRAME",
-    "NAV", "HEADER", "FOOTER", "ASIDE", "BUTTON", "SELECT",
-  ]);
-  const chunks = [];
-  let lastBlock = null;
-
-  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-      let cur = node.parentElement;
-      while (cur && cur !== rootEl.parentElement) {
-        if (SKIP_TAGS.has(cur.tagName)) return NodeFilter.FILTER_REJECT;
-        if (cur.id === "ai-detect-floating-btn" || cur.id === "ai-detect-tooltip-modal") {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (cur.hidden || cur.getAttribute("aria-hidden") === "true") {
-          return NodeFilter.FILTER_REJECT;
-        }
-        try {
-          const st = window.getComputedStyle(cur);
-          if (st.display === "none" || st.visibility === "hidden") return NodeFilter.FILTER_REJECT;
-        } catch (_) {}
-        cur = cur.parentElement;
-      }
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-
-  let n;
-  while ((n = walker.nextNode())) {
-    const parentBlock = n.parentElement
-      ? n.parentElement.closest("p,div,li,h1,h2,h3,h4,h5,h6,tr,section,article,blockquote,pre")
-      : null;
-    if (lastBlock && parentBlock !== lastBlock) {
-      chunks.push("\n");
-    }
-    chunks.push(n.nodeValue.replace(/\s+/g, " "));
-    lastBlock = parentBlock;
-  }
-
-  const rawText = chunks
-    .join(" ")
-    .replace(/[ \t]*\n[ \t]*/g, "\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const trimmedText = rawText.length > MAX_CHARS ? rawText.slice(0, MAX_CHARS) : rawText;
-  const words = trimmedText ? trimmedText.split(/\s+/).length : 0;
-
-  return {
-    title: (document.title || window.location.hostname || "Trang web").trim(),
-    url: window.location.href || "",
-    text: trimmedText,
-    wordCount: words,
-    truncated: rawText.length > MAX_CHARS,
-  };
-}
-
-btnScanPage.addEventListener("click", async () => {
+function setSelectedFile(file) {
   hideError();
-  if (!chrome.tabs || !chrome.scripting) {
-    showError("Trình duyệt không hỗ trợ trích xuất trang tự động trong ngữ cảnh này.");
+  if (!file) {
+    clearSelectedFile();
+    return;
+  }
+  const lowerName = (file.name || "").toLowerCase();
+  const validExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
+  if (!validExt) {
+    showError("Định dạng chưa hỗ trợ. Vui lòng chọn .DOCX, .PDF, .DOC, .TXT hoặc ảnh (.PNG, .JPG, .WEBP).");
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    showError("Tệp vượt quá giới hạn 15 MB.");
     return;
   }
 
-  btnScanPage.disabled = true;
-  const origLabel = btnScanPage.innerHTML;
-  btnScanPage.innerHTML = "<span>Đang trích xuất nội dung trang web...</span>";
+  selectedFile = file;
+  fileNameText.textContent = file.name;
+  fileSizeText.textContent = `${formatBytes(file.size)} • Sẵn sàng phân tích`;
+  fileEmptyPrompt.classList.add("hidden");
+  fileSelectedPill.classList.remove("hidden");
+  fileDropZone.classList.add("has-file");
+  updateAnalyzeButtonLabel();
+}
 
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.id) {
-      throw new Error("Không tìm thấy tab trình duyệt đang mở.");
-    }
-    if (tab.url && /^(chrome|edge|about|chrome-extension):/i.test(tab.url)) {
-      throw new Error("Không thể quét trang hệ thống trình duyệt (chrome://). Hãy mở một trang web, bài viết hoặc LMS!");
-    }
+function clearSelectedFile() {
+  selectedFile = null;
+  fileInput.value = "";
+  fileSelectedPill.classList.add("hidden");
+  fileEmptyPrompt.classList.remove("hidden");
+  fileDropZone.classList.remove("has-file");
+  updateAnalyzeButtonLabel();
+}
 
-    const injected = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: extractMainPageTextFromDOM,
-    });
+fileDropZone.addEventListener("click", (e) => {
+  if (e.target.closest("#btn-remove-file")) return;
+  fileInput.click();
+});
 
-    const payload = injected && injected[0] ? injected[0].result : null;
-    if (!payload || !payload.text || payload.text.length < 20) {
-      throw new Error("Trang hiện tại không có đủ văn bản để phân tích (tối thiểu 20 ký tự).");
-    }
-
-    textInput.value = payload.text;
-    activePageTitle = `[LMS/Web] ${payload.title}`.slice(0, 120);
-    pageSourceText.textContent = `Đã lấy ${payload.wordCount} từ từ: ${payload.title.slice(0, 42)}${payload.title.length > 42 ? "..." : ""}${payload.truncated ? " (đã rút gọn)" : ""}`;
-    pageSourceBanner.classList.remove("hidden");
-    updateCounts();
-
-    // Tự động kích hoạt phân tích ngay sau khi lấy văn bản trang
-    await runAnalysis();
-  } catch (err) {
-    showError(err.message || "Không thể trích xuất nội dung từ trang hiện tại.");
-  } finally {
-    btnScanPage.disabled = false;
-    btnScanPage.innerHTML = origLabel;
+fileDropZone.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    fileInput.click();
   }
 });
 
-btnClearSource.addEventListener("click", () => {
-  activePageTitle = null;
-  pageSourceBanner.classList.add("hidden");
+fileInput.addEventListener("change", () => {
+  const f = fileInput.files && fileInput.files[0];
+  if (f) setSelectedFile(f);
+});
+
+btnRemoveFile.addEventListener("click", (e) => {
+  e.stopPropagation();
+  clearSelectedFile();
+});
+
+fileDropZone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  fileDropZone.classList.add("drag-over");
+});
+
+fileDropZone.addEventListener("dragleave", () => {
+  fileDropZone.classList.remove("drag-over");
+});
+
+fileDropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  fileDropZone.classList.remove("drag-over");
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) setSelectedFile(f);
 });
 
 // ==============================================================================
-// 4. SỰ KIỆN TƯƠNG TÁC INPUT & BỘ LỌC HỌC THUẬT
+// 3. NHẬP VĂN BẢN, LẤY TỪ TRANG WEB & BỘ LỌC
 // ==============================================================================
-
-textInput.addEventListener("input", () => {
-  updateCounts();
-  if (!textInput.value.trim()) {
-    activePageTitle = null;
-    pageSourceBanner.classList.add("hidden");
-  }
-});
 
 function updateCounts() {
   const text = textInput.value.trim();
-  const words = text ? text.split(/\s+/).length : 0;
   const chars = text.length;
-  wordCountEl.textContent = `${words} từ | ${chars} ký tự`;
+  const words = text ? text.split(/\s+/).length : 0;
+  wordCountEl.textContent = `${words} từ • ${chars} ký tự`;
 }
 
-thresholdSlider.addEventListener("input", () => {
-  const val = thresholdSlider.value;
+function updateAnalyzeButtonLabel() {
+  const btnText = btnAnalyze.querySelector(".btn-text");
+  if (!btnText) return;
+  btnText.textContent = selectedFile ? `Kiểm tra tệp: ${selectedFile.name.slice(0, 24)}` : "Kiểm tra nội dung AI";
+}
+
+textInput.addEventListener("input", () => {
+  updateCounts();
+  if (selectedFile && textInput.value.trim().length > 0) {
+    clearSelectedFile();
+  }
+});
+
+thresholdSlider.addEventListener("input", (e) => {
+  const val = parseInt(e.target.value, 10);
   thresholdValEl.textContent = `${val}%`;
   storageSet({ threshold: val / 100 });
 });
@@ -538,17 +301,21 @@ chkFilterReferences.addEventListener("change", () => {
 
 btnPaste.addEventListener("click", async () => {
   try {
-    const text = await navigator.clipboard.readText();
-    textInput.value = text;
-    activePageTitle = null;
-    pageSourceBanner.classList.add("hidden");
-    updateCounts();
-  } catch (e) {
-    showError("Không thể đọc từ Clipboard. Hãy dùng phím Ctrl + V để dán.");
+    const clip = await navigator.clipboard.readText();
+    if (clip) {
+      clearSelectedFile();
+      textInput.value = clip;
+      activePageTitle = null;
+      pageSourceBanner.classList.add("hidden");
+      updateCounts();
+    }
+  } catch (_) {
+    showError("Trình duyệt chặn đọc Clipboard. Vui lòng nhấn Ctrl+V vào ô nhập.");
   }
 });
 
 btnClear.addEventListener("click", () => {
+  clearSelectedFile();
   textInput.value = "";
   activePageTitle = null;
   pageSourceBanner.classList.add("hidden");
@@ -557,199 +324,264 @@ btnClear.addEventListener("click", () => {
   hideError();
 });
 
-// ==============================================================================
-// 5. XỬ LÝ PHÂN TÍCH VĂN BẢN (ENSEMBLE + ANTI-BYPASS + XAI + JWT SYNC)
-// ==============================================================================
+btnClearSource.addEventListener("click", () => {
+  activePageTitle = null;
+  pageSourceBanner.classList.add("hidden");
+});
 
-btnAnalyze.addEventListener("click", runAnalysis);
+function extractMainPageTextFromDOM() {
+  const selectors = [
+    "article",
+    "main",
+    "[role='main']",
+    ".post-content",
+    ".entry-content",
+    ".article-body",
+    ".submission-content",
+  ];
+  let bestText = "";
+  for (const sel of selectors) {
+    const el = document.querySelector(sel);
+    if (el && el.innerText && el.innerText.trim().length > bestText.length) {
+      bestText = el.innerText.trim();
+    }
+  }
+  if (bestText.length < 120) {
+    const clone = document.body.cloneNode(true);
+    clone.querySelectorAll("script, style, noscript, nav, header, footer, aside, iframe").forEach((n) => n.remove());
+    bestText = (clone.innerText || "").trim();
+  }
+  const normalized = bestText.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  const maxChars = 15000;
+  return {
+    title: document.title || window.location.hostname || "Trang web",
+    text: normalized.slice(0, maxChars),
+    wordCount: normalized.slice(0, maxChars).split(/\s+/).filter(Boolean).length,
+    truncated: normalized.length > maxChars,
+  };
+}
 
-async function runAnalysis() {
-  if (btnAnalyze.disabled) return;
-  const text = textInput.value.trim();
-  if (text.length < 10) {
-    showError("Vui lòng nhập ít nhất 10 ký tự (tiếng Anh hoặc tiếng Việt) để mô hình phân tích chính xác.");
+btnScanPage.addEventListener("click", async () => {
+  hideError();
+  if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting) {
+    showError("Không thể trích xuất trang web trong chế độ này.");
     return;
   }
+  btnScanPage.disabled = true;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) throw new Error("Không tìm thấy tab đang mở.");
+    if (tab.url && /^(chrome|edge|about|chrome-extension):/i.test(tab.url)) {
+      throw new Error("Không thể quét trang hệ thống trình duyệt. Hãy mở bài viết hoặc trang tài liệu.");
+    }
+    const injected = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: extractMainPageTextFromDOM,
+    });
+    const payload = injected && injected[0] ? injected[0].result : null;
+    if (!payload || !payload.text || payload.text.length < 20) {
+      throw new Error("Trang hiện tại không có đủ văn bản để phân tích.");
+    }
+    clearSelectedFile();
+    textInput.value = payload.text;
+    activePageTitle = `[Web] ${payload.title}`.slice(0, 120);
+    pageSourceText.textContent = `Đã lấy ${payload.wordCount} từ từ: ${payload.title.slice(0, 38)}${payload.title.length > 38 ? "..." : ""}`;
+    pageSourceBanner.classList.remove("hidden");
+    updateCounts();
+    await runAnalysis();
+  } catch (err) {
+    showError(err.message || "Không thể trích xuất nội dung từ trang hiện tại.");
+  } finally {
+    btnScanPage.disabled = false;
+  }
+});
 
+// ==============================================================================
+// 4. PHÂN TÍCH TỆP / VĂN BẢN (KHÔNG CẦN ĐĂNG NHẬP)
+// ==============================================================================
+
+async function runAnalysis() {
   hideError();
-  setLoading(true);
+  const threshold = parseInt(thresholdSlider.value, 10) / 100;
 
-  const threshold = parseFloat(thresholdSlider.value) / 100;
-  const headers = { "Content-Type": "application/json" };
-  if (currentAuthToken) {
-    headers["Authorization"] = `Bearer ${currentAuthToken}`;
+  if (!selectedFile) {
+    const text = textInput.value.trim();
+    if (text.length < 15) {
+      showError("Vui lòng chọn tệp (.DOCX, .PDF, Ảnh...) hoặc nhập ít nhất 15 ký tự.");
+      return;
+    }
   }
 
+  setLoading(true, Boolean(selectedFile));
+
   try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/detect/sentences`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        text: text,
-        threshold: threshold,
-        title: activePageTitle || `[Extension] ${text.slice(0, 42)}...`,
-        filter_quotes: chkFilterQuotes.checked,
-        filter_references: chkFilterReferences.checked,
-      }),
-    });
+    let response;
+    if (selectedFile) {
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("threshold", String(threshold));
+      formData.append("filter_quotes", String(chkFilterQuotes.checked));
+      formData.append("filter_references", String(chkFilterReferences.checked));
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || "Lỗi xử lý API");
+      response = await fetch(`${API_BASE_URL}/api/v1/detect/upload`, {
+        method: "POST",
+        body: formData,
+      });
+    } else {
+      const text = textInput.value.trim();
+      response = await fetch(`${API_BASE_URL}/api/v1/detect/sentences`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          threshold,
+          title: activePageTitle || text.slice(0, 45),
+          filter_quotes: chkFilterQuotes.checked,
+          filter_references: chkFilterReferences.checked,
+        }),
+      });
     }
 
-    const data = await res.json();
-    const overallData = data.overall || data;
-    if (data.total_processing_time_ms && !overallData.inference_time_ms) {
-      overallData.inference_time_ms = data.total_processing_time_ms;
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || `Lỗi máy chủ (HTTP ${response.status})`);
     }
-    currentSentenceData = data.sentences || [];
 
-    renderResults(data, overallData, currentSentenceData);
+    renderResults(data);
   } catch (err) {
-    showError(err.message || "Không thể phân tích. Kiểm tra lại kết nối server!");
+    showError(err.message || "Lỗi kết nối Backend FastAPI! Kiểm tra http://localhost:8000.");
   } finally {
-    setLoading(false);
+    setLoading(false, Boolean(selectedFile));
   }
 }
 
-function renderResults(fullResponse, data, sentences) {
+btnAnalyze.addEventListener("click", runAnalysis);
+
+// ==============================================================================
+// 5. HIỂN THỊ KẾT QUẢ & ĐÁNH GIÁ "VÌ SAO KẾT LUẬN NHƯ VẬY?"
+// ==============================================================================
+
+function renderResults(fullResponse) {
+  const overall = fullResponse.overall || {};
+  const sentences = fullResponse.sentences || [];
+  const isAI = overall.label === "AI-generated";
+  const aiPct = ((Number(overall.ai_probability) || 0) * 100).toFixed(1);
+  const humanPct = ((Number(overall.human_probability) || 0) * 100).toFixed(1);
+
   resultsCard.classList.remove("hidden");
 
-  const isAI = data.label === "AI-generated";
-  const aiPct = (data.ai_probability * 100).toFixed(1);
-  const humanPct = (data.human_probability * 100).toFixed(1);
-
-  // 1. Cảnh báo Anti-Bypass (nếu phát hiện ký tự tàng hình / Cyrillic giả Latin)
+  // 1. Anti-Bypass warning
   const bypass = fullResponse.bypass_report;
   if (bypass && bypass.has_bypass_warning) {
-    bypassSummary.textContent = bypass.summary || "Phát hiện ký tự bất thường cố tình qua mặt bộ lọc AI.";
+    bypassSummary.textContent = bypass.summary || "Phát hiện ký tự ẩn hoặc đồng hình cố tình lách bộ lọc.";
     bypassBanner.classList.remove("hidden");
   } else {
     bypassBanner.classList.add("hidden");
   }
 
-  // 2. Badge kết luận chính
-  verdictBadge.className = "verdict-badge " + (isAI ? "badge-ai" : "badge-human");
-  verdictIcon.innerHTML = isAI ? EXT_SVG_SCAN : EXT_SVG_ROLE_STUDENT;
-  verdictTitle.textContent = isAI ? "DO AI SINH (ChatGPT/LLM)" : "DO NGƯỜI VIẾT (HUMAN)";
+  // 2. OCR notice (scanned PDF / image)
+  const ocr = fullResponse.ocr_report;
+  if (ocr && ocr.ocr_used) {
+    const pagesNote = ocr.ocr_pages ? ` (${ocr.ocr_pages} trang)` : "";
+    ocrBanner.textContent = `Đã trích xuất chữ tự động bằng EasyOCR${pagesNote} từ tệp ${fullResponse.filename || "ảnh/PDF scan"}.`;
+    ocrBanner.classList.remove("hidden");
+  } else {
+    ocrBanner.classList.add("hidden");
+  }
 
-  // 3. Phân loại 4 cấp độ thực tế
+  // 3. Verdict & Language / Tier
+  verdictBadge.className = "verdict-badge " + (isAI ? "badge-ai" : "badge-human");
+  verdictIcon.innerHTML = isAI ? SVG_SCAN : SVG_HUMAN;
+  verdictTitle.textContent = isAI ? "DO AI SINH (LLM)" : "DO NGƯỜI VIẾT";
+  inferenceTimeEl.textContent = `${overall.inference_time_ms || fullResponse.total_processing_time_ms || 0} ms`;
+
+  langModelPill.textContent =
+    overall.language === "vi"
+      ? "Tiếng Việt • PhoBERT v2"
+      : "Tiếng Anh • Ensemble 3 PLMs";
+
   const tier = fullResponse.authorship_tier;
   if (tier && tier.label_vi) {
     tierBadge.className = `tier-badge ${tier.badge_class || ""}`;
-    tierBadge.textContent = tier.label_vi;
-    tierBadge.title = tier.reason || "";
+    tierBadge.textContent = stripLeadingEmoji(tier.label_vi);
     tierBadge.classList.remove("hidden");
   } else {
     tierBadge.classList.add("hidden");
   }
 
-  // 4. Thời gian & Gauge
-  inferenceTimeEl.textContent = `${data.inference_time_ms} ms`;
+  // 4. Gauge
   aiPercentageText.textContent = `${aiPct}%`;
-  aiPercentageText.style.color = isAI ? "#ef4444" : "#10b981";
+  aiPercentageText.style.color = isAI ? "#DC2626" : "#059669";
   gaugeBarFill.style.width = `${aiPct}%`;
-
+  gaugeBarFill.style.background = isAI ? "#DC2626" : "#059669";
   humanPercentageText.textContent = `Người viết: ${humanPct}%`;
-  confidenceText.textContent = `Độ tin cậy: ${data.confidence}`;
+  confidenceText.textContent = `Độ tin cậy: ${overall.confidence || "--"}`;
 
-  // 5. Bằng chứng Ngôn ngữ học XAI rút gọn
+  // 5. Đánh giá chi tiết: Vì sao lại kết luận như vậy?
   const xai = fullResponse.xai_metrics;
+  const baseReason =
+    (tier && tier.reason) ||
+    (isAI
+      ? `Xác suất AI đạt ${aiPct}%, vượt ngưỡng kiểm tra hiện tại.`
+      : `Xác suất AI ở mức thấp (${aiPct}%), cấu trúc câu thể hiện nhịp điệu tự nhiên.`);
+  whySummary.textContent = baseReason;
+
   if (xai && typeof xai.burstiness_score === "number") {
     xaiBurstiness.textContent = `${xai.burstiness_score}/100`;
     xaiMattr.textContent = `${xai.lexical_diversity}%`;
     xaiPerplexity.textContent = `${xai.perplexity_score}/100`;
+    xaiGrid.classList.remove("hidden");
 
-    if (xai.ai_cliches && xai.ai_cliches.length > 0) {
+    const bullets = Array.isArray(xai.explanation_bullets) ? xai.explanation_bullets : [];
+    whyBullets.innerHTML = "";
+    if (bullets.length > 0) {
+      bullets.forEach((b) => {
+        const li = document.createElement("li");
+        li.textContent = stripLeadingEmoji(b);
+        whyBullets.appendChild(li);
+      });
+      whyBullets.classList.remove("hidden");
+    } else {
+      whyBullets.classList.add("hidden");
+    }
+
+    if (Array.isArray(xai.ai_cliches) && xai.ai_cliches.length > 0) {
       const phrases = xai.ai_cliches.slice(0, 4).map((c) => `"${c.phrase}"`).join(", ");
-      xaiCliches.textContent = `Văn mẫu AI (${xai.ai_cliche_count}): ${phrases}`;
+      xaiCliches.textContent = `Cụm văn mẫu AI (${xai.ai_cliche_count}): ${phrases}`;
       xaiCliches.classList.remove("hidden");
     } else {
       xaiCliches.classList.add("hidden");
     }
-    xaiStrip.classList.remove("hidden");
   } else {
-    xaiStrip.classList.add("hidden");
+    xaiGrid.classList.add("hidden");
+    whyBullets.classList.add("hidden");
+    xaiCliches.classList.add("hidden");
   }
 
-  // 6. Breakdown các mô hình (hỗ trợ hiển thị Sliding-Window đa đoạn cho bài luận dài Tiếng Việt)
-  if (data.model_breakdown && data.model_breakdown.individual_models) {
-    const m = data.model_breakdown.individual_models;
-    const chunkInfo = data.model_breakdown.chunk_analysis;
-    if (data.language === "vi") {
-      if (chunkInfo && chunkInfo.chunk_count > 1) {
-        scoreLongformer.textContent = `${aiPct}% (${chunkInfo.chunk_count} đoạn)`;
-        scoreBert.textContent = `TB ${(chunkInfo.mean_probability * 100).toFixed(1)}%`;
-        scoreRoberta.textContent = `Đỉnh ${(chunkInfo.peak_probability * 100).toFixed(1)}%`;
-      } else {
-        scoreLongformer.textContent = `${aiPct}% (PhoBERT)`;
-        scoreBert.textContent = "100% (PyVi)";
-        scoreRoberta.textContent = "Tiếng Việt (VI)";
-      }
-    } else {
-      scoreLongformer.textContent = `${(m.longformer.probability * 100).toFixed(1)}% AI`;
-      scoreBert.textContent = `${(m.bert.probability * 100).toFixed(1)}% AI`;
-      scoreRoberta.textContent = `${(m.roberta.probability * 100).toFixed(1)}% AI`;
-    }
-  }
-
-  // 7. Trạng thái đồng bộ SQL Server & mã chứng thực (gắn link xác thực trực tiếp sang /workspace?verify=...)
-  if (fullResponse.scan_id) {
-    let prefixText = "";
-    if (fullResponse.saved_by_user) {
-      const ownerName = fullResponse.saved_user_name || (currentAuthUser && currentAuthUser.full_name) || "Tài khoản";
-      prefixText = `Đã lưu #${fullResponse.scan_id} (${ownerName})`;
-    } else if (currentAuthToken) {
-      // Token hết hạn -> dọn phiên và báo rõ cho người dùng
-      clearAuthSession();
-      prefixText = `Hết hạn phiên • Quét khách (#${fullResponse.scan_id})`;
-    } else {
-      prefixText = `Đã quét (#${fullResponse.scan_id})`;
-    }
-
-    syncResultText.textContent = prefixText;
-    if (fullResponse.audit_code) {
-      const sep = document.createTextNode(" • ");
-      const link = document.createElement("a");
-      link.href = `${API_BASE_URL}/workspace?verify=${encodeURIComponent(fullResponse.audit_code)}`;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.textContent = fullResponse.audit_code;
-      link.style.color = "inherit";
-      link.style.textDecoration = "underline";
-      link.addEventListener("click", (ev) => {
-        openWebDashboard(ev, `/workspace?verify=${encodeURIComponent(fullResponse.audit_code)}`);
-      });
-      syncResultText.appendChild(sep);
-      syncResultText.appendChild(link);
-    }
-    syncResultBar.classList.remove("hidden");
-  } else {
-    syncResultBar.classList.add("hidden");
-  }
-
-  // 8. Cấp câu
+  // 6. Sentence-level breakdown
   renderSentencesList(sentences);
 }
 
 function renderSentencesList(sentences) {
   sentencesList.innerHTML = "";
+  sentencesList.classList.add("hidden");
+  btnToggleSentences.textContent = `Xem phân tích từng câu (${sentences.length} câu)`;
+
   if (!sentences || sentences.length === 0) {
-    sentencesList.innerHTML = "<div class='sentence-item'>Không có dữ liệu cấp câu.</div>";
+    sentencesList.innerHTML = `<div class="sentence-item">Không có dữ liệu phân tích cấp câu.</div>`;
     return;
   }
 
   sentences.forEach((s) => {
     const item = document.createElement("div");
-    item.className = `sentence-item ${s.highlight_color}`;
+    item.className = `sentence-item ${s.highlight_color || "green"}`;
 
     const scoreTag = document.createElement("span");
     scoreTag.className = "sentence-score";
-    scoreTag.textContent = `[${s.ai_percentage} AI]`;
+    scoreTag.textContent = `[${s.ai_percentage} AI] `;
 
     const textSpan = document.createElement("span");
-    textSpan.textContent = ` ${s.sentence}`;
+    textSpan.textContent = s.sentence || "";
 
     item.appendChild(scoreTag);
     item.appendChild(textSpan);
@@ -759,26 +591,21 @@ function renderSentencesList(sentences) {
 
 btnToggleSentences.addEventListener("click", () => {
   sentencesList.classList.toggle("hidden");
-  if (sentencesList.classList.contains("hidden")) {
-    btnToggleSentences.textContent = "Xem chi tiết từng câu (AI Hotspots)";
-  } else {
-    btnToggleSentences.textContent = "Ẩn chi tiết từng câu";
-  }
+  const total = sentencesList.querySelectorAll(".sentence-item").length;
+  btnToggleSentences.textContent = sentencesList.classList.contains("hidden")
+    ? `Xem phân tích từng câu (${total} câu)`
+    : "Ẩn phân tích từng câu";
 });
 
-// ==============================================================================
-// 6. TIỆN ÍCH TRỢ GIÚP
-// ==============================================================================
-
-function setLoading(isLoading) {
+function setLoading(isLoading, isFile) {
   btnAnalyze.disabled = isLoading;
   btnScanPage.disabled = isLoading;
   const btnText = btnAnalyze.querySelector(".btn-text");
   if (isLoading) {
-    btnText.textContent = "Đang phân tích...";
+    btnText.textContent = isFile ? "Đang đọc tệp & phân tích AI..." : "Đang phân tích AI...";
     spinner.classList.remove("hidden");
   } else {
-    btnText.textContent = "Phân tích Văn bản (Ensemble + XAI)";
+    updateAnalyzeButtonLabel();
     spinner.classList.add("hidden");
   }
 }
