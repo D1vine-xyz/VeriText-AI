@@ -6,31 +6,32 @@ Thư mục này chứa toàn bộ mã nguồn giao diện người dùng (Client
 - **Công nghệ:** Vite + React 19 + TypeScript + Tailwind CSS v4 + GSAP (`@gsap/react` + `ScrollTrigger`) + Lenis Smooth Scroll (`DESIGN_SPEC.md`).
 - **Tính năng cốt lõi:**
   - Chuyển đổi **Song ngữ `VI | EN`** tức thì, font `Be Vietnam Pro` & `JetBrains Mono` chuẩn dấu tiếng Việt.
-  - Preloader kéo rèm `clip-path`, Hero H1 Masked Line Reveal, Khung xem trước sản phẩm XAI phóng to (`clip-path` Expand), Thanh đối chiếu Trước/Sau Anti-Bypass, 3 Sticky Stacking Cards và bộ đếm thông số thực nghiệm.
+  - Preloader kéo rèm `clip-path`, Hero H1 Masked Line Reveal, Khung xem trước sản phẩm XAI phóng to (`clip-path` Expand), Thanh đối chiếu Trước/Sau Anti-Bypass, 4 Sticky Stacking Cards giới thiệu đầy đủ các phân hệ nghiệp vụ và bộ đếm thông số thực nghiệm (`38/38` kiểm thử tự động).
   - Mọi nút CTA từ tính điều hướng trực tiếp sang trạm làm việc thật tại `/workspace` (hỗ trợ `?action=verify`, `?lang=vi|en`).
 - **Build sản xuất:**
   ```powershell
-  cd frontend/showcase
+  Set-Location c:\DoAn\frontend\showcase
   npm install
   npm run build
   ```
 
 ## 2. `web/` - Web Application Workspace Dashboard (SPA tại `/workspace`)
-- **Công nghệ:** HTML5, Modern CSS (Minimalist Paper & Graphite Dark/Light Mode với View Transitions API, CSS Variables), Vanilla JavaScript (ES6+), Google Identity Services (OAuth 2.0).
+- **Công nghệ:** HTML5, Modern CSS (Minimalist Paper & Graphite Dark/Light Mode với View Transitions API, CSS Variables, không emoji 3D), Vanilla JavaScript (ES6+), Google Identity Services (OAuth 2.0).
 - **Tính năng cốt lõi:**
-  - **Thẩm định Văn bản Song ngữ, Đa định dạng & OCR Ngoại tuyến:** Nhập trực tiếp hoặc kéo thả tệp `.txt` (hỗ trợ UTF-8 BOM), `.docx` (bóc tách cả bảng biểu), `.doc`, `.pdf` (tự động OCR trang ảnh scan qua PyMuPDF + EasyOCR), và ảnh chụp `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`; chọn 3 chế độ ngưỡng học thuật (`Khóa luận 30%`, `Tiểu luận 50%`, `Tham khảo 70%`) và Bộ lọc học thuật thông minh.
-  - **Pháp y Văn bản (Anti-Bypass) & Explainable AI (XAI):** Cảnh báo ký tự tàng hình Zero-Width & đồng hình Cyrillic/Hy Lạp giả Latin; hiển thị chỉ số Burstiness, Perplexity Proxy, MATTR, cụm từ khuôn mẫu LLM, phân loại 4 mức độ can thiệp và mạch văn gốc tô màu kiểu Turnitin.
-  - **Chấm Bài Lớp Học Hàng Loạt (`RBAC Teacher Only`):** Kéo thả gói `.ZIP` tải từ Moodle/Google Classroom hoặc nhiều tệp cùng lúc (tối đa 100 tệp/đợt), tự động xếp hạng rủi ro toàn lớp và xuất bảng điểm `.XLSX` (2 sheet tô màu, chống Formula Injection) hoặc `.CSV` (UTF-8 BOM).
-  - **Biên Bản PDF + Chữ Ký Số HMAC-SHA256 & QR Code:** Xuất chứng nhận PDF A4 kèm QR Code và Cổng tra cứu xác thực chống giả mạo (`VT-XXXXXX-XXXXXXXX`).
-  - **Quản trị Tài khoản & Lịch sử SQL Server:** Đăng ký/Đăng nhập JWT + Bcrypt hoặc 1-Click Google Sign-In, Hồ sơ học thuật cá nhân, đổi vai trò/mật khẩu và lọc nhật ký đa tiêu chí.
+  - **Phân tầng Phương án 2 (Khách / Sinh viên / Giảng viên):** Khách chưa đăng nhập dùng kiểm tra nhanh + XAI (0 lỗi `401`, không lưu DB) kèm cổng mở khóa sạch; đăng nhập mở khóa đầy đủ lịch sử SQL Server, PDF QR, So sánh 2 bản, Bản đồ Chương/Mục, Đọc hiểu/Trích dẫn, Từ điển miễn trừ và Chấm lớp `.ZIP` (Giảng viên).
+  - **Thẩm định Văn bản Song ngữ, Đa định dạng & OCR Ngoại tuyến:** Nhập trực tiếp hoặc kéo thả tệp `.txt` (UTF-8 BOM), `.docx` (kèm bảng biểu), `.doc`, `.pdf` (tự động OCR trang ảnh scan qua PyMuPDF + EasyOCR), và ảnh chụp `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`; nút `Scan` gọn gàng kèm phím tắt `Ctrl + Enter` và `Ctrl + K` (Bảng Lệnh Nhanh).
+  - **Pháp y Văn bản (Anti-Bypass) & Explainable AI (XAI):** Cảnh báo ký tự tàng hình Zero-Width & đồng hình Cyrillic/Hy Lạp giả Latin; hiển thị Burstiness, Perplexity Proxy, MATTR, cụm từ khuôn mẫu LLM, phân loại 4 mức độ can thiệp và mạch văn gốc tô màu kiểu Turnitin.
+  - **Chấm Bài Lớp Học Hàng Loạt (`RBAC Teacher Only`):** Kéo thả gói `.ZIP` hoặc tới 100 tệp, tự động xếp hạng rủi ro, phát hiện **Trùng lặp chéo nội bộ lớp $\ge 75\%$** và xuất bảng điểm `.XLSX` (3 sheet tô màu, chống Formula Injection) hoặc `.CSV` (UTF-8 BOM).
+  - **Thanh công cụ bên trái & Biên Bản PDF + QR:** Hồ sơ cá nhân, Lớp học phần, Tiện ích & Domain Whitelist, Lượt quét gần đây, Cẩm nang nhanh, **Kiến trúc Hệ thống** và Cổng tra cứu xác thực mã `VT-XXXXXX-XXXXXXXX` công khai.
 - **Cách sử dụng:** Được máy chủ FastAPI tự động phục vụ tại `http://localhost:8000/workspace` (và có nút `← Giới thiệu` quay về `/`).
 
-## 3. `extension/` - Chrome Extension (Manifest v3 — v3.0.0)
-- **Công nghệ:** Chrome Extensions Manifest V3 (Service Worker, Content Script, Context Menus, `chrome.storage.local`).
+## 3. `extension/` - Chrome Extension (Manifest v3 — `v3.2.0` Tinh Gọn)
+- **Công nghệ:** Chrome Extensions Manifest V3 (Service Worker, Content Script, Context Menus, `web_accessible_resources`).
 - **Tính năng cốt lõi:**
-  - **Đồng bộ Tài khoản JWT với SQL Server:** Đăng nhập ngay trong Popup để lưu mọi lượt quét trên trình duyệt thẳng về nhật ký tài khoản trên `VeriTextAI`.
-  - **Quét Toàn Trang LMS / Classroom / Blog 1-Click:** Bóc tách thông minh nội dung bài viết chính trên trang hiện tại kèm Bộ lọc học thuật, cảnh báo Anti-Bypass, huy hiệu 4 mức độ và dải chỉ số XAI rút gọn.
-  - **Quét Bôi Đen Tức Thì (`In-Page Selection`):** Hiển thị nút nổi `🤖 Quét AI` và Context Menu chuột phải với Modal nổi trực quan (CSS cô lập, không xung đột trang web gốc), liên kết trực tiếp về `/workspace?verify=...`.
+  - **Kiểm tra nhanh không cần đăng nhập:** Đồng nhất với chế độ Khách trên Web — không yêu cầu đăng nhập, không lưu rác vào CSDL.
+  - **Hỗ trợ tải tệp trực tiếp từ Popup:** Kéo thả hoặc chọn tệp `.DOCX`, `.PDF` (cả bản scan OCR), `.DOC`, `.TXT` và ảnh chụp `.PNG/.JPG/.WEBP`, hoặc dán văn bản / quét toàn trang chỉ với 1 bấm.
+  - **Hiển thị kết quả + Giải thích "Vì sao?":** Trả về `% AI`, phân loại 4 mức, cảnh báo Anti-Bypass và các lý do ngôn ngữ học (Burstiness, MATTR, Perplexity, cụm từ khuôn mẫu LLM).
+  - **Quét Bôi Đen Tức Thì (`In-Page Selection`):** Nút nổi gắn logo **VeriText AI** đồng bộ (icon, popup và khung nổi) cùng Context Menu chuột phải với Modal kết quả cô lập CSS.
 - **Cách cài đặt:**
   1. Khởi chạy Backend tại `http://localhost:8000` (`start_server.bat` hoặc `backend/run_server.py`).
   2. Mở Chrome, truy cập `chrome://extensions/` và bật **Developer mode**.

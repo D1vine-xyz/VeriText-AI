@@ -1,73 +1,82 @@
 # VeriText AI — Hệ Thống Thẩm Định Văn Bản AI Song Ngữ & Liêm Chính Học Thuật (Ensemble PLMs & PhoBERT)
 
-Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Chấm bài lớp học hàng loạt (`.ZIP` $\rightarrow$ Excel)**, **Chứng thực Biên bản PDF bằng chữ ký số HMAC-SHA256 & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền RBAC (JWT + Bcrypt + Google OAuth 2.0)**:
+Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **OCR Ngoại tuyến Song ngữ**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Bản đồ Chương/Mục & So sánh 2 Phiên bản (Version Diff)**, **Chấm bài lớp học hàng loạt (`.ZIP` -> Trùng lặp chéo $\ge 75\%$ -> Excel 3 sheet)**, **Biên bản PDF ký số `HMAC-SHA256` & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền 3 tầng Khách / Sinh viên / Giảng viên (JWT + Bcrypt + OTP + Google OAuth 2.0)**:
 
-- **🇬🇧 Tuyến Tiếng Anh (`en` — Đa miền v2, 12.000 mẫu):** Học kết hợp (**Ensemble Learning**) từ 3 mô hình tiền huấn luyện **BERT**, **RoBERTa** và **Longformer (1024 tokens)** trên tập dữ liệu đa miền `english_v2_*.csv` (`12.000` mẫu cân bằng 50/50 gồm Tin tức + Bài luận sinh viên DAIGT + Học thuật HC3 + Humanized AI), kết hợp hiệu chuẩn xác suất **Post-hoc Temperature Scaling** và **Stacking Meta-Classifier** — đạt **Accuracy `95.08%`**, **Precision `93.98%`**, **Recall `96.33%`**, **F1-Score `95.14%`**, **AUC-ROC `98.60%`** trên tập Test đa miền; nâng khả năng tổng quát hóa **Zero-Shot ngoại miền TOEFL** (`252` bài luận, `th = 0.5`) từ `64.68%` lên **`83.33%` Accuracy**, **`100.00%` Recall**, **`85.71%` F1-Score**, **`96.82%` AUC-ROC**.
-- **🇻🇳 Tuyến Tiếng Việt (`vi` — Tiền ChatGPT v3.1, 15.000 mẫu):** Mô hình chuyên biệt **PhoBERT base v2** (`vinai/phobert-base-v2`) kết hợp tách từ **PyVi**, Label Smoothing và Temperature Scaling huấn luyện trên tập dữ liệu **`vietnamese_v3_*.csv` (15.000 mẫu chuẩn Tiền ChatGPT $\le 2022$, 22 phân nhóm**: Báo chí, Học thuật/Bách khoa, Blog tự thuật ngôi thứ nhất `C4-vi <= 2020`, Kỹ thuật CNTT thực tế, Học thuật `.edu.vn`, Giáo dục, Pháp luật $\le 2022$, Sách tri thức, Văn học kinh điển, Truyện ngắn, Thơ ca đối trọng Multi-LLM AI Frontier 2025, AI Paraphrase & Humanized AI) — đạt **Accuracy `98.58%`**, **Precision `97.89%`**, **Recall `99.29%`**, **F1-Score `98.59%`**, **ROC-AUC `0.9989`** (`ECE = 0.0167`).
+- **Tuyến Tiếng Anh (`en` — Đa miền v2, 12.000 mẫu):** Học kết hợp (**Ensemble Learning**) từ 3 mô hình tiền huấn luyện **BERT**, **RoBERTa** và **Longformer (1024 tokens)** trên tập dữ liệu đa miền `english_v2_*.csv` (`12.000` mẫu cân bằng 50/50 gồm Tin tức + Bài luận sinh viên DAIGT + Học thuật HC3 + Humanized AI), kết hợp hiệu chuẩn xác suất **Post-hoc Temperature Scaling** và **Stacking Meta-Classifier** — đạt **Accuracy `95.08%`**, **Precision `93.98%`**, **Recall `96.33%`**, **F1-Score `95.14%`**, **AUC-ROC `98.60%`** trên tập Test đa miền; nâng khả năng tổng quát hóa **Zero-Shot ngoại miền TOEFL** (`252` bài luận, `th = 0.5`) từ `64.68%` lên **`83.33%` Accuracy**, **`100.00%` Recall**, **`85.71%` F1-Score**, **`96.82%` AUC-ROC**.
+- **Tuyến Tiếng Việt (`vi` — Tiền ChatGPT v3.1, 15.000 mẫu):** Mô hình chuyên biệt **PhoBERT base v2** (`vinai/phobert-base-v2`) kết hợp tách từ **PyVi**, Label Smoothing và Temperature Scaling huấn luyện trên tập dữ liệu **`vietnamese_v3_*.csv` (15.000 mẫu chuẩn Tiền ChatGPT $\le 2022$, 22 phân nhóm**: Báo chí, Học thuật/Bách khoa, Blog tự thuật ngôi thứ nhất `C4-vi <= 2020`, Kỹ thuật CNTT thực tế, Học thuật `.edu.vn`, Giáo dục, Pháp luật $\le 2022$, Sách tri thức, Văn học kinh điển, Truyện ngắn, Thơ ca đối trọng Multi-LLM AI Frontier 2025, AI Paraphrase & Humanized AI) — đạt **Accuracy `98.58%`**, **Precision `97.89%`**, **Recall `99.29%`**, **F1-Score `98.59%`**, **ROC-AUC `0.9989`** (`ECE = 0.0167`).
 
 ---
 
-## 📌 Cấu Trúc Dự Án (Fullstack 3-Tier Architecture)
+## Phân Tầng Quyền Truy Cập 3 Cấp (Phương Án 2 — Guest / Student / Teacher)
+
+| Vai trò | Phạm vi & Tính năng được phép |
+| :--- | :--- |
+| **Khách (Chưa đăng nhập) & Chrome Extension `v3.2`** | Kiểm tra nhanh văn bản & tệp (`.DOCX`, `.PDF`/OCR, `.DOC`, `.TXT`, ảnh) kèm `% AI`, tô màu câu, Anti-Bypass, bằng chứng XAI (*Vì sao hệ thống kết luận như vậy?*) và xác thực công khai mã QR PDF (`VT-...`). **Không lưu vào SQL Server**; các API lịch sử/so sánh/PDF/lớp học trả `401 Unauthorized` và hiện cổng đăng nhập sạch trên UI. |
+| **Sinh viên (`student`)** | Mở khóa toàn bộ không gian tự rà soát: lưu & cô lập lịch sử cá nhân trên SQL Server (`WHERE user_id = ?`), lọc đa chiều, ghim bài, xuất lịch sử cá nhân `.XLSX`/`.CSV`, **Bản đồ Chương/Mục**, **Đọc hiểu & Trích dẫn**, **So sánh 2 phiên bản (Version Diff)**, **Student Coach** gợi ý sửa bài, **Từ điển miễn trừ (Domain Whitelist)** và xuất **Biên bản PDF + QR**. Bị chặn `403` ở phân hệ Chấm lớp `.ZIP` & Phê duyệt Giảng viên. |
+| **Giảng viên (`teacher`)** | Toàn quyền hệ thống: xem & lọc toàn bộ lịch sử, **Chấm bài cả lớp `.ZIP`** (tới 100 tệp/đợt), phát hiện **Trùng lặp chéo nội bộ lớp $\ge 75\%$**, xuất **Excel 3 sheet (`.XLSX`) / `.CSV`**, quản lý danh sách lớp học phần, và **Phê duyệt / Ghi lời phê chính thức** in trực tiếp lên **Biên bản PDF ký số HMAC-SHA256 + QR**. |
+
+---
+
+## Cấu Trúc Dự Án (Fullstack 3-Tier Architecture)
 
 ```text
 DoAn/
 ├── AGENTS.md                          # Quy tắc & bộ nhớ thường trực của dự án cho AI Agent
 ├── DESIGN_SPEC.md                     # Bản khóa thiết kế Showcase Editorial Minimal (MotionSites)
-├── .agents/skills/
-│   ├── kaggle-pipeline/               # Skill tự động hóa đẩy & thu hoạch mô hình trên Kaggle GPU T4
-│   └── motionsites-architect/         # Skill thiết kế giao diện chuyển động điện ảnh (GSAP + Lenis)
-│
+├── .agents/skills/                    # Bộ Agent Skills chuyên biệt (kaggle-pipeline, motionsites-architect,
+│                                      # clean-product-ui, qa-hardening-gate, thesis-architect, thesis-defense-kit, auto-git-push)
 ├── frontend/                          # Tầng Giao diện Người dùng (Client-Side)
-│   ├── showcase/                      # Trang Giới thiệu Điện ảnh tại `/` (Vite + React 19 + TS + Tailwind + GSAP + Lenis)
+│   ├── showcase/                      # Trang Giới thiệu Điện ảnh tại `/` (Vite + React 19 + TS + Tailwind v4 + GSAP + Lenis)
 │   ├── web/                           # Trạm làm việc Web Workspace SPA tại `/workspace` (HTML5, CSS, Vanilla JS)
-│   │   ├── index.html                 # 4 Tab nghiệp vụ: Thẩm định (+ OCR), Chấm lớp (.ZIP), Lịch sử, Kiến trúc + Xác thực PDF
-│   │   ├── style.css                  # Minimalist Paper & Graphite Dark/Light Mode (View Transitions API)
-│   │   └── app.js                     # Logic suy luận, Anti-Bypass, XAI, Turnitin Highlight, Batch Excel, Google GIS
-│   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.0.0)
-│   │   ├── manifest.json              # Khai báo quyền, Service Worker, Context Menus (v3.0.0)
-│   │   ├── background.js              # Menu chuột phải: Quét đoạn bôi đen & Quét toàn trang LMS
-│   │   ├── popup.html / popup.js      # Đăng nhập JWT đồng bộ SQL Server, Quét toàn trang LMS, Anti-Bypass & XAI
-│   │   ├── content_script.js          # Nút nổi bôi đen, Quét toàn trang & Modal nổi trực tiếp trên trang web
-│   │   └── icons/                     # Bộ biểu tượng ứng dụng đa kích thước
+│   │   ├── index.html                 # 3 Tab chính (Thẩm định, Chấm lớp .ZIP, Lịch sử), Thanh trái (Hồ sơ/Lớp/Tiện ích/Gần đây/Kiến trúc) & Ctrl+K
+│   │   ├── style.css                  # Minimalist Paper & Graphite Dark/Light Mode (View Transitions API, Responsive)
+│   │   └── app.js                     # Logic suy luận, Guest Mode (0 lỗi 401), Anti-Bypass, XAI, Version Diff, Batch Excel, Google GIS
+│   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.2.0 — Tinh gọn không cần đăng nhập)
+│   │   ├── manifest.json              # Khai báo quyền, Service Worker, Context Menus & web_accessible_resources (v3.2.0)
+│   │   ├── background.js              # Menu chuột phải: Quét đoạn bôi đen & Quét toàn trang web
+│   │   ├── popup.html / popup.js      # Kiểm tra nhanh văn bản & tệp (.DOCX/.PDF OCR/.DOC/.TXT/Ảnh) kèm giải thích XAI
+│   │   ├── content_script.js          # Nút nổi bôi đen gắn logo VeriText AI & Modal kết quả XAI trực tiếp trên trang
+│   │   └── icons/                     # Bộ biểu tượng logo VeriText AI đồng bộ (16/32/48/128px)
 │   └── README.md                      # Hướng dẫn cài đặt và sử dụng Frontend
 │
 ├── backend/                           # Tầng Dịch vụ Máy chủ, Pháp y Văn bản & Lõi AI (Server & AI Pipeline)
-│   ├── api.py                         # RESTful API FastAPI v3.1 (Non-blocking Threadpool, RBAC, Security Headers, HMAC Verify)
+│   ├── api.py                         # RESTful API FastAPI (Non-blocking Threadpool, 3-Tier RBAC, Security Headers, HMAC Verify)
 │   ├── run_server.py                  # Script khởi động server & tự động mở trình duyệt (http://localhost:8000)
-│   ├── inference.py                   # Lõi suy luận Song ngữ + CUDA FP16 (-61% VRAM) + Sliding-Window + Temp Scaling
+│   ├── inference.py                   # Lõi suy luận Song ngữ + CUDA FP16 (~1.13 GB VRAM) + Sliding-Window + Temp Scaling
 │   ├── ocr_engine.py                  # OCR Ngoại tuyến Song ngữ Anh-Việt (PyMuPDF + EasyOCR) cho Ảnh & PDF Scan
-│   ├── text_forensics.py              # Anti-Bypass (Zero-Width/Homoglyph), Bộ lọc học thuật, XAI & 4 cấp độ
-│   ├── batch_processor.py             # Giải nén .ZIP an toàn (chống Zip Slip/Bomb) & Xuất Excel (.XLSX) / .CSV
-│   ├── auth.py                        # Xác thực JWT, Bcrypt (12 rounds), RBAC (Teacher/Student) & Google OAuth 2.0
-│   ├── database.py                    # Quản trị CSDL Microsoft SQL Server 2022 (VeriTextAI) & chữ ký HMAC-SHA256
+│   ├── text_forensics.py              # Anti-Bypass, Bộ lọc học thuật, XAI, Whitelist, Bản đồ Chương/Mục, Đọc hiểu, Version Diff
+│   ├── batch_processor.py             # Giải nén .ZIP an toàn (chống Zip Slip/Bomb), Trùng lặp chéo >=75% & Xuất Excel/CSV
+│   ├── auth.py                        # Xác thực JWT, Bcrypt (12 rounds), OTP quên mật khẩu, RBAC 3 tầng & Google OAuth 2.0
+│   ├── database.py                    # Quản trị CSDL Microsoft SQL Server 2022 (VeriTextAI), Index tối ưu & HMAC-SHA256
 │   ├── file_parser.py                 # Trích xuất đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf, ảnh OCR)
-│   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN Full Family + QR Code + XAI)
+│   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN + Lời phê GV + QR Code + XAI)
 │   ├── models.py                      # Kiến trúc PyTorch cho BERT, RoBERTa, Longformer (1024), PhoBERT v2
-│   ├── test_forensics.py              # 8 Unit tests cho Anti-Bypass, Bộ lọc học thuật, XAI & phân loại 4 cấp độ
-│   ├── test_batch.py                  # 4 Unit tests cho giải nén .ZIP, đọc bảng .DOCX, OCR ảnh/PDF scan & xuất Excel/CSV
-│   ├── test_api.py                    # Suite 18 integration tests E2E (Song ngữ, OCR, Sliding-Window, QR Verify, RBAC)
+│   ├── test_forensics.py              # 10 Unit tests cho Anti-Bypass, Lọc học thuật, XAI, Whitelist, Chương/Mục & Version Diff
+│   ├── test_batch.py                  # 5 Unit tests cho .ZIP, bảng .DOCX, OCR ảnh/PDF scan, Trùng lặp chéo & Xuất Excel/CSV
+│   ├── test_api.py                    # 23 Integration tests E2E (Song ngữ, OCR, QR Verify, OTP, Diff, Similarity & RBAC Phương án 2)
 │   ├── data/                          # Dữ liệu chuẩn hóa: english_v2_*.csv (12K), vietnamese_v3_*.csv (15K), TOEFL
 │   ├── output/                        # Checkpoints (*_best.pt), Stacking Meta-Learner, Temperature JSON, kết quả Test
 │   ├── kaggle_jobs/                   # 5 Kernel cấu hình huấn luyện từ xa trên Kaggle GPU Tesla T4
 │   └── scripts/                       # Kịch bản tiện ích & kết nối NotebookLM MCP
 │
-├── docs/                              # Tài liệu đồ án, lộ trình nâng cấp, biểu đồ khoa học & gói Demo
+├── docs/                              # Tài liệu đồ án, báo cáo tiến độ, biểu đồ khoa học & gói Demo
 │   ├── CHỦ ĐỀ 6.docx                  # Phiếu giao đề tài chính thức
 │   ├── KE_HOACH_NANG_CAP_CHUYEN_NGANH.md # Báo cáo kiến trúc & các giai đoạn nâng cấp VeriText AI
+│   ├── BAO_CAO_TIEN_DO_TOAN_DU_AN.md  # Nhật ký tiến độ toàn bộ các giai đoạn dự án
 │   ├── demo_samples/                  # Gói mẫu đa định dạng `Lop_K16_TieuLuan_Demo.zip` (.docx, .pdf, .txt)
 │   └── reports/figures/               # Bộ 9 biểu đồ khoa học chuẩn 300 DPI phục vụ Luận văn & Slide bảo vệ
 │
-├── start_server.bat                   # 🚀 Script 1-click khởi chạy toàn bộ hệ thống trên Windows
+├── start_server.bat                   # Script 1-click khởi chạy toàn bộ hệ thống trên Windows
 └── README.md                          # Tài liệu tổng quan dự án
 ```
 
 ---
 
-## 🚀 Hướng Dẫn Cài Đặt & Khởi Chạy
+## Hướng Dẫn Cài Đặt & Khởi Chạy
 
 ### 1. Cài đặt môi trường & CSDL
 - **Python:** Khuyến nghị Python 3.10+ (môi trường ảo tại `c:\DoAn\venv`).
-- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, 3 bảng `users`, `detection_history`, `classroom_batches` và 2 tài khoản mẫu ngay lần chạy đầu tiên).
+- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, các bảng `users`, `detection_history`, `classroom_batches`, chỉ mục tối ưu và 2 tài khoản mẫu ngay lần chạy đầu tiên).
 
 ```powershell
 # Tạo và kích hoạt môi trường ảo (Windows PowerShell)
@@ -89,14 +98,15 @@ pip install -r backend/requirements.txt
 - **Trang Giới thiệu (Showcase Editorial Minimal):** `http://localhost:8000/`
 - **Trạm Làm Việc (Web Workspace Dashboard SPA):** `http://localhost:8000/workspace`
 - **Tài liệu Swagger UI:** `http://localhost:8000/docs`
-- **Tăng tốc Phần cứng:** PyTorch CUDA 12.6 (`torch 2.14.1+cu126`, FP16 Mixed Precision ~`1.03 GB` VRAM trên NVIDIA GeForce RTX 3050 Laptop GPU, tự fallback CPU).
+- **Tăng tốc Phần cứng:** PyTorch CUDA 12.6 (`torch 2.14.1+cu126`, FP16 Mixed Precision ~`1.13 GB` VRAM trên NVIDIA GeForce RTX 3050 Laptop GPU, tự fallback CPU).
 - **Tài khoản Demo tích hợp sẵn:**
-  - 👨‍🏫 **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền chấm lớp `.ZIP`, xuất Excel, xem toàn bộ lịch sử)*
-  - 🎓 **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Thẩm định cá nhân, cô lập lịch sử theo RBAC)*
+  - **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền chấm lớp `.ZIP`, trùng lặp chéo, phê duyệt in PDF, xem toàn bộ lịch sử)*
+  - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra, Student Coach, so sánh 2 bản nháp, cô lập lịch sử cá nhân theo RBAC)*
+  - **Khách:** Mở trực tiếp `/workspace` hoặc Chrome Extension `v3.2` không cần đăng nhập để kiểm tra nhanh + xem XAI.
 
-### 3. Chạy Bộ Kiểm Thử Tự Động (Unit & Integration Tests)
+### 3. Chạy Bộ Kiểm Thử Tự Động (38/38 Unit & E2E Integration Tests)
 ```powershell
-cd backend
+Set-Location c:\DoAn\backend
 ..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v
 ```
 
@@ -114,7 +124,7 @@ kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
 
 ---
 
-## 📊 Thống Kê Tập Dữ Liệu Huấn Luyện & Kiểm Thử (Bản Nâng Cấp Mới Nhất)
+## Thống Kê Tập Dữ Liệu Huấn Luyện & Kiểm Thử (Bản Nâng Cấp Mới Nhất)
 
 | Bộ dữ liệu | Tổng số mẫu | Phân chia Train / Val / Test | Tỷ lệ Nhãn | Đặc tả & Mục đích sử dụng |
 | :--- | :---: | :---: | :---: | :--- |
@@ -125,7 +135,7 @@ kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
 
 ---
 
-## 🏆 Kết Quả Thực Nghiệm Hệ Thống Mô Hình Song Ngữ
+## Kết Quả Thực Nghiệm Hệ Thống Mô Hình Song Ngữ
 
 ### 1. Tuyến Tiếng Anh Đa Miền (`english_v2` — 12.000 mẫu & Ngoại miền `TOEFL` — 252 bài luận)
 
@@ -138,9 +148,9 @@ kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
 | **Longformer** (`longformer-base-4096`, 1024) | 90.83% | 86.57% | 96.67% | 91.34% | 98.30% | 75.79% | **100.00%** | 80.51% |
 | **Ensemble (Simple Soft Voting)** | 93.17% | 90.09% | **97.00%** | 93.42% | **98.69%** | 76.59% | **100.00%** | 81.03% |
 | **Ensemble (Weighted Soft Voting)** | 94.25% | 92.34% | 96.50% | 94.38% | 98.56% | 80.16% | **100.00%** | 83.44% |
-| **🏆 Ensemble (Stacking + Temp Scaling)** | **95.08%** | **93.98%** | 96.33% | **95.14%** | 98.60% | **83.33%** | **100.00%** | **85.71%** |
+| **Ensemble (Stacking + Temp Scaling)** | **95.08%** | **93.98%** | 96.33% | **95.14%** | 98.60% | **83.33%** | **100.00%** | **85.71%** |
 
-> 💡 **Giá trị khoa học nổi bật:** So với mô hình Giai đoạn v1 đơn miền (vốn đạt `96.52%` trên miền tin tức nhưng giảm xuống `64.68%` ở ngưỡng mặc định `0.5` khi gặp bài luận TOEFL), kiến trúc **Ensemble Stacking + Temperature Scaling v2** vừa giữ vững độ chính xác đa miền **`95.08%`**, vừa đưa độ chính xác **Zero-Shot trên TOEFL tăng vọt `+18.65%` (lên `83.33%`)** mà không cần chỉnh tay ngưỡng, đồng thời bắt trúng **100% (126/126)** bài luận ChatGPT!
+> **Giá trị khoa học nổi bật:** So với mô hình Giai đoạn v1 đơn miền (vốn đạt `96.52%` trên miền tin tức nhưng giảm xuống `64.68%` ở ngưỡng mặc định `0.5` khi gặp bài luận TOEFL), kiến trúc **Ensemble Stacking + Temperature Scaling v2** vừa giữ vững độ chính xác đa miền **`95.08%`**, vừa đưa độ chính xác **Zero-Shot trên TOEFL tăng vọt `+18.65%` (lên `83.33%`)** mà không cần chỉnh tay ngưỡng, đồng thời bắt trúng **100% (126/126)** bài luận ChatGPT.
 
 ---
 
@@ -151,63 +161,62 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 | Phiên bản Tuyến Tiếng Việt | Quy mô & Đa dạng Thể loại | Test Accuracy | Precision | Recall | F1-Score | ROC-AUC | Ghi chú cải tiến |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | *Giai đoạn 2 (`PhoBERT 8K Pre-2022`)* | 8,000 mẫu (12 thể loại) | 99.08% | 98.52% | 99.67% | 99.09% | 0.9991 | Tăng `+22.9%` đa thể loại so với bản 5K đời đầu |
-| **🏆 Hiện hành (`PhoBERT v3.1 Pre-2022`)** | **15,000 mẫu (22 phân nhóm)** | **98.58%** | **97.89%** | **99.29%** | **98.59%** | **0.9989** | Bổ sung Blog tự thuật `C4-vi <=2020` (`96.67%`), CNTT thực tế (`96.00%`), Pháp luật/Giáo dục/Báo chí (`100%`), AI Humanized (`100%`), AI Paraphrase (`97.56%`); sai số hiệu chuẩn cực thấp `ECE = 0.0167` |
+| **Hiện hành (`PhoBERT v3.1 Pre-2022`)** | **15,000 mẫu (22 phân nhóm)** | **98.58%** | **97.89%** | **99.29%** | **98.59%** | **0.9989** | Bổ sung Blog tự thuật `C4-vi <=2020` (`96.67%`), CNTT thực tế (`96.00%`), Pháp luật/Giáo dục/Báo chí (`100%`), AI Humanized (`100%`), AI Paraphrase (`97.56%`); sai số hiệu chuẩn cực thấp `ECE = 0.0167` |
 
 ---
 
-## 🛡️ Các Phân Hệ Kỹ Thuật Vượt Trội Của `VeriText AI`
+## Các Phân Hệ Kỹ Thuật Nổi Bật Của `VeriText AI`
 
 ### 1. Cơ Chế Cửa Sổ Trượt Đa Đoạn (`Sliding-Window Multi-Chunk Aggregation`)
 - Tự động chia các bài tiểu luận / khóa luận dài vượt ngưỡng ngữ cảnh (`> 256` tokens với PhoBERT hoặc `> 1024` tokens với Longformer) thành các đoạn chồng lấp thông minh.
 - Hợp nhất theo công thức **65% Trung bình trọng số độ dài + 35% Đỉnh cục bộ (Peak Hotspot)** để phát hiện chính xác thủ thuật trộn *"Mở bài tự viết + Thân bài dán AI"*.
 - Tự động bảo vệ các tiêu đề mục ngắn ($\le 4$ từ như `1. Mở đầu`, `Kết luận:`) ở trạng thái trung tính, tránh báo động giả.
 
-### 2. Pháp Y Văn Bản (`Anti-Bypass`), Bộ Lọc Học Thuật & Giải Thích Ngôn Ngữ Học (`XAI`)
+### 2. Pháp Y Văn Bản (`Anti-Bypass`), Bộ Lọc Học Thuật, XAI & Công Cụ Đối Chiếu Chuyên Sâu
 - **Anti-Bypass Detector (`text_forensics.py`):** Phát hiện và khôi phục tức thì các kỹ thuật qua mặt máy dò: chèn **ký tự tàng hình Zero-Width** (`ZWSP`, `ZWNJ`, `ZWJ`, `Soft Hyphen`, `Bidi`), tráo **ký tự đồng hình Cyrillic/Hy Lạp giả Latin** (`а`, `е`, `о`, `р`, `с`...) và khoảng trắng Unicode bất thường.
-- **Smart Academic Filter:** Tùy chọn tự động loại trừ trích dẫn nguyên văn trong ngoặc kép (`"..."` $\ge 8$ từ) và phần *Tài liệu tham khảo / References* cuối bài để không chấm oan sinh viên.
-- **Explainable AI (XAI) & Phân loại 4 Cấp độ:** Cung cấp bằng chứng minh bạch cho giảng viên gồm **Burstiness Score** (độ biến thiên nhịp câu), **Perplexity Proxy**, **MATTR** (đa dạng từ vựng), danh sách **cụm từ khuôn mẫu LLM** (EN/VI) và phân loại 4 mức: `👤 Tự viết hoàn toàn` $\rightarrow$ `✍️ Nghi vấn AI biên tập` $\rightarrow$ `🧩 Văn bản lai (Hybrid)` $\rightarrow$ `🤖 AI sinh toàn phần`.
+- **Smart Academic Filter & Domain Whitelist:** Tự động loại trừ trích dẫn nguyên văn trong ngoặc kép (`"..."` $\ge 8$ từ), mục *Tài liệu tham khảo / References* và các thuật ngữ chuyên ngành do người dùng khai báo để không chấm oan sinh viên.
+- **Explainable AI (XAI) & Phân loại 4 Cấp độ:** Cung cấp bằng chứng minh bạch gồm **Burstiness Score** (nhịp câu), **Perplexity Proxy**, **MATTR** (đa dạng từ vựng), cụm từ khuôn mẫu LLM (EN/VI) và 4 cấp độ: *Tự viết hoàn toàn* -> *Nghi vấn AI biên tập* -> *Văn bản lai (Hybrid)* -> *AI sinh toàn phần*.
+- **Bản đồ Chương/Mục, Đọc hiểu & So sánh 2 Phiên bản (`Version Diff`):** Tách tỷ lệ `% AI` theo từng Chương/Mục bài luận, đếm trích dẫn học thuật (APA/IEEE), đối chiếu mức giảm `% AI` giữa Bản cũ và Bản chỉnh sửa mới, kèm **Bảng Lệnh Nhanh (`Ctrl + K`)** trên Workspace.
 
-### 3. Chấm Bài Lớp Học Hàng Loạt (`.ZIP` $\rightarrow$ Bảng Điểm Excel `.XLSX` / `.CSV`)
-- Dành riêng cho vai trò **Giảng viên (`RBAC Teacher Only`)**: kéo thả 1 gói `.ZIP` tải từ Moodle / Google Classroom hoặc chọn tới 100 tệp (`.docx` có bảng biểu, `.pdf`, `.doc`, `.txt` UTF-8 BOM).
-- Giải nén an toàn chống lỗ hổng **Zip Slip / Zip Bomb**, tự động bóc tách MSSV & Họ tên, xếp hạng rủi ro toàn lớp (ưu tiên đưa bài dính **Anti-Bypass** lên đầu bảng) và xuất bảng điểm **Excel `.XLSX` (2 sheet định dạng màu)** hoặc **`.CSV` chuẩn UTF-8 BOM**.
+### 3. Chấm Bài Lớp Học Hàng Loạt (`.ZIP` -> Trùng Lặp Chéo $\ge 75\%$ -> Excel 3 Sheet)
+- Dành riêng cho vai trò **Giảng viên (`RBAC Teacher Only`)**: kéo thả 1 gói `.ZIP` tải từ Moodle / Google Classroom hoặc chọn tới 100 tệp (`.docx` có bảng biểu, `.pdf`/PDF scan OCR, `.doc`, `.txt` UTF-8 BOM, ảnh chụp).
+- Giải nén an toàn chống **Zip Slip / Zip Bomb**, tự động bóc tách MSSV & Họ tên, xếp hạng rủi ro toàn lớp, **phát hiện cặp bài nộp trùng lặp chéo nội bộ lớp $\ge 75\%$** (TF-IDF Cosine) và xuất bảng điểm **Excel `.XLSX` (3 sheet: Tổng quan, Bảng điểm Lớp, Trùng lặp chéo — chống Formula Injection)** hoặc **`.CSV` chuẩn UTF-8 BOM**.
 
-### 4. Biên Bản Kiểm Định PDF + Chữ Ký Số `HMAC-SHA256` & Mã QR Chống Giả Mạo
-- Xuất chứng nhận PDF khổ A4 chuyên nghiệp bằng `ReportLab` Unicode, tích hợp đầy đủ khối cảnh báo Anti-Bypass, bảng XAI, đóng góp từng mô hình PLM và danh sách từng câu tô màu.
-- Mỗi biên bản được gắn **Mã chứng thực chữ ký số mật mã `HMAC-SHA256`** (`VT-XXXXXX-XXXXXXXX`) kèm **QR Code** đối chiếu trực tiếp với bản ghi gốc bất biến trong SQL Server qua cổng `GET /api/v1/verify/{audit_code}`.
+### 4. Biên Bản Kiểm Định PDF + Lời Phê Giảng Viên + Chữ Ký Số `HMAC-SHA256` & Mã QR
+- Xuất chứng nhận PDF khổ A4 bằng `ReportLab` ArialVN đầy đủ Bold/Italic, tích hợp cảnh báo Anti-Bypass, bảng XAI, đóng góp từng mô hình PLM, câu tô màu và **Lời phê / Trạng thái phê duyệt chính thức của Giảng viên**.
+- Gắn **Mã chứng thực `HMAC-SHA256`** (`VT-XXXXXX-XXXXXXXX`) kèm **QR Code** đối chiếu công khai (không cần đăng nhập) trực tiếp với SQL Server qua `GET /api/v1/verify/{audit_code}`.
 
-### 5. Chrome Extension Manifest v3 (`v3.0.0`)
-- Tích hợp đăng nhập JWT ngay trong Popup để đồng bộ mọi lượt quét trên trình duyệt thẳng về tài khoản trên SQL Server `VeriTextAI`.
-- Hỗ trợ **Quét Toàn Trang LMS / Google Classroom / Blog 1-Click**, quét đoạn bôi đen bằng nút nổi `🤖 Quét AI` và menu chuột phải kèm cảnh báo Anti-Bypass & XAI rút gọn.
-
----
-
-## 📡 Danh Mục RESTful API Endpoints Chính (`backend/api.py`)
-
-| Phương thức | Đường dẫn Endpoint | Mô tả Chức năng |
-| :---: | :--- | :--- |
-| **`GET`** | `/` | Phục vụ trang **Showcase Editorial Minimal** (tự chuyển hướng `/workspace?verify=...` nếu có mã QR) |
-| **`GET`** | `/workspace` | Phục vụ giao diện **Web Workspace Dashboard (SPA)** đầy đủ nghiệp vụ |
-| **`GET`** | `/health` | Trạng thái máy chủ, thiết bị thực thi (`CUDA GPU`/`CPU`) và tình trạng 4 mô hình |
-| **`POST`** | `/api/v1/detect` | Dự đoán nhanh văn bản đơn lẻ (Song ngữ EN/VI + phân rã mô hình) |
-| **`POST`** | `/api/v1/detect/sentences` | Phân tích kèm bóc tách cấp câu (phục vụ Chrome Extension & đồng bộ JWT) |
-| **`POST`** | `/api/v1/detect/web` | Phân tích toàn diện (Song ngữ + Sliding-Window + Anti-Bypass + Lọc học thuật + XAI + 4 mức) |
-| **`POST`** | `/api/v1/detect/upload` | Tải lên và thẩm định tệp `.PDF` (gồm PDF ảnh scan OCR), `.DOCX` (kèm bảng), `.DOC`, `.TXT` và ảnh `.PNG/.JPG/.WEBP` |
-| **`POST`** | `/api/v1/detect/batch` | Phân tích hàng loạt tối đa 50 văn bản JSON trong một request |
-| **`POST`** | `/api/v1/classroom/batch-scan` | **Chấm bài cả lớp (`.ZIP` / Multi-file)** — *Teacher RBAC Only* |
-| **`GET`** | `/api/v1/classroom/batches` | Danh sách các đợt chấm lớp học đã lưu trên SQL Server — *Teacher RBAC* |
-| **`GET`** | `/api/v1/classroom/batches/{id}` | Chi tiết bảng xếp hạng rủi ro sinh viên của đợt chấm — *Teacher RBAC* |
-| **`GET`** | `/api/v1/classroom/batches/{id}/export` | **Xuất Bảng Điểm `.XLSX` (2 sheet tô màu) hoặc `.CSV` (UTF-8 BOM)** — *Teacher RBAC* |
-| **`DELETE`** | `/api/v1/classroom/batches/{id}` | Xóa đợt chấm lớp học — *Teacher RBAC* |
-| **`POST`** | `/api/v1/auth/register` / `login` / `google` | Đăng ký, đăng nhập JWT + Bcrypt và **1-Click Google OAuth 2.0** |
-| **`GET/PUT`** | `/api/v1/auth/me` / `profile` / `change-password` | Hồ sơ người dùng, chuyển đổi vai trò RBAC và đổi mật khẩu an toàn |
-| **`GET/DEL`** | `/api/v1/history` • `/api/v1/history/{id}` | Nhật ký thẩm định SQL Server kèm bộ lọc (`q`, `language`, `verdict`, `bypass_only`) |
-| **`GET`** | `/api/v1/stats` | Thống kê KPI tổng quan theo phân quyền RBAC |
-| **`GET`** | `/api/v1/report/pdf/{id}` | **Xuất Biên bản Kiểm định PDF A4** kèm QR Code & chữ ký số `HMAC-SHA256` |
-| **`GET`** | `/api/v1/verify/{audit_code}` | **Cổng Xác thực Chống giả mạo Biên bản** đối chiếu `HMAC-SHA256` với SQL Server |
+### 5. Chrome Extension Manifest v3 (`v3.2.0` — Tinh Gọn Không Cần Đăng Nhập)
+- Hoạt động tức thì ở chế độ **Kiểm tra nhanh không cần đăng nhập** (đồng nhất với chế độ Khách trên Web Workspace), không xả rác dữ liệu vào SQL Server.
+- Hỗ trợ kiểm tra trực tiếp văn bản bôi đen, quét toàn trang và **tải tệp trực tiếp từ Popup (`.DOCX`, `.PDF` kể cả scan OCR, `.DOC`, `.TXT`, ảnh `.PNG`/`.JPG`)**, hiển thị `% AI` kèm mục giải thích **"Vì sao hệ thống kết luận như vậy?"** (XAI + Anti-Bypass) và bộ nhận diện **logo VeriText AI** đồng bộ trên icon, popup và nút nổi trên trang.
 
 ---
 
-## 🎨 Bộ 9 Biểu Đồ Khoa Học 300 DPI (`docs/reports/figures/`)
+## Danh Mục RESTful API Endpoints Chính (`backend/api.py`)
+
+| Phương thức | Đường dẫn Endpoint | Quyền truy cập | Mô tả Chức năng |
+| :---: | :--- | :---: | :--- |
+| **`GET`** | `/` • `/workspace` | Công khai | Phục vụ trang **Showcase Editorial Minimal** và **Web Workspace SPA** (tự chuyển hướng `/?verify=...`) |
+| **`GET`** | `/health` | Công khai | Trạng thái máy chủ, thiết bị (`CUDA GPU`/`CPU`) và tình trạng 4 mô hình |
+| **`POST`** | `/api/v1/detect` • `/detect/sentences` | Khách / Đã đăng nhập | Dự đoán nhanh / cấp câu (Khách không lưu DB; tài khoản đăng nhập tự lưu lịch sử) |
+| **`POST`** | `/api/v1/detect/web` | Khách / Đã đăng nhập | Phân tích toàn diện (Song ngữ + Sliding-Window + Anti-Bypass + XAI; Khách trả `guest_mode: true`) |
+| **`POST`** | `/api/v1/detect/upload` | Khách / Đã đăng nhập | Tải lên & thẩm định `.PDF` (gồm OCR scan), `.DOCX`, `.DOC`, `.TXT`, ảnh `.PNG/.JPG/.WEBP` |
+| **`POST`** | `/api/v1/detect/batch` | Khách / Đã đăng nhập | Phân tích hàng loạt tối đa 50 văn bản JSON trong một request |
+| **`GET`** | `/api/v1/verify/{audit_code}` | Công khai | **Cổng Xác thực Chống giả mạo Biên bản** đối chiếu `HMAC-SHA256` với SQL Server |
+| **`POST`** | `/api/v1/auth/register` • `login` • `google` | Công khai | Đăng ký, đăng nhập JWT + Bcrypt và **1-Click Google OAuth 2.0** |
+| **`POST`** | `/api/v1/auth/forgot-password` • `reset-password` | Công khai | Khôi phục mật khẩu bằng **OTP 6 số băm HMAC-SHA256** (hiệu lực 10 phút) |
+| **`GET/PUT`** | `/api/v1/auth/me` • `profile` • `preferences` • `change-password` | Đã đăng nhập (`401`) | Hồ sơ, cấu hình cá nhân hóa (ngưỡng mặc định, cỡ chữ, **Domain Whitelist**) & đổi mật khẩu |
+| **`GET/DEL`** | `/api/v1/history` • `/history/{id}` • `PATCH /history/{id}/pin` | Đã đăng nhập (`401`) | Nhật ký SQL Server lọc đa chiều (`q`, `class_code`, `language`, `verdict`, `review_status`, `date_from/to`, `pinned_only`) |
+| **`GET`** | `/api/v1/history/export` • `/api/v1/stats` • `/api/v1/classes/summary` | Đã đăng nhập (`401`) | Xuất lịch sử đang lọc ra `.XLSX`/`.CSV`, thống kê KPI & tóm tắt theo lớp đúng chuẩn RBAC |
+| **`POST`** | `/api/v1/compare` | Đã đăng nhập (`401`) | **So sánh 2 phiên bản bài viết (`Version Diff`)** theo 2 lượt quét lịch sử hoặc 2 đoạn văn bản |
+| **`GET`** | `/api/v1/report/pdf/{id}` | Đã đăng nhập (`401`) | **Xuất Biên bản Kiểm định PDF A4** kèm Lời phê GV, QR Code & chữ ký số `HMAC-SHA256` |
+| **`PUT`** | `/api/v1/history/{id}/review` | Giảng viên (`403`) | Lưu **Trạng thái phê duyệt & Lời phê chính thức** lên SQL Server để in ra PDF |
+| **`POST`** | `/api/v1/classroom/batch-scan` | Giảng viên (`403`) | **Chấm bài cả lớp (`.ZIP` / Multi-file)** kèm phát hiện **Trùng lặp chéo $\ge 75\%$** |
+| **`GET/DEL`** | `/api/v1/classroom/batches` • `/batches/{id}` • `/batches/{id}/export` | Giảng viên (`403`) | Quản lý đợt chấm lớp học & **Xuất Bảng Điểm `.XLSX` (3 sheet) / `.CSV` (UTF-8 BOM)** |
+
+---
+
+## Bộ 9 Biểu Đồ Khoa Học 300 DPI (`docs/reports/figures/`)
 
 1. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
 2. `confusion_matrix_weighted_ensemble.png` — Ma trận nhầm lẫn chi tiết của mô hình kết hợp.
