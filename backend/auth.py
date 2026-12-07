@@ -154,12 +154,25 @@ async def get_current_user_from_header_or_query(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     token: Optional[str] = Query(None, description="Optional JWT token for direct download links"),
 ) -> Optional[Dict[str, Any]]:
-    """Hỗ trợ xác thực qua Header hoặc query ?token= (dùng riêng cho xuất file PDF trực tiếp)."""
+    """Hỗ trợ xác thực qua Header hoặc query ?token= (dùng riêng cho xuất file PDF/Excel trực tiếp)."""
     raw_token = extract_bearer_token(authorization) or token
     if not raw_token:
         return None
     payload = decode_access_token(raw_token)
     return _resolve_active_user(payload)
+
+
+async def get_required_user_from_header_or_query(
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_from_header_or_query),
+) -> Dict[str, Any]:
+    """Bắt buộc đăng nhập (qua Header hoặc query ?token=) cho các endpoint xuất báo cáo PDF/Excel."""
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Vui lòng đăng nhập để xuất báo cáo hoặc truy cập lịch sử thẩm định!",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return current_user
 
 
 def require_role(allowed_roles: List[str]):

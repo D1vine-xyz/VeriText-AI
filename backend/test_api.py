@@ -36,6 +36,11 @@ class TestDetectionAPI(unittest.TestCase):
         print("\n[*] Đang khởi động TestClient và nạp mô hình vào Lifespan...")
         cls.client_cm = TestClient(app)
         cls.client = cls.client_cm.__enter__()
+        login_res = cls.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        })
+        cls.teacher_token = login_res.json().get("access_token", "")
+        cls.teacher_headers = {"Authorization": f"Bearer {cls.teacher_token}"}
 
     @classmethod
     def tearDownClass(cls):
@@ -90,19 +95,21 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertIn("model_breakdown", data)
 
     def test_04_detect_sentences_and_db_save(self):
-        """Kiểm tra phân tích cấp câu POST /api/v1/detect/sentences và lưu vào SQL Server"""
+        """Kiểm tra phân tích cấp câu POST /api/v1/detect/sentences (đã đăng nhập) và lưu vào SQL Server"""
         paragraph = (
             "Yesterday afternoon, I went to the park and enjoyed walking my dog. "
             "Meanwhile, large language models are transforming modern digital content creation with high fluency. "
             "It was a sunny and pleasant day overall."
         )
-        response = self.client.post("/api/v1/detect/sentences", json={
-            "text": paragraph,
-            "threshold": 0.5,
-        })
+        response = self.client.post(
+            "/api/v1/detect/sentences",
+            json={"text": paragraph, "threshold": 0.5},
+            headers=self.teacher_headers,
+        )
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertIn("scan_id", data)
+        self.assertIsNotNone(data["scan_id"])
+        self.assertTrue(data["saved_by_user"])
         self.assertIn("overall", data)
         self.assertIn("sentences", data)
         self.assertGreaterEqual(len(data["sentences"]), 2)
@@ -111,7 +118,7 @@ class TestDetectionAPI(unittest.TestCase):
         self.__class__.last_scan_id = data["scan_id"]
 
     def test_05_upload_text_file(self):
-        """Kiểm tra tiếp nhận tệp tải lên POST /api/v1/detect/upload"""
+        """Kiểm tra tiếp nhận tệp tải lên POST /api/v1/detect/upload ở chế độ Khách (như Extension — không lưu rác DB)"""
         content = (
             "The quick brown fox jumps over the lazy dog. "
             "Artificial neural networks are computational models inspired by biological neural systems in the brain. "
@@ -125,31 +132,35 @@ class TestDetectionAPI(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertIn("scan_id", data)
+        self.assertTrue(data["guest_mode"])
+        self.assertIsNone(data["scan_id"])
+        self.assertFalse(data["saved_by_user"])
         self.assertEqual(data["filename"], "test_essay.txt")
         self.assertIn("overall", data)
+        self.assertIn("xai_metrics", data)
 
     def test_06_get_history_and_stats(self):
-        """Kiểm tra truy xuất lịch sử và thống kê KPI"""
-        stats_res = self.client.get("/api/v1/stats")
+        """Kiểm tra truy xuất lịch sử và thống kê KPI (yêu cầu đăng nhập)"""
+        stats_res = self.client.get("/api/v1/stats", headers=self.teacher_headers)
         self.assertEqual(stats_res.status_code, 200)
         stats = stats_res.json()
         self.assertIn("total_scans", stats)
         self.assertGreaterEqual(stats["total_scans"], 1)
 
-        hist_res = self.client.get("/api/v1/history?limit=10")
+        hist_res = self.client.get("/api/v1/history?limit=10", headers=self.teacher_headers)
         self.assertEqual(hist_res.status_code, 200)
         hist = hist_res.json()
         self.assertIn("history", hist)
         self.assertGreaterEqual(len(hist["history"]), 1)
 
     def test_07_export_pdf_report(self):
-        """Kiểm tra sinh và tải báo cáo PDF GET /api/v1/report/pdf/{scan_id}"""
+        """Kiểm tra sinh và tải báo cáo PDF GET /api/v1/report/pdf/{scan_id} (yêu cầu đăng nhập)"""
         scan_id = getattr(self.__class__, "last_scan_id", 1)
-        response = self.client.get(f"/api/v1/report/pdf/{scan_id}")
+        response = self.client.get(f"/api/v1/report/pdf/{scan_id}", headers=self.teacher_headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("content-type"), "application/pdf")
         self.assertGreater(len(response.content), 1000)
+        self.client.delete(f"/api/v1/history/{scan_id}", headers=self.teacher_headers)
 
     def test_08_batch_detect(self):
         """Kiểm tra phân tích hàng loạt POST /api/v1/detect/batch"""
@@ -188,10 +199,11 @@ class TestDetectionAPI(unittest.TestCase):
             "Bộ Giáo dục và Đào tạo vừa công bố phương án thi tốt nghiệp trung học phổ thông mới. "
             "Học sinh sẽ thi hai môn bắt buộc và hai môn tự chọn theo định hướng nghề nghiệp cá nhân."
         )
-        response = self.client.post("/api/v1/detect/sentences", json={
-            "text": vi_paragraph,
-            "threshold": 0.5,
-        })
+        response = self.client.post(
+            "/api/v1/detect/sentences",
+            json={"text": vi_paragraph, "threshold": 0.5},
+            headers=self.teacher_headers,
+        )
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["overall"]["language"], "vi")
@@ -199,9 +211,10 @@ class TestDetectionAPI(unittest.TestCase):
 
         # Kiểm tra xuất PDF tiếng Việt có lưu full_text và XML escape an toàn
         vi_scan_id = data["scan_id"]
-        pdf_res = self.client.get(f"/api/v1/report/pdf/{vi_scan_id}")
+        pdf_res = self.client.get(f"/api/v1/report/pdf/{vi_scan_id}", headers=self.teacher_headers)
         self.assertEqual(pdf_res.status_code, 200)
         self.assertEqual(pdf_res.headers.get("content-type"), "application/pdf")
+        self.client.delete(f"/api/v1/history/{vi_scan_id}", headers=self.teacher_headers)
 
     def test_11_auth_rbac_pdf_and_language_routing_guard(self):
         """Kiểm tra đăng nhập RBAC, cô lập PDF/History, lưu full_text và chặn nhận nhầm ngôn ngữ"""
@@ -248,13 +261,13 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(s_pdf.status_code, 404)
 
         g_detail = self.client.get(f"/api/v1/history/{teacher_scan_id}")
-        self.assertEqual(g_detail.status_code, 404)
+        self.assertEqual(g_detail.status_code, 401)
 
         g_pdf = self.client.get(f"/api/v1/report/pdf/{teacher_scan_id}")
-        self.assertEqual(g_pdf.status_code, 404)
+        self.assertEqual(g_pdf.status_code, 401)
 
         g_del = self.client.delete(f"/api/v1/history/{teacher_scan_id}")
-        self.assertEqual(g_del.status_code, 404)
+        self.assertEqual(g_del.status_code, 401)
 
         # 4. Giảng viên xem được full_text và tải được PDF (kể cả chứa ký tự < > &)
         t_detail = self.client.get(
@@ -296,7 +309,7 @@ class TestDetectionAPI(unittest.TestCase):
             "filter_quotes": True,
             "filter_references": True,
             "title": "Test Phase 1 Bypass & XAI",
-        })
+        }, headers=self.teacher_headers)
         self.assertEqual(res.status_code, 200)
         data = res.json()
 
@@ -319,19 +332,19 @@ class TestDetectionAPI(unittest.TestCase):
 
         # 5. Đọc lại từ SQL Server và xuất PDF có chứa XAI + Anti-Bypass
         scan_id = data["scan_id"]
-        detail = self.client.get(f"/api/v1/history/{scan_id}").json()
+        detail = self.client.get(f"/api/v1/history/{scan_id}", headers=self.teacher_headers).json()
         self.assertTrue(detail["has_bypass_warning"])
         self.assertIsNotNone(detail["burstiness_score"])
         self.assertIsNotNone(detail["perplexity_score"])
         self.assertIsNotNone(detail["xai_metrics"])
 
-        pdf_res = self.client.get(f"/api/v1/report/pdf/{scan_id}")
+        pdf_res = self.client.get(f"/api/v1/report/pdf/{scan_id}", headers=self.teacher_headers)
         self.assertEqual(pdf_res.status_code, 200)
         self.assertEqual(pdf_res.headers.get("content-type"), "application/pdf")
         self.assertGreater(len(pdf_res.content), 2000)
 
         # Dọn bản ghi test
-        self.client.delete(f"/api/v1/history/{scan_id}")
+        self.client.delete(f"/api/v1/history/{scan_id}", headers=self.teacher_headers)
 
     def test_13_classroom_batch_zip_rbac_and_excel_export(self):
         """Kiểm tra toàn luồng Giai đoạn 2: Chặn Sinh viên (403), Giảng viên chấm .ZIP, lưu SQL & Xuất Excel/CSV."""
@@ -572,7 +585,8 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(ext_expired.status_code, 200)
         exp_data = ext_expired.json()
         self.assertFalse(exp_data["saved_by_user"])
-        self.client.delete(f"/api/v1/history/{exp_data['scan_id']}")
+        self.assertTrue(exp_data["guest_mode"])
+        self.assertIsNone(exp_data["scan_id"])
 
         # 3. Chấm toàn bộ file Demo ZIP thật (docs/demo_samples/Lop_K16_TieuLuan_Demo.zip)
         demo_zip_path = os.path.abspath(os.path.join(BASE_DIR, "..", "docs", "demo_samples", "Lop_K16_TieuLuan_Demo.zip"))
@@ -620,7 +634,7 @@ class TestDetectionAPI(unittest.TestCase):
             "text": long_hybrid_vi,
             "threshold": 0.5,
             "title": "KiemThu_SlidingWindow_QR_Verify",
-        })
+        }, headers=self.teacher_headers)
         self.assertEqual(res.status_code, 200)
         data = res.json()
 
@@ -640,12 +654,12 @@ class TestDetectionAPI(unittest.TestCase):
         audit_code = data.get("audit_code", "")
         self.assertRegex(audit_code, r"^VT-\d{6}-[A-F0-9]{8}$")
 
-        pdf_res = self.client.get(f"/api/v1/report/pdf/{scan_id}")
+        pdf_res = self.client.get(f"/api/v1/report/pdf/{scan_id}", headers=self.teacher_headers)
         self.assertEqual(pdf_res.status_code, 200)
         self.assertEqual(pdf_res.headers.get("content-type"), "application/pdf")
         self.assertGreater(len(pdf_res.content), 2000)
 
-        # 4. Cổng xác thực chống giả mạo GET /api/v1/verify/{audit_code}
+        # 4. Cổng xác thực chống giả mạo GET /api/v1/verify/{audit_code} (CÔNG KHAI — không cần đăng nhập)
         ok_verify = self.client.get(f"/api/v1/verify/{audit_code}").json()
         self.assertTrue(ok_verify["valid"])
         self.assertEqual(ok_verify["certificate"]["id"], scan_id)
@@ -660,13 +674,14 @@ class TestDetectionAPI(unittest.TestCase):
         flt_res = self.client.get(
             "/api/v1/history",
             params={"language": "vi", "verdict": verdict, "q": "KiemThu_SlidingWindow_QR_Verify"},
+            headers=self.teacher_headers,
         )
         self.assertEqual(flt_res.status_code, 200)
         matched_ids = [it["id"] for it in flt_res.json().get("history", [])]
         self.assertIn(scan_id, matched_ids)
 
         # Dọn bản ghi test khỏi SQL Server
-        self.client.delete(f"/api/v1/history/{scan_id}")
+        self.client.delete(f"/api/v1/history/{scan_id}", headers=self.teacher_headers)
 
     def test_17_regression_hybrid_pwd_sql_like_and_history_text_stats(self):
         """Kiểm thử hồi quy: bảo mật đổi mật khẩu tài khoản hybrid, escape T-SQL LIKE '[LMS/Web]' và lưu text_stats."""
@@ -718,22 +733,26 @@ class TestDetectionAPI(unittest.TestCase):
             "text": "Hôm nay thời tiết rất đẹp, sinh viên chúng em đang kiểm tra độ ổn định của bộ tìm kiếm SQL Server.",
             "threshold": 0.5,
             "title": "[LMS/Web] KiemThu_Like_Escape_2026",
-        })
+        }, headers=self.teacher_headers)
         self.assertEqual(scan_res.status_code, 200)
         sid = scan_res.json()["scan_id"]
 
-        search_res = self.client.get("/api/v1/history", params={"q": "[LMS/Web] KiemThu_Like_Escape"})
+        search_res = self.client.get(
+            "/api/v1/history",
+            params={"q": "[LMS/Web] KiemThu_Like_Escape"},
+            headers=self.teacher_headers,
+        )
         self.assertEqual(search_res.status_code, 200)
         ids = [it["id"] for it in search_res.json().get("history", [])]
         self.assertIn(sid, ids)
 
-        detail_res = self.client.get(f"/api/v1/history/{sid}")
+        detail_res = self.client.get(f"/api/v1/history/{sid}", headers=self.teacher_headers)
         self.assertEqual(detail_res.status_code, 200)
         self.assertIsNotNone(detail_res.json()["details"].get("text_stats"))
         self.assertIn("context_coverage", detail_res.json()["details"]["text_stats"])
 
         # Dọn sạch dữ liệu test khỏi SQL Server
-        self.client.delete(f"/api/v1/history/{sid}")
+        self.client.delete(f"/api/v1/history/{sid}", headers=self.teacher_headers)
         with db_mod.get_connection() as conn:
             conn.cursor().execute("DELETE FROM users WHERE email = ?;", (hybrid_email,))
             conn.commit()
@@ -763,11 +782,12 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(res_img.status_code, 200)
         d_img = res_img.json()
         self.assertTrue(d_img["ocr_report"]["ocr_used"])
+        self.assertTrue(d_img["guest_mode"])
+        self.assertIsNone(d_img["scan_id"])
         self.assertEqual(d_img["overall"]["language"], "vi")
         self.assertIn("trí tuệ", d_img["extracted_text"].lower())
-        self.client.delete(f"/api/v1/history/{d_img['scan_id']}")
 
-        # 2. Upload PDF ảnh scan thuần
+        # 2. Upload PDF ảnh scan thuần (chế độ Khách như Extension)
         pdf_doc = pymupdf.open()
         page = pdf_doc.new_page(width=1300, height=320)
         page.insert_image(page.rect, stream=png_bytes)
@@ -783,8 +803,9 @@ class TestDetectionAPI(unittest.TestCase):
         d_pdf = res_pdf.json()
         self.assertTrue(d_pdf["ocr_report"]["ocr_used"])
         self.assertEqual(d_pdf["ocr_report"]["ocr_pages"], 1)
+        self.assertTrue(d_pdf["guest_mode"])
+        self.assertIsNone(d_pdf["scan_id"])
         self.assertEqual(d_pdf["overall"]["language"], "vi")
-        self.client.delete(f"/api/v1/history/{d_pdf['scan_id']}")
 
     def test_18_forgot_password_otp_flow(self):
         """Kiểm tra toàn luồng Quên mật khẩu (OTP 6 số băm HMAC-SHA256, chống dùng lại, đặt lại mật khẩu)."""
@@ -1144,6 +1165,42 @@ class TestDetectionAPI(unittest.TestCase):
                 self.client.delete(f"/api/v1/classroom/batches/{batch_id}", headers=t_headers)
             for sid in scan_ids:
                 self.client.delete(f"/api/v1/history/{sid}", headers=t_headers)
+
+    def test_22_option2_guest_quick_check_and_auth_walls(self):
+        """Kiểm tra Phương án 2: Khách chỉ kiểm tra nhanh (như Extension, không lưu DB) & bị chặn 401 ở mọi tính năng nâng cao."""
+        # 1. Khách kiểm tra nhanh văn bản -> 200 OK, đủ XAI giải thích nhưng không lưu DB / không mở tính năng nâng cao
+        g_scan = self.client.post("/api/v1/detect/web", json={
+            "text": (
+                "Trí tuệ nhân tạo đang đóng vai trò then chốt trong bối cảnh chuyển đổi số giáo dục hiện nay. "
+                "Không thể phủ nhận rằng các mô hình ngôn ngữ lớn mang lại nhiều lợi ích vượt trội."
+            ),
+            "threshold": 0.5,
+        })
+        self.assertEqual(g_scan.status_code, 200)
+        gd = g_scan.json()
+        self.assertTrue(gd["guest_mode"])
+        self.assertFalse(gd["saved_by_user"])
+        self.assertIsNone(gd["scan_id"])
+        self.assertIsNone(gd["audit_code"])
+        self.assertEqual(gd["section_breakdown"], [])
+        self.assertIsNone(gd["readability_report"])
+        self.assertIn("explanation_bullets", gd["xai_metrics"])
+        self.assertIn("reason", gd["authorship_tier"])
+
+        # 2. Khách gọi các tính năng yêu cầu đăng nhập -> bắt buộc trả 401 Unauthorized
+        self.assertEqual(self.client.get("/api/v1/history").status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/history/export?format=xlsx").status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/stats").status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/classes/summary").status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/report/pdf/1").status_code, 401)
+        self.assertEqual(self.client.patch("/api/v1/history/1/pin", json={"is_pinned": True}).status_code, 401)
+        self.assertEqual(
+            self.client.post("/api/v1/compare", json={
+                "old_text": "Đoạn văn bản thứ nhất để kiểm tra chốt chặn đăng nhập so sánh.",
+                "new_text": "Đoạn văn bản thứ hai để kiểm tra chốt chặn đăng nhập so sánh.",
+            }).status_code,
+            401,
+        )
 
 
 if __name__ == "__main__":

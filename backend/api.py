@@ -744,7 +744,9 @@ def _execute_full_analysis_and_save(
         force_language=detected_lang,
     )
 
-    # 4. Phân tích bằng chứng ngôn ngữ học (XAI) & phân loại 4 mức can thiệp + gợi ý tự rà soát
+    # 4. Phân tích bằng chứng ngôn ngữ học (XAI) & phân loại 4 mức can thiệp
+    # Chế độ Khách (chưa đăng nhập — tương đương Extension): kiểm tra nhanh + giải thích XAI, KHÔNG lưu lịch sử SQL Server
+    is_logged_in = bool(current_user and current_user.get("id"))
     xai_metrics = tfx.analyze_linguistic_xai(
         eval_text,
         language=detected_lang,
@@ -756,21 +758,26 @@ def _execute_full_analysis_and_save(
         threshold=eff_threshold,
         has_bypass_warning=bypass_raw["has_bypass_warning"],
     )
-    self_check_tips = tfx.build_student_self_check_tips(
-        overall_ai_prob=overall_pred["ai_probability"],
-        xai_metrics=xai_metrics,
-        sentences=sentences,
-        threshold=eff_threshold,
-    )
-    section_breakdown = tfx.analyze_section_breakdown(
-        sentences=sentences,
-        threshold=eff_threshold,
-    )
-    readability_report = tfx.analyze_readability_and_citations(
-        text=eval_text,
-        sentences=sentences,
-        threshold=eff_threshold,
-    )
+    if is_logged_in:
+        self_check_tips = tfx.build_student_self_check_tips(
+            overall_ai_prob=overall_pred["ai_probability"],
+            xai_metrics=xai_metrics,
+            sentences=sentences,
+            threshold=eff_threshold,
+        )
+        section_breakdown = tfx.analyze_section_breakdown(
+            sentences=sentences,
+            threshold=eff_threshold,
+        )
+        readability_report = tfx.analyze_readability_and_citations(
+            text=eval_text,
+            sentences=sentences,
+            threshold=eff_threshold,
+        )
+    else:
+        self_check_tips = []
+        section_breakdown = []
+        readability_report = None
 
     total_time_ms = round((time.time() - t0) * 1000, 2)
 
@@ -788,59 +795,62 @@ def _execute_full_analysis_and_save(
 
     auto_title = title or (f"Tài liệu: {filename}" if filename else sanitized_text[:45] + ("..." if len(sanitized_text) > 45 else ""))
     eval_word_count = len(eval_text.split())
-
-    scan_id = db.save_scan(
-        title=auto_title,
-        filename=filename,
-        full_text=clean_text,
-        word_count=eval_word_count,
-        char_count=len(eval_text),
-        ai_probability=overall_pred["ai_probability"],
-        verdict=overall_pred["label"],
-        confidence=overall_pred["confidence"],
-        inference_time_ms=total_time_ms,
-        details_json={
-            "language": detected_lang,
-            "language_label": overall_pred.get("language_label", "Tiếng Anh"),
-            "detected_model": overall_pred.get("detected_model", ""),
-            "sentences": sentences,
-            "model_breakdown": overall_pred.get("model_breakdown"),
-            "xai_metrics": xai_metrics,
-            "bypass_report": bypass_public,
-            "filter_report": filter_public,
-            "ocr_report": ocr_report,
-            "authorship_tier": authorship_tier,
-        },
-        user_id=current_user["id"] if current_user else None,
-        language=detected_lang,
-        perplexity_score=xai_metrics.get("perplexity_score"),
-        burstiness_score=xai_metrics.get("burstiness_score"),
-        has_bypass_warning=bypass_public["has_bypass_warning"],
-        bypass_details=json.dumps(bypass_public, ensure_ascii=False) if bypass_public["has_bypass_warning"] else None,
-        authorship_tier=authorship_tier["code"],
-        xai_metrics=xai_metrics,
-        batch_id=batch_id,
-        student_label=student_label,
-        risk_level=risk_level,
-        class_code=class_code,
-    )
-
     overall_pred["preset_used"] = preset_label
-    audit_code = auth.compute_audit_code(
-        scan_id=scan_id,
-        ai_probability=overall_pred["ai_probability"],
-        word_count=eval_word_count,
-    )
+
+    scan_id: Optional[int] = None
+    audit_code: Optional[str] = None
+    if is_logged_in:
+        scan_id = db.save_scan(
+            title=auto_title,
+            filename=filename,
+            full_text=clean_text,
+            word_count=eval_word_count,
+            char_count=len(eval_text),
+            ai_probability=overall_pred["ai_probability"],
+            verdict=overall_pred["label"],
+            confidence=overall_pred["confidence"],
+            inference_time_ms=total_time_ms,
+            details_json={
+                "language": detected_lang,
+                "language_label": overall_pred.get("language_label", "Tiếng Anh"),
+                "detected_model": overall_pred.get("detected_model", ""),
+                "sentences": sentences,
+                "model_breakdown": overall_pred.get("model_breakdown"),
+                "xai_metrics": xai_metrics,
+                "bypass_report": bypass_public,
+                "filter_report": filter_public,
+                "ocr_report": ocr_report,
+                "authorship_tier": authorship_tier,
+            },
+            user_id=current_user["id"],
+            language=detected_lang,
+            perplexity_score=xai_metrics.get("perplexity_score"),
+            burstiness_score=xai_metrics.get("burstiness_score"),
+            has_bypass_warning=bypass_public["has_bypass_warning"],
+            bypass_details=json.dumps(bypass_public, ensure_ascii=False) if bypass_public["has_bypass_warning"] else None,
+            authorship_tier=authorship_tier["code"],
+            xai_metrics=xai_metrics,
+            batch_id=batch_id,
+            student_label=student_label,
+            risk_level=risk_level,
+            class_code=class_code,
+        )
+        audit_code = auth.compute_audit_code(
+            scan_id=scan_id,
+            ai_probability=overall_pred["ai_probability"],
+            word_count=eval_word_count,
+        )
 
     return {
         "scan_id": scan_id,
         "audit_code": audit_code,
-        "class_code": (class_code or "").strip(),
+        "guest_mode": not is_logged_in,
+        "class_code": (class_code or "").strip() if is_logged_in else "",
         "review_status": "",
         "teacher_note": "",
         "is_pinned": False,
-        "saved_by_user": bool(current_user),
-        "saved_user_name": current_user.get("full_name") if current_user else None,
+        "saved_by_user": is_logged_in,
+        "saved_user_name": current_user.get("full_name") if is_logged_in else None,
         "overall": overall_pred,
         "risk_level": risk_level,
         "authorship_tier": authorship_tier,
@@ -1057,11 +1067,11 @@ def get_scan_history(
     pinned_only: bool = Query(False, description="Chỉ lấy các bài đã ghim sao"),
     date_from: Optional[str] = Query(None, description="Lọc từ ngày (YYYY-MM-DD)"),
     date_to: Optional[str] = Query(None, description="Lọc đến ngày (YYYY-MM-DD)"),
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Lấy danh sách các lần thẩm định từ CSDL Microsoft SQL Server theo RBAC kèm tìm kiếm & lọc đa chiều."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
+    """Lấy danh sách các lần thẩm định từ CSDL Microsoft SQL Server theo RBAC kèm tìm kiếm & lọc đa chiều (yêu cầu đăng nhập)."""
+    user_id = current_user["id"]
+    role = current_user["role"]
     items = db.get_history(
         limit=limit,
         offset=offset,
@@ -1098,11 +1108,11 @@ def export_filtered_history(
     pinned_only: bool = Query(False),
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_from_header_or_query),
+    current_user: Dict[str, Any] = Depends(auth.get_required_user_from_header_or_query),
 ):
-    """Xuất danh sách Lịch sử thẩm định đang lọc ra tệp Excel (.XLSX) hoặc .CSV đúng theo quyền RBAC."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
+    """Xuất danh sách Lịch sử thẩm định đang lọc ra tệp Excel (.XLSX) hoặc .CSV đúng theo quyền RBAC (yêu cầu đăng nhập)."""
+    user_id = current_user["id"]
+    role = current_user["role"]
     items = db.get_history(
         limit=500,
         offset=0,
@@ -1164,22 +1174,20 @@ def export_filtered_history(
 
 @app.get("/api/v1/classes/summary", tags=["History"])
 def get_classes_scan_summary(
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Thống kê số bài đã chấm & tỷ lệ AI trung bình theo từng lớp học phần (RBAC)."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
-    return {"classes": db.get_class_summaries(user_id=user_id, role=role)}
+    """Thống kê số bài đã chấm & tỷ lệ AI trung bình theo từng lớp học phần (RBAC — yêu cầu đăng nhập)."""
+    return {"classes": db.get_class_summaries(user_id=current_user["id"], role=current_user["role"])}
 
 
 @app.get("/api/v1/history/{scan_id}", tags=["History"])
 def get_scan_detail(
     scan_id: int,
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Lấy thông tin chi tiết một lượt quét theo ID."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
+    """Lấy thông tin chi tiết một lượt quét theo ID (yêu cầu đăng nhập)."""
+    user_id = current_user["id"]
+    role = current_user["role"]
     item = db.get_scan_by_id(scan_id, user_id=user_id, role=role)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét này hoặc bạn không có quyền xem.")
@@ -1209,15 +1217,15 @@ def get_scan_detail(
 @app.post("/api/v1/compare", tags=["Detection"])
 async def compare_document_versions_endpoint(
     req: CompareVersionsRequest,
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
     """
-    So sánh 2 phiên bản bài viết (Version Diff & AI Reduction Tracker):
+    So sánh 2 phiên bản bài viết (Version Diff & AI Reduction Tracker — yêu cầu đăng nhập):
     - Hỗ trợ chọn 2 lượt quét từ Lịch sử (có kiểm tra RBAC chặt chẽ) hoặc dán 2 đoạn văn bản trực tiếp.
     - Trả về mức giảm % AI, chênh lệch số từ và bảng đối chiếu chi tiết từng câu.
     """
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
+    user_id = current_user["id"]
+    role = current_user["role"]
     force_lang = req.language if req.language in ("vi", "en") else None
 
     def _resolve_side(scan_id: Optional[int], raw_text: Optional[str], side_label: str) -> Dict[str, Any]:
@@ -1347,12 +1355,10 @@ def save_teacher_review(
 def toggle_scan_bookmark(
     scan_id: int,
     req: TogglePinRequest,
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Đánh dấu sao (ghim) hoặc bỏ ghim một lượt quét quan trọng (kiểm tra RBAC)."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
-    result = db.toggle_scan_pin(scan_id=scan_id, is_pinned=req.is_pinned, user_id=user_id, role=role)
+    """Đánh dấu sao (ghim) hoặc bỏ ghim một lượt quét quan trọng (kiểm tra RBAC — yêu cầu đăng nhập)."""
+    result = db.toggle_scan_pin(scan_id=scan_id, is_pinned=req.is_pinned, user_id=current_user["id"], role=current_user["role"])
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét hoặc bạn không có quyền ghim.")
     return {"success": True, "scan_id": scan_id, "is_pinned": result}
@@ -1361,12 +1367,10 @@ def toggle_scan_bookmark(
 @app.delete("/api/v1/history/{scan_id}", tags=["History"])
 def delete_scan_record(
     scan_id: int,
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
-    success = db.delete_scan(scan_id, user_id=user_id, role=role)
+    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL (yêu cầu đăng nhập)."""
+    success = db.delete_scan(scan_id, user_id=current_user["id"], role=current_user["role"])
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy mục để xóa hoặc bạn không có quyền.")
     return {"success": True, "deleted_id": scan_id}
@@ -1374,26 +1378,24 @@ def delete_scan_record(
 
 @app.get("/api/v1/stats", tags=["History"])
 def get_dashboard_stats(
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_optional),
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Lấy các chỉ số KPI thống kê tổng hợp phục vụ hiển thị trên Dashboard."""
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
-    return db.get_statistics(user_id=user_id, role=role)
+    """Lấy các chỉ số KPI thống kê tổng hợp phục vụ hiển thị trên Dashboard (yêu cầu đăng nhập)."""
+    return db.get_statistics(user_id=current_user["id"], role=current_user["role"])
 
 
 @app.get("/api/v1/report/pdf/{scan_id}", tags=["Audit Report"])
 def export_pdf_report(
     scan_id: int,
     request: Request,
-    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_from_header_or_query),
+    current_user: Dict[str, Any] = Depends(auth.get_required_user_from_header_or_query),
 ):
     """
-    Sinh và tải về Báo Cáo Giám Định Nguồn Gốc Văn Bản dạng PDF (AI Audit Certificate)
+    Sinh và tải về Báo Cáo Giám Định Nguồn Gốc Văn Bản dạng PDF (AI Audit Certificate — yêu cầu đăng nhập)
     có đánh số trang, đóng dấu phân rã mô hình, mã QR động và bảng cấp câu AI Hotspots (có kiểm tra RBAC).
     """
-    user_id = current_user["id"] if current_user else None
-    role = current_user["role"] if current_user else None
+    user_id = current_user["id"]
+    role = current_user["role"]
     scan_data = db.get_scan_by_id(scan_id, user_id=user_id, role=role)
     if not scan_data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy dữ liệu lượt quét hoặc bạn không có quyền truy cập.")
