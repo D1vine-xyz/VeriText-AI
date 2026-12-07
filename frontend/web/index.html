@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.37">
+  <link rel="stylesheet" href="/static/style.css?v=3.38">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -456,8 +456,9 @@
             class="main-textarea"
             placeholder="Nhập văn bản vào đây hoặc tải lên tệp để kiểm tra Nội dung AI."
           ></textarea>
-          <button type="button" id="btn-quick-scan" class="btn-quick-scan" title="Quét nhanh nội dung AI (không cần nhấn Enter)">
-            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+          <button type="button" id="btn-quick-scan" class="btn-quick-scan" title="Quét nhanh nội dung AI (Ctrl + Enter)">
+            <svg class="ui-icon quick-scan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            <div id="spinner" class="spinner spinner-mini hidden"></div>
             <span class="quick-scan-label">Scan</span>
           </button>
         </div>
@@ -573,12 +574,6 @@
               <input type="range" id="threshold-range" min="10" max="90" value="50" step="5">
               <span id="threshold-val" class="threshold-badge">50%</span>
             </div>
-
-            <button id="btn-submit" class="btn-submit-main" type="button" title="Nhấn Ctrl + Enter để kiểm tra nhanh">
-              <span class="btn-text">Kiểm tra nội dung AI</span>
-              <kbd class="kbd-hint">Ctrl+↵</kbd>
-              <div id="spinner" class="spinner hidden"></div>
-            </button>
           </div>
         </div>
       </div>
@@ -1941,6 +1936,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.37"></script>
+  <script src="/static/app.js?v=3.38"></script>
 </body>
 </html>

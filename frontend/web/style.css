@@ -623,6 +623,14 @@ textarea.main-textarea {
   transform: none;
 }
 
+.spinner-mini {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+  border-color: rgba(148, 163, 184, 0.35);
+  border-top-color: currentColor;
+}
+
 textarea.main-textarea::placeholder {
   color: var(--text-muted);
   font-size: 15px;

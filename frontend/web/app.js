@@ -199,9 +199,9 @@ const statSentences = document.getElementById("stat-sentences");
 const thresholdRange = document.getElementById("threshold-range");
 const thresholdVal = document.getElementById("threshold-val");
 
-const btnSubmit = document.getElementById("btn-submit");
 const btnQuickScan = document.getElementById("btn-quick-scan");
 const spinner = document.getElementById("spinner");
+let isAnalyzing = false;
 const btnUpload = document.getElementById("btn-upload");
 const btnPaste = document.getElementById("btn-paste");
 const btnClear = document.getElementById("btn-clear");
@@ -538,7 +538,7 @@ function initSampleDropdownAndShortcuts() {
 
   if (btnQuickScan) {
     btnQuickScan.addEventListener("click", () => {
-      if (!btnSubmit.disabled) btnSubmit.click();
+      if (!isAnalyzing) runTextAnalysis();
     });
   }
 
@@ -547,7 +547,7 @@ function initSampleDropdownAndShortcuts() {
     textInput.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        if (!btnSubmit.disabled) btnSubmit.click();
+        if (!isAnalyzing) runTextAnalysis();
       }
     });
   }
@@ -801,7 +801,8 @@ if (btnSampleBypass) {
 // 3. THỰC HIỆN THẨM ĐỊNH (SUBMIT ANALYSIS)
 // ==============================================================================
 
-btnSubmit.addEventListener("click", async () => {
+async function runTextAnalysis() {
+  if (isAnalyzing) return;
   const threshold = parseFloat(thresholdRange.value) / 100;
   const filterQuotes = chkFilterQuotes ? chkFilterQuotes.checked : false;
   const filterReferences = chkFilterReferences ? chkFilterReferences.checked : false;
@@ -905,25 +906,22 @@ btnSubmit.addEventListener("click", async () => {
   } finally {
     setLoading(false);
   }
-});
+}
 
 function setLoading(isLoading) {
-  btnSubmit.disabled = isLoading;
-  const btnText = btnSubmit.querySelector(".btn-text");
-  const kbdHint = btnSubmit.querySelector(".kbd-hint");
+  isAnalyzing = Boolean(isLoading);
 
   progressStepTimers.forEach((t) => clearTimeout(t));
   progressStepTimers = [];
 
+  const scanIcon = btnQuickScan?.querySelector(".quick-scan-icon");
+  const scanLbl = btnQuickScan?.querySelector(".quick-scan-label");
+
   if (isLoading) {
-    btnText.textContent = "Đang phân tích...";
-    if (btnQuickScan) {
-      btnQuickScan.disabled = true;
-      const lbl = btnQuickScan.querySelector(".quick-scan-label");
-      if (lbl) lbl.textContent = "Scanning...";
-    }
-    if (kbdHint) kbdHint.classList.add("hidden");
-    spinner.classList.remove("hidden");
+    if (btnQuickScan) btnQuickScan.disabled = true;
+    if (scanLbl) scanLbl.textContent = "Scanning...";
+    if (scanIcon) scanIcon.classList.add("hidden");
+    if (spinner) spinner.classList.remove("hidden");
     dropZone?.classList.add("is-scanning");
     scanLaserOverlay?.classList.remove("hidden");
 
@@ -945,14 +943,10 @@ function setLoading(isLoading) {
       }, 1050));
     }
   } else {
-    btnText.textContent = "Kiểm tra nội dung AI";
-    if (btnQuickScan) {
-      btnQuickScan.disabled = false;
-      const lbl = btnQuickScan.querySelector(".quick-scan-label");
-      if (lbl) lbl.textContent = "Scan";
-    }
-    if (kbdHint) kbdHint.classList.remove("hidden");
-    spinner.classList.add("hidden");
+    if (btnQuickScan) btnQuickScan.disabled = false;
+    if (scanLbl) scanLbl.textContent = "Scan";
+    if (scanIcon) scanIcon.classList.remove("hidden");
+    if (spinner) spinner.classList.add("hidden");
     dropZone?.classList.remove("is-scanning");
     scanLaserOverlay?.classList.add("hidden");
     if (analysisProgressBar) {
