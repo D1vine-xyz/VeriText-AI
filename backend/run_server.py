@@ -7,9 +7,11 @@ import os
 import sys
 import json
 import time
+import socket
 import threading
 import webbrowser
 import urllib.request
+from typing import Optional
 import uvicorn
 
 try:
@@ -34,6 +36,30 @@ if load_dotenv is not None:
         load_dotenv(env_path)
 
 
+def detect_lan_ipv4() -> Optional[str]:
+    """
+    Phát hiện địa chỉ IPv4 mạng LAN nội bộ để thiết bị Mobile (Expo Go) kết nối qua Wi-Fi.
+    Không gửi gói tin ra Internet; trả về None an toàn khi máy đang ngoại tuyến.
+    """
+    sock: Optional[socket.socket] = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.5)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+        return None
+    except Exception:
+        return None
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
 def wait_and_open_browser(port: int = 8000, max_wait_sec: int = 60):
     """
     Tiến trình ngầm liên tục kiểm tra endpoint /health qua 127.0.0.1 (tránh proxy hệ thống / delay IPv6).
@@ -54,13 +80,20 @@ def wait_and_open_browser(port: int = 8000, max_wait_sec: int = 60):
                     if not payload.get("ready"):
                         continue
                     device_str = payload.get("device", "unknown")
+                    lan_ip = detect_lan_ipv4()
+                    mobile_lan_url = f"http://{lan_ip}:{port}" if lan_ip else None
                     time.sleep(0.3)
                     print("\n" + "=" * 70)
                     print("  [v] SERVER ĐÃ SẴN SÀNG! ĐANG TỰ ĐỘNG MỞ TRÌNH DUYỆT...")
-                    print(f"  ⚡ Thiết bị suy luận         : {device_str}")
-                    print(f"  🎬 Trang Giới thiệu (Showcase): {display_url}/")
-                    print(f"  🌐 Trạm Thẩm định (Workspace) : {display_url}/workspace")
-                    print(f"  📑 Tài liệu API Swagger       : {display_url}/docs")
+                    print(f"  [*] Thiết bị suy luận          : {device_str}")
+                    print(f"  [*] Trang Giới thiệu (Showcase): {display_url}/")
+                    print(f"  [*] Trạm Thẩm định (Workspace) : {display_url}/workspace")
+                    print(f"  [*] Tài liệu API Swagger       : {display_url}/docs")
+                    if mobile_lan_url:
+                        print(f"  [*] Mobile LAN (Wi-Fi)         : {mobile_lan_url}")
+                    else:
+                        print("  [*] Mobile LAN (Wi-Fi)         : Không phát hiện IP LAN (ngoại tuyến)")
+                    print(f"  [*] Mobile USB (ADB Reverse)   : adb reverse tcp:{port} tcp:{port} -> {display_url}")
                     print("=" * 70 + "\n")
                     webbrowser.open(display_url)
                     opened = True
