@@ -36,3 +36,11 @@ Thư mục này chứa toàn bộ mã nguồn giao diện người dùng (Client
   1. Khởi chạy Backend tại `http://localhost:8000` (`start_server.bat` hoặc `backend/run_server.py`).
   2. Mở Chrome, truy cập `chrome://extensions/` và bật **Developer mode**.
   3. Bấm **Load unpacked** và chọn thư mục `c:\DoAn\frontend\extension`.
+
+## 4. `mobile/` - Ứng dụng Di động Android/iOS (React Native + Expo SDK 58 + TypeScript)
+- **Công nghệ:** React Native `0.88`, Expo SDK `58`, Expo Router, TypeScript `6.0` Strict, TanStack Query v5, Zustand, `expo-secure-store`, `expo-camera`, `expo-image-picker`, `expo-image-manipulator`, `expo-document-picker`, `expo-file-system`, `expo-sharing`, `lucide-react-native`.
+- **Tính năng cốt lõi:**
+  - **Tách riêng & Đồng bộ 100% với Web:** Dùng chung Backend FastAPI (`0.0.0.0:8000`) & SQL Server `VeriTextAI`, hỗ trợ cấu hình động Server URL (`localhost:8000` qua USB `adb reverse` hoặc IP Wi-Fi LAN) kèm nút Ping `/health`.
+  - **Chụp ảnh Camera OCR & Quét Camera QR:** Chụp bài giấy/màn hình tự nén đẩy lên `/api/v1/detect/upload` (EasyOCR), và dùng Camera quét thẳng mã QR trên Biên bản PDF (`VT-...`) không cần đăng nhập.
+  - **Chuẩn Phương án 2 (0 lỗi `401`):** Khách quét nhanh + XAI + Quét QR công khai; đăng nhập mở khóa Lịch sử đồng bộ, Chia sẻ Biên bản PDF + QR, So sánh 2 phiên bản, Lời phê Giảng viên / Student Coach, Từ điển miễn trừ và xem Đợt chấm lớp $\ge 75\%$.
+- **Cách khởi chạy:** Xem chi tiết tại `frontend/mobile/README.md` hoặc chạy 1-click `c:\DoAn\start_mobile.bat` song song với `start_server.bat`.

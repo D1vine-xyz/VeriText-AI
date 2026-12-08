@@ -11,7 +11,7 @@
 - **Tuyến Tiếng Anh (`en`):** Ensemble 3 PLMs (BERT + RoBERTa + Longformer 1024) + Temperature Scaling + Stacking Meta-Classifier huấn luyện trên `english_v2_*.csv` (12.000 mẫu đa miền) — Test đa miền Acc `95.08%`, F1 `95.14%`, AUC `98.60%`; TOEFL Zero-shot `83.33%` (Recall `100%`, AUC `96.82%`).
 - **Tuyến Tiếng Việt (`vi`):** PhoBERT base v2 + PyVi huấn luyện trên `vietnamese_v3_*.csv` (v3.1 — 15.000 mẫu Tiền ChatGPT <= 2022, 22 phân nhóm) — Test Acc `98.58%`, F1 `98.59%`, AUC `0.9989` (`99.89%`).
 - **OCR & Pháp y:** EasyOCR + PyMuPDF (`backend/ocr_engine.py`), Anti-Bypass + XAI (`backend/text_forensics.py`), PDF QR HMAC-SHA256 (`backend/pdf_report.py`), Chấm lớp `.ZIP` -> Excel (`backend/batch_processor.py`).
-- **Giao diện 2 tầng:** Showcase Editorial Minimal tại `/` (`frontend/showcase/`, thiết kế theo `DESIGN_SPEC.md` & skill `motionsites-architect`), Web Workspace SPA tại `/workspace` (`frontend/web/`), Chrome Extension v3 (`frontend/extension/`).
+- **Giao diện đa nền tảng:** Showcase Editorial Minimal tại `/` (`frontend/showcase/`, thiết kế theo `DESIGN_SPEC.md` & skill `motionsites-architect`), Web Workspace SPA tại `/workspace` (`frontend/web/`), Chrome Extension `v3.2` (`frontend/extension/`), và Mobile App Android/iOS (`frontend/mobile/` — React Native + Expo SDK 58 + TypeScript Strict, đồng bộ 100% với Web qua FastAPI, chạy 1-click bằng `start_mobile.bat`).
 - **CSDL:** Microsoft SQL Server 2022 (`VeriTextAI`), tài khoản demo mặc định: `giangvien@veritext.ai` / `sinhvien@veritext.ai` (mật khẩu `123456`).
 
 ## 3. Quy tắc an toàn bắt buộc

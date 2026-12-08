@@ -37,6 +37,11 @@ DoAn/
 │   │   ├── popup.html / popup.js      # Kiểm tra nhanh văn bản & tệp (.DOCX/.PDF OCR/.DOC/.TXT/Ảnh) kèm giải thích XAI
 │   │   ├── content_script.js          # Nút nổi bôi đen gắn logo VeriText AI & Modal kết quả XAI trực tiếp trên trang
 │   │   └── icons/                     # Bộ biểu tượng logo VeriText AI đồng bộ (16/32/48/128px)
+│   ├── mobile/                        # Ứng dụng Di động Android/iOS (React Native + Expo SDK 58 + TypeScript Strict)
+│   │   ├── app/(tabs)/                # 4 Tab: Quét AI & Camera OCR, Camera Quét QR PDF, Lịch sử đồng bộ, Tài khoản & Server IP
+│   │   ├── app/                       # Stack chi tiết: auth (OTP), scan/[id] (Lời phê GV/Coach/PDF), compare, classroom/[id]
+│   │   ├── src/                       # Typed API Client (0 lỗi 401), Zustand + SecureStore, TanStack Query, 13 Unit tests
+│   │   └── assets/                    # Bộ icon, adaptive-icon & splash đồng bộ từ logo VeriText AI
 │   └── README.md                      # Hướng dẫn cài đặt và sử dụng Frontend
 │
 ├── backend/                           # Tầng Dịch vụ Máy chủ, Pháp y Văn bản & Lõi AI (Server & AI Pipeline)
@@ -66,7 +71,8 @@ DoAn/
 │   ├── demo_samples/                  # Gói mẫu đa định dạng `Lop_K16_TieuLuan_Demo.zip` (.docx, .pdf, .txt)
 │   └── reports/figures/               # Bộ 9 biểu đồ khoa học chuẩn 300 DPI phục vụ Luận văn & Slide bảo vệ
 │
-├── start_server.bat                   # Script 1-click khởi chạy toàn bộ hệ thống trên Windows
+├── start_server.bat                   # Script 1-click khởi chạy FastAPI Backend + Web trên Windows (0.0.0.0:8000)
+├── start_mobile.bat                   # Script 1-click khởi chạy Mobile App Expo (+ tự bật adb reverse cho Android USB)
 └── README.md                          # Tài liệu tổng quan dự án
 ```
 
@@ -104,13 +110,25 @@ pip install -r backend/requirements.txt
   - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra, Student Coach, so sánh 2 bản nháp, cô lập lịch sử cá nhân theo RBAC)*
   - **Khách:** Mở trực tiếp `/workspace` hoặc Chrome Extension `v3.2` không cần đăng nhập để kiểm tra nhanh + xem XAI.
 
-### 3. Chạy Bộ Kiểm Thử Tự Động (38/38 Unit & E2E Integration Tests)
+### 3. Khởi chạy Song Song Mobile App (Android / iOS — React Native + Expo)
 ```powershell
+# Chạy 1-click (tự động cấu hình adb reverse tcp:8000 tcp:8000 nếu cắm cáp USB Android)
+.\start_mobile.bat
+```
+- Mở song song cùng `start_server.bat`: Web trên máy tính truy cập `http://localhost:8000`, điện thoại Android/iOS (Expo Go) kết nối qua USB (`http://localhost:8000`) hoặc IP Wi-Fi LAN hiển thị trên console server — **đồng bộ 100% tài khoản, lịch sử, lời phê Giảng viên và mã QR với Web qua SQL Server**.
+
+### 4. Chạy Bộ Kiểm Thử Tự Động (38 Backend Tests + 13 Mobile Unit Tests)
+```powershell
+# Backend (38/38 tests: Forensics, Batch, E2E API & Option 2 RBAC)
 Set-Location c:\DoAn\backend
 ..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v
+
+# Mobile App (TypeScript Strict + 13/13 Node native unit tests)
+Set-Location c:\DoAn\frontend\mobile
+npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs
 ```
 
-### 4. Huấn luyện từ xa trên Kaggle GPU (Tesla T4)
+### 5. Huấn luyện từ xa trên Kaggle GPU (Tesla T4)
 ```powershell
 # Đẩy kernel lên Kaggle GPU T4
 kaggle kernels push -p c:\DoAn\backend\kaggle_jobs\train_phobert
@@ -189,6 +207,10 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 ### 5. Chrome Extension Manifest v3 (`v3.2.0` — Tinh Gọn Không Cần Đăng Nhập)
 - Hoạt động tức thì ở chế độ **Kiểm tra nhanh không cần đăng nhập** (đồng nhất với chế độ Khách trên Web Workspace), không xả rác dữ liệu vào SQL Server.
 - Hỗ trợ kiểm tra trực tiếp văn bản bôi đen, quét toàn trang và **tải tệp trực tiếp từ Popup (`.DOCX`, `.PDF` kể cả scan OCR, `.DOC`, `.TXT`, ảnh `.PNG`/`.JPG`)**, hiển thị `% AI` kèm mục giải thích **"Vì sao hệ thống kết luận như vậy?"** (XAI + Anti-Bypass) và bộ nhận diện **logo VeriText AI** đồng bộ trên icon, popup và nút nổi trên trang.
+
+### 6. Mobile App Đa Nền Tảng (`frontend/mobile/` — React Native + Expo SDK 58)
+- Tách riêng hoàn toàn khỏi Web nhưng **đồng bộ thời gian thực 100%** qua chung Backend FastAPI (`0.0.0.0:8000`) và SQL Server `VeriTextAI` (TanStack Query + `AppState` focus sync + JWT mã hóa trong `expo-secure-store`).
+- **4 màn hình tinh gọn cho di động:** **Quét AI & Camera OCR** (chụp ảnh bài giấy/màn hình tự nén 1600px đẩy thẳng vào EasyOCR + chọn `.DOCX`/`.PDF`/`.TXT`), **Camera Quét QR** xác thực trực tiếp Biên bản PDF (`HMAC-SHA256`), **Lịch sử & KPI đồng bộ** (Guest Gate 0 lỗi `401`, Ghim/Xóa, So sánh 2 bản, Lời phê GV / Student Coach, Chia sẻ PDF + QR, Xem Đợt chấm lớp $\ge 75\%$) và **Tài khoản & Cấu hình Server** (đổi IP LAN / USB `adb reverse` + Ping `/health` + Sáng/Tối).
 
 ---
 
