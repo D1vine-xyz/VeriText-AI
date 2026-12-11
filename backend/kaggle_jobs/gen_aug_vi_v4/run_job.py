@@ -39,19 +39,19 @@ MODEL_SPECS: Dict[str, Dict[str, Any]] = {
 }
 
 TRAIN_HUMAN_QUOTAS: Dict[str, int] = {
-    "TruyenNgan": 140,
-    "DoiSong_Ngan": 175,
-    "VanHoc_KinhDien": 245,
-    "VanTho_TruyenThong": 245,
-    "HocThuat_Web_Pre2020": 280,
-    "CNTT_KyThuat_ThucTe": 350,
+    "Sach_TriThuc": 420,
     "PhapLuat_ChinhThong": 350,
-    "Sach_TriThuc": 300,
-    "GiaoDuc_HocThuat": 250,
-    "Blog_TuThuat_Ngoi1": 220,
-    "HocThuat_BachKhoa": 300,
-    "BaoChi_TruyenThong": 175,
-    "CongNghe_KhoaHoc": 170,
+    "HocThuat_BachKhoa": 560,
+    "GiaoDuc_HocThuat": 380,
+    "CongNghe_KhoaHoc": 560,
+    "BaoChi_TruyenThong": 480,
+    "HocThuat_Web_Pre2020": 240,
+    "VanTho_TruyenThong": 220,
+    "DoiSong_Ngan": 160,
+    "TruyenNgan": 130,
+    "CNTT_KyThuat_ThucTe": 280,
+    "VanHoc_KinhDien": 220,
+    "Blog_TuThuat_Ngoi1": 200,
 }
 
 CYCLE_50_35_15 = [
@@ -553,7 +553,7 @@ def main() -> None:
     # 2. Chọn mẫu Train & Val phủ đủ 13 thể loại Human + 9 nhóm AI
     train_h_sel = assign_families_by_cycle(select_by_genre_quotas(train_df, 0, TRAIN_HUMAN_QUOTAS, SEED), active_cycle, SEED)
     train_a_sel = assign_families_by_cycle(select_stratified(train_df, 1, 400, SEED + 100), active_cycle, SEED + 101)
-    val_h_sel = assign_families_by_cycle(select_stratified(val_df, 0, 650, SEED + 200), active_cycle, SEED + 201)
+    val_h_sel = assign_families_by_cycle(select_stratified(val_df, 0, 800, SEED + 200), active_cycle, SEED + 201)
     val_a_sel = assign_families_by_cycle(select_stratified(val_df, 1, 150, SEED + 300), active_cycle, SEED + 301)
 
     paired_train_human_indices: Set[int] = set(int(idx) for idx in train_h_sel.index)
@@ -582,7 +582,7 @@ def main() -> None:
         + _to_tasks(val_h_sel, "val", "rewrite_human", "paired_human_rewrite")
         + _to_tasks(val_a_sel, "val", "paraphrase_ai", "paraphrase_ai")
     )
-    print(f"[*] Tổng nhiệm vụ sinh Counterfactual VI: {len(all_tasks)} (3.600 Train + 800 Val)", flush=True)
+    print(f"[*] Tổng nhiệm vụ sinh Counterfactual VI: {len(all_tasks)} (4.600 Train + 950 Val)", flush=True)
 
     completed_tasks: List[Dict[str, Any]] = []
     ckpt_files: List[Path] = []
