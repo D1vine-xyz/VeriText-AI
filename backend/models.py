@@ -6,7 +6,9 @@ Bao gồm:
 1. BERTTextClassifier: Mô hình dựa trên bert-base-uncased (Tối ưu cho văn bản ngắn).
 2. RoBERTATextClassifier: Mô hình dựa trên roberta-base (Tối ưu cho ngữ pháp & văn phong).
 3. LongformerTextClassifier: Mô hình dựa trên allenai/longformer-base-4096 (Tối ưu cho bài báo dài).
-4. build_model(): Factory function khởi tạo mô hình theo định danh chuẩn hóa.
+4. PhoBERTTextClassifier: Mô hình dựa trên vinai/phobert-base-v2 (Tiếng Việt tách từ PyVi, 256 tokens).
+5. XLMRoBERTaTextClassifier: Mô hình dựa trên xlm-roberta-base (Tiếng Việt SentencePiece đa ngữ, 512 tokens).
+6. build_model(): Factory function khởi tạo mô hình theo định danh chuẩn hóa.
 """
 
 import sys
@@ -232,6 +234,50 @@ class PhoBERTTextClassifier(nn.Module):
         return logits.squeeze(-1)
 
 
+class XLMRoBERTaTextClassifier(nn.Module):
+    """
+    Mô hình phát hiện văn bản do AI sinh dựa trên XLM-RoBERTa (xlm-roberta-base).
+    Đặc thù: Sử dụng SentencePiece trực tiếp (không cần tách từ PyVi), hỗ trợ ngữ cảnh 512 tokens
+    nhằm bổ trợ cấu trúc văn xuôi/học thuật dài cho PhoBERT trong VI Dual-PLM Ensemble v4.
+    """
+
+    def __init__(
+        self,
+        pretrained_name: str = "xlm-roberta-base",
+        dropout_rate: float = 0.3,
+        freeze_backbone: bool = False,
+        init_pretrained: bool = True,
+    ):
+        super().__init__()
+        self.pretrained_name = pretrained_name
+        self.config, self.xlmr = _load_hf_config_and_backbone(pretrained_name, init_pretrained=init_pretrained)
+
+        if freeze_backbone:
+            for param in self.xlmr.parameters():
+                param.requires_grad = False
+
+        self.dropout = nn.Dropout(dropout_rate)
+        self.classifier = nn.Linear(self.config.hidden_size, 1)
+
+        nn.init.xavier_normal_(self.classifier.weight)
+        nn.init.zeros_(self.classifier.bias)
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        **kwargs,
+    ) -> torch.Tensor:
+        outputs = self.xlmr(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+        )
+        cls_output = outputs.last_hidden_state[:, 0, :]  # Token <s>
+        pooled = self.dropout(cls_output)
+        logits = self.classifier(pooled).squeeze(-1)     # Shape: (batch_size,)
+        return logits
+
+
 def build_model(
     model_type: str = "bert",
     pretrained_name: Optional[str] = None,
@@ -241,7 +287,7 @@ def build_model(
 ) -> nn.Module:
     """
     Factory function khởi tạo mô hình chuẩn hóa cho Ensemble Pipeline.
-    :param model_type: 'bert', 'roberta', 'longformer', hoặc 'phobert'
+    :param model_type: 'bert', 'roberta', 'longformer', 'phobert', hoặc 'xlmr' ('xlm-roberta', 'xlm-roberta-base')
     :param pretrained_name: Tên checkpoint Hugging Face (nếu None sẽ lấy mặc định)
     :param dropout_rate: Tỷ lệ Dropout cho head phân loại
     :param freeze_backbone: Có đóng băng tầng backbone hay không
@@ -261,8 +307,11 @@ def build_model(
     elif model_type in ["phobert", "phobert-base", "phobert-base-v2"]:
         name = pretrained_name or "vinai/phobert-base-v2"
         return PhoBERTTextClassifier(pretrained_name=name, dropout_rate=dropout_rate, freeze_backbone=freeze_backbone, init_pretrained=init_pretrained)
+    elif model_type in ["xlmr", "xlm-roberta", "xlm-roberta-base"]:
+        name = pretrained_name or "xlm-roberta-base"
+        return XLMRoBERTaTextClassifier(pretrained_name=name, dropout_rate=dropout_rate, freeze_backbone=freeze_backbone, init_pretrained=init_pretrained)
     else:
-        raise ValueError(f"Loại mô hình '{model_type}' không được hỗ trợ. Chọn trong: ['bert', 'roberta', 'longformer', 'phobert']")
+        raise ValueError(f"Loại mô hình '{model_type}' không được hỗ trợ. Chọn trong: ['bert', 'roberta', 'longformer', 'phobert', 'xlmr']")
 
 
 if __name__ == "__main__":
