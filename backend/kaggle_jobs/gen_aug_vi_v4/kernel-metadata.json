@@ -1,6 +1,6 @@
 {
   "id": "quannguyenxx/veritext-aug-vi-v4",
-  "title": "VeriText Aug VI v4 Counterfactual",
+  "title": "VeriText Aug VI v4",
   "code_file": "run_job.py",
   "language": "python",
   "kernel_type": "script",
