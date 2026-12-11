@@ -36,6 +36,12 @@ output/tokenizer_*/
 backend/output/*.pt
 backend/output/tokenizer_*/
 backend/output/backup_*/
+backend/output/v4_candidate/*.pt
+backend/output/v4_candidate/*.bin
+backend/output/v4_candidate/*.safetensors
+backend/output/v4_candidate/tokenizer_*/
+backend/data/unseen_holdout/*.csv
+backend/data/counterfactual_v4/*.csv
 output/backup_*/
 
 # Database runtime files
