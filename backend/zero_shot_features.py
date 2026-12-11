@@ -329,8 +329,14 @@ class ZeroShotFeatureExtractor:
         if tokenizer.pad_token is None:
             if tokenizer.eos_token is not None:
                 tokenizer.pad_token = tokenizer.eos_token
+            elif tokenizer.unk_token is not None:
+                tokenizer.pad_token = tokenizer.unk_token
+            elif tokenizer.bos_token is not None:
+                tokenizer.pad_token = tokenizer.bos_token
             else:
-                tokenizer.add_special_tokens({"pad_token": "<|pad|>"})
+                # Tránh add_special_tokens() làm resize_token_embeddings ngẫu nhiên trên NlpHUST/gpt2-vietnamese
+                # Mọi vị trí pad đều bị loại hoàn toàn qua attention_mask == 0 trước khi tính thống kê LM.
+                tokenizer.pad_token_id = 0
         tokenizer.padding_side = "right"
 
         try:
@@ -339,7 +345,7 @@ class ZeroShotFeatureExtractor:
             model = AutoModelForCausalLM.from_pretrained(self.model_name)
 
         if len(tokenizer) > model.get_input_embeddings().weight.shape[0]:
-            model.resize_token_embeddings(len(tokenizer))
+            model.resize_token_embeddings(len(tokenizer), mean_resizing=False)
 
         model.eval()
         # Nạp trên CPU -> chuyển FP16 -> đẩy lên GPU để tối thiểu hóa đỉnh VRAM
