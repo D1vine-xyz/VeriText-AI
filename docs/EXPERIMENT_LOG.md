@@ -36,4 +36,18 @@ Tài liệu này lưu trữ **100% số liệu thực tế đọc trực tiếp 
   - **EN Ensemble v3:** Full Test gốc Acc `95.08%` (`F1 95.14%`, `AUC 98.60%`); TOEFL Zero-Shot `83.33%`; Qwen2.5 mẫu nhỏ S1 Paraphrase Acc `98.00%` / Recall `100.00%`, **S2 Human->AI Rewrite Acc `82.00%` / Recall `68.00%`** (`-16.00%` Acc).
   - **VI PhoBERT v3:** Full Test gốc Acc `98.58%` (`F1 98.59%`, `AUC 99.89%`); Qwen2.5 mẫu nhỏ S1 Paraphrase Acc `100.00%` / Recall `100.00%`, **S2 Human->AI Rewrite Acc `78.00%` / Recall `56.00%`** (`-22.00%` Acc).
 
-*(Các bảng kết quả Pha 1 Full-Test Baseline và các vòng lặp v4.0, v4.1... sẽ được cập nhật trực tiếp từ file JSON/CSV thực tế ngay khi hoàn tất từng pha.)*
+### Mốc 1A — Pha 1 Baseline v3 trên 100% Tập Test Gốc + Full Hold-Out Qwen2.5 (`Qwen/Qwen2.5-1.5B-Instruct`)
+- Nguồn số liệu trực tiếp: `backend/output/v3_baseline_full_qwen25_gate.json` & `backend/output/v3_baseline_full_qwen25_errors.csv` (`7.152` văn bản độc nhất chấm trong `184,6s` trên RTX 3050 FP16; bộ Hold-Out `Qwen2.5` sinh trên Kaggle T4 đạt `3.447/3.450 = 99,91%` thành công).
+- Kết quả Cổng Thăng Hạng cho bản **v3 hiện hành**:
+  | Kịch bản kiểm định (100% tập Test) | Kết quả thực tế v3 | Trạng thái cổng |
+  | --- | --- | --- |
+  | EN Full Test gốc (`1.200` mẫu) | Acc `95.00%`, **FPR `6.33%`**, AUC `98.60%` | **FAIL** (`FPR > 5.00%`) |
+  | VI Full Test gốc (`2.250` mẫu) | Acc `98.31%`, FPR `2.58%`, AUC `99.87%` | PASS |
+  | TOEFL Zero-Shot (`252` mẫu) | Acc **`83.33%`**, Rec `100.00%`, AUC `96.81%` | **FAIL** (`Acc < 84.00%`) |
+  | EN `Qwen2.5` S1 Paraphrase (`600` AI) | Recall `99.50%`, Bal Acc `96.58%`, AUC `99.65%` | PASS |
+  | EN `Qwen2.5` S2 Rewrite (`600` Human) | Recall `84.17%`, Bal Acc `88.92%`, AUC `94.88%` | PASS (mép dưới; `OpenQA 31.4%`, `Medicine 60.0%`, `WikiCSAI 66.7%`, `ELI5 68.0%`, `Finance 72.0%`) |
+  | VI `Qwen2.5` S1 Paraphrase (`1.124` AI) | Recall `98.31%`, Bal Acc `97.87%`, AUC `99.38%` | PASS |
+  | VI `Qwen2.5` S2 Rewrite (`1.126` Human) | **Recall `46.63%`**, **Bal Acc `72.02%`**, AUC `81.46%` | **FAIL NẶNG** (`601/1.126` bài bị sót!) |
+- Chẩn đoán nguyên nhân gốc VI S2 (`6` thể loại chiếm `496/601 = 82.5%` tổng lỗi FN): `Sach_TriThuc` (`4.44%`), `PhapLuat_ChinhThong` (`16.00%`), `HocThuat_BachKhoa` (`16.67%`), `GiaoDuc_HocThuat` (`42.22%`), `CongNghe_KhoaHoc` (`43.93%`), `BaoChi_TruyenThong` (`51.33%`). Đã nâng hạn mức sinh đối chứng `gen_aug_vi_v4` lên `4.200` cặp Paired Human->AI Rewrite phủ trọng tâm 6 thể loại này.
+
+*(Mốc 1B cho Phi-3.5 và các vòng lặp v4.0, v4.1... sẽ được cập nhật trực tiếp ngay khi hoàn tất.)*
