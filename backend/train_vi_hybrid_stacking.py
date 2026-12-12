@@ -564,23 +564,38 @@ def extract_plm_logits_sequential(
             for raw_t in raw_texts:
                 clean_t = str(raw_t or "").strip()
                 words_len = len(clean_t.split())
-                if chunk_words > 0 and words_len > chunk_words:
+                need_chunk = False
+                seg_single: Optional[str] = None
+                if chunk_words > 0 and words_len > int(chunk_words * 0.90):
+                    check_str = clean_t
+                    if use_pyvi and vi_tokenizer is not None and words_len <= chunk_words + 60:
+                        seg_single = vi_tokenizer.tokenize(clean_t) if clean_t else ""
+                        check_str = seg_single
+                    tok_len = len(tokenizer.encode(check_str, add_special_tokens=False, truncation=False))
+                    if tok_len > max_length - 6:
+                        need_chunk = True
+
+                start_idx = len(flat_chunks)
+                if need_chunk:
                     c_list, c_weights = _split_into_sliding_chunks(
                         clean_t,
                         chunk_words=chunk_words,
                         overlap_words=overlap_words,
                         max_chunks=max_chunks,
                     )
+                    for c in c_list:
+                        if use_pyvi and vi_tokenizer is not None and c:
+                            flat_chunks.append(vi_tokenizer.tokenize(c))
+                        else:
+                            flat_chunks.append(c)
                 else:
-                    c_list = [clean_t]
                     c_weights = [max(1, words_len)]
-
-                start_idx = len(flat_chunks)
-                for c in c_list:
-                    if use_pyvi and vi_tokenizer is not None and c:
-                        flat_chunks.append(vi_tokenizer.tokenize(c))
+                    if seg_single is not None:
+                        flat_chunks.append(seg_single)
+                    elif use_pyvi and vi_tokenizer is not None and clean_t:
+                        flat_chunks.append(vi_tokenizer.tokenize(clean_t))
                     else:
-                        flat_chunks.append(c)
+                        flat_chunks.append(clean_t)
                 doc_slices.append((start_idx, len(flat_chunks), c_weights))
 
             n_chunks = len(flat_chunks)
