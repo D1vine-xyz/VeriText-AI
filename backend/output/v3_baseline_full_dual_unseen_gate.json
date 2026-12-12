@@ -1,0 +1,739 @@
+{
+  "mode": "v3_baseline",
+  "models_dir": "C:\\DoAn\\backend\\output\\backup_v3_stable",
+  "device": "cuda",
+  "use_fp16": true,
+  "evaluation_time_sec": 259.83,
+  "all_gates_passed": false,
+  "evaluated_gates_passed": false,
+  "missing_holdout_files": [],
+  "gate_thresholds": {
+    "en_base_accuracy": 0.95,
+    "en_base_fpr": 0.05,
+    "vi_base_accuracy": 0.98,
+    "vi_base_fpr": 0.05,
+    "toefl_accuracy": 0.84,
+    "unseen_s1_recall": 0.84,
+    "unseen_s2_recall": 0.84,
+    "unseen_s2_balanced_acc": 0.84
+  },
+  "gates": {
+    "en_base": {
+      "passed": false,
+      "criteria": "Acc >= 95.00% & FPR <= 5.00%",
+      "accuracy": 0.95,
+      "fpr": 0.063333
+    },
+    "vi_base": {
+      "passed": true,
+      "criteria": "Acc >= 98.00% & FPR <= 5.00%",
+      "accuracy": 0.983111,
+      "fpr": 0.025755
+    },
+    "toefl_zero_shot": {
+      "passed": false,
+      "criteria": "Acc >= 84.00%",
+      "accuracy": 0.833333
+    },
+    "en_qwen25_s1_paraphrase": {
+      "passed": true,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00%",
+      "recall": 0.995,
+      "balanced_accuracy": 0.965833
+    },
+    "en_qwen25_s2_rewrite": {
+      "passed": true,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+      "recall": 0.841667,
+      "balanced_accuracy": 0.889167
+    },
+    "vi_qwen25_s1_paraphrase": {
+      "passed": true,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00%",
+      "recall": 0.983096,
+      "balanced_accuracy": 0.978671
+    },
+    "vi_qwen25_s2_rewrite": {
+      "passed": false,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+      "recall": 0.466252,
+      "balanced_accuracy": 0.720249
+    },
+    "en_phi35_s1_paraphrase": {
+      "passed": true,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00%",
+      "recall": 0.975,
+      "balanced_accuracy": 0.955833
+    },
+    "en_phi35_s2_rewrite": {
+      "passed": false,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+      "recall": 0.836667,
+      "balanced_accuracy": 0.886667
+    },
+    "vi_phi35_s1_paraphrase": {
+      "passed": false,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00%",
+      "recall": 0.621886,
+      "balanced_accuracy": 0.798066
+    },
+    "vi_phi35_s2_rewrite": {
+      "passed": false,
+      "status": "EVALUATED",
+      "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+      "recall": 0.244227,
+      "balanced_accuracy": 0.609236
+    }
+  },
+  "pipeline_status": {
+    "en": {
+      "strategy": "stacking_v3 (stacking_meta_learner.joblib)",
+      "threshold": 0.5,
+      "loaded_models": [
+        "bert",
+        "roberta",
+        "longformer"
+      ],
+      "missing_artifacts": [],
+      "zeroshot_status": "not_requested",
+      "bundle_source": "stacking_meta_learner.joblib",
+      "temperatures": {
+        "bert": 1.1454,
+        "roberta": 1.3377,
+        "longformer": 1.39
+      },
+      "weights": {
+        "bert": 0.4660704352,
+        "roberta": 0.3750148078,
+        "longformer": 0.158914757
+      }
+    },
+    "vi": {
+      "strategy": "phobert_v3_single_plm",
+      "threshold": 0.5,
+      "has_xlmr": false,
+      "loaded_models": [
+        "phobert"
+      ],
+      "missing_artifacts": [],
+      "zeroshot_status": "not_requested",
+      "bundle_source": null,
+      "temperatures": {
+        "phobert": 1.0,
+        "xlmr": 1.0
+      }
+    }
+  },
+  "base_benchmarks": {
+    "english_v2_test": {
+      "n_samples": 1200,
+      "n_human": 600,
+      "n_ai": 600,
+      "threshold": 0.5,
+      "accuracy": 0.95,
+      "balanced_accuracy": 0.95,
+      "precision": 0.938312,
+      "recall": 0.963333,
+      "f1": 0.950658,
+      "auc": 0.985953,
+      "fpr": 0.063333,
+      "fnr": 0.036667,
+      "tp": 578,
+      "fp": 38,
+      "tn": 562,
+      "fn": 22,
+      "mean_prob_human": 0.081894,
+      "mean_prob_ai": 0.905747,
+      "individual_models": {
+        "bert": {
+          "n_samples": 1200,
+          "n_human": 600,
+          "n_ai": 600,
+          "threshold": 0.5,
+          "accuracy": 0.938333,
+          "balanced_accuracy": 0.938333,
+          "precision": 0.916139,
+          "recall": 0.965,
+          "f1": 0.939935,
+          "auc": 0.984961,
+          "fpr": 0.088333,
+          "fnr": 0.035,
+          "tp": 579,
+          "fp": 53,
+          "tn": 547,
+          "fn": 21,
+          "mean_prob_human": 0.127698,
+          "mean_prob_ai": 0.936233
+        },
+        "roberta": {
+          "n_samples": 1200,
+          "n_human": 600,
+          "n_ai": 600,
+          "threshold": 0.5,
+          "accuracy": 0.923333,
+          "balanced_accuracy": 0.923333,
+          "precision": 0.887195,
+          "recall": 0.97,
+          "f1": 0.926752,
+          "auc": 0.96694,
+          "fpr": 0.123333,
+          "fnr": 0.03,
+          "tp": 582,
+          "fp": 74,
+          "tn": 526,
+          "fn": 18,
+          "mean_prob_human": 0.166369,
+          "mean_prob_ai": 0.92376
+        },
+        "longformer": {
+          "n_samples": 1200,
+          "n_human": 600,
+          "n_ai": 600,
+          "threshold": 0.5,
+          "accuracy": 0.908333,
+          "balanced_accuracy": 0.908333,
+          "precision": 0.865672,
+          "recall": 0.966667,
+          "f1": 0.913386,
+          "auc": 0.983032,
+          "fpr": 0.15,
+          "fnr": 0.033333,
+          "tp": 580,
+          "fp": 90,
+          "tn": 510,
+          "fn": 20,
+          "mean_prob_human": 0.198377,
+          "mean_prob_ai": 0.915027
+        }
+      }
+    },
+    "vietnamese_v3_test": {
+      "n_samples": 2250,
+      "n_human": 1126,
+      "n_ai": 1124,
+      "threshold": 0.5,
+      "accuracy": 0.983111,
+      "balanced_accuracy": 0.983119,
+      "precision": 0.97465,
+      "recall": 0.991993,
+      "f1": 0.983245,
+      "auc": 0.998739,
+      "fpr": 0.025755,
+      "fnr": 0.008007,
+      "tp": 1115,
+      "fp": 29,
+      "tn": 1097,
+      "fn": 9,
+      "mean_prob_human": 0.044851,
+      "mean_prob_ai": 0.968437,
+      "individual_models": {
+        "phobert": {
+          "n_samples": 2250,
+          "n_human": 1126,
+          "n_ai": 1124,
+          "threshold": 0.5,
+          "accuracy": 0.983111,
+          "balanced_accuracy": 0.983119,
+          "precision": 0.97465,
+          "recall": 0.991993,
+          "f1": 0.983245,
+          "auc": 0.998739,
+          "fpr": 0.025755,
+          "fnr": 0.008007,
+          "tp": 1115,
+          "fp": 29,
+          "tn": 1097,
+          "fn": 9,
+          "mean_prob_human": 0.044851,
+          "mean_prob_ai": 0.968437
+        }
+      }
+    },
+    "toefl_zero_shot": {
+      "n_samples": 252,
+      "n_human": 126,
+      "n_ai": 126,
+      "threshold": 0.5,
+      "accuracy": 0.833333,
+      "balanced_accuracy": 0.833333,
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1": 0.857143,
+      "auc": 0.968128,
+      "fpr": 0.333333,
+      "fnr": 0.0,
+      "tp": 126,
+      "fp": 42,
+      "tn": 84,
+      "fn": 0,
+      "mean_prob_human": 0.352672,
+      "mean_prob_ai": 0.93915,
+      "individual_models": {
+        "bert": {
+          "n_samples": 252,
+          "n_human": 126,
+          "n_ai": 126,
+          "threshold": 0.5,
+          "accuracy": 0.81746,
+          "balanced_accuracy": 0.81746,
+          "precision": 0.732558,
+          "recall": 1.0,
+          "f1": 0.845638,
+          "auc": 0.962554,
+          "fpr": 0.365079,
+          "fnr": 0.0,
+          "tp": 126,
+          "fp": 46,
+          "tn": 80,
+          "fn": 0,
+          "mean_prob_human": 0.377968,
+          "mean_prob_ai": 0.970003
+        },
+        "roberta": {
+          "n_samples": 252,
+          "n_human": 126,
+          "n_ai": 126,
+          "threshold": 0.5,
+          "accuracy": 0.753968,
+          "balanced_accuracy": 0.753968,
+          "precision": 0.670213,
+          "recall": 1.0,
+          "f1": 0.802548,
+          "auc": 0.913139,
+          "fpr": 0.492063,
+          "fnr": 0.0,
+          "tp": 126,
+          "fp": 62,
+          "tn": 64,
+          "fn": 0,
+          "mean_prob_human": 0.492618,
+          "mean_prob_ai": 0.949174
+        },
+        "longformer": {
+          "n_samples": 252,
+          "n_human": 126,
+          "n_ai": 126,
+          "threshold": 0.5,
+          "accuracy": 0.757937,
+          "balanced_accuracy": 0.757937,
+          "precision": 0.673797,
+          "recall": 1.0,
+          "f1": 0.805112,
+          "auc": 0.961073,
+          "fpr": 0.484127,
+          "fnr": 0.0,
+          "tp": 126,
+          "fp": 61,
+          "tn": 65,
+          "fn": 0,
+          "mean_prob_human": 0.486235,
+          "mean_prob_ai": 0.943637
+        }
+      }
+    }
+  },
+  "unseen_holdout": {
+    "qwen25": {
+      "en": {
+        "status": "EVALUATED",
+        "path": "c:\\DoAn\\backend\\data\\unseen_holdout\\en_test_holdout_qwen25.csv",
+        "skipped_empty": 0,
+        "scenario_1_paraphrase_ai": {
+          "n_samples": 600,
+          "recall": 0.995,
+          "mean_prob_ai": 0.934269,
+          "balanced_accuracy_vs_human": 0.965833,
+          "accuracy_vs_human": 0.965833,
+          "f1_vs_human": 0.966802,
+          "auc_vs_human": 0.996453,
+          "fpr_human": 0.063333,
+          "passed": true
+        },
+        "scenario_2_rewrite_human": {
+          "n_samples": 600,
+          "recall": 0.841667,
+          "mean_prob_ai": 0.799954,
+          "balanced_accuracy_vs_human": 0.889167,
+          "accuracy_vs_human": 0.889167,
+          "f1_vs_human": 0.88364,
+          "auc_vs_human": 0.948811,
+          "fpr_human": 0.063333,
+          "passed": true
+        },
+        "individual_models": {
+          "bert": {
+            "s1_recall": 0.996667,
+            "s1_auc": 0.993624,
+            "s2_recall": 0.84,
+            "s2_balanced_acc": 0.875833,
+            "s2_auc": 0.905015
+          },
+          "roberta": {
+            "s1_recall": 0.998333,
+            "s1_auc": 0.976586,
+            "s2_recall": 0.911667,
+            "s2_balanced_acc": 0.894167,
+            "s2_auc": 0.933718
+          },
+          "longformer": {
+            "s1_recall": 0.996667,
+            "s1_auc": 0.99514,
+            "s2_recall": 0.915,
+            "s2_balanced_acc": 0.8825,
+            "s2_auc": 0.955646
+          }
+        }
+      },
+      "vi": {
+        "status": "EVALUATED",
+        "path": "c:\\DoAn\\backend\\data\\unseen_holdout\\vi_test_holdout_qwen25.csv",
+        "skipped_empty": 0,
+        "scenario_1_paraphrase_ai": {
+          "n_samples": 1124,
+          "recall": 0.983096,
+          "mean_prob_ai": 0.958771,
+          "balanced_accuracy_vs_human": 0.978671,
+          "accuracy_vs_human": 0.978667,
+          "f1_vs_human": 0.978742,
+          "auc_vs_human": 0.993784,
+          "fpr_human": 0.025755,
+          "passed": true
+        },
+        "scenario_2_rewrite_human": {
+          "n_samples": 1126,
+          "recall": 0.466252,
+          "mean_prob_ai": 0.467828,
+          "balanced_accuracy_vs_human": 0.720249,
+          "accuracy_vs_human": 0.720249,
+          "f1_vs_human": 0.625,
+          "auc_vs_human": 0.814661,
+          "fpr_human": 0.025755,
+          "passed": false
+        },
+        "individual_models": {
+          "phobert": {
+            "s1_recall": 0.983096,
+            "s1_auc": 0.993784,
+            "s2_recall": 0.466252,
+            "s2_balanced_acc": 0.720249,
+            "s2_auc": 0.814661
+          }
+        }
+      }
+    },
+    "phi35": {
+      "en": {
+        "status": "EVALUATED",
+        "path": "c:\\DoAn\\backend\\data\\unseen_holdout\\en_test_holdout_phi35.csv",
+        "skipped_empty": 0,
+        "scenario_1_paraphrase_ai": {
+          "n_samples": 600,
+          "recall": 0.975,
+          "mean_prob_ai": 0.917754,
+          "balanced_accuracy_vs_human": 0.955833,
+          "accuracy_vs_human": 0.955833,
+          "f1_vs_human": 0.956664,
+          "auc_vs_human": 0.994886,
+          "fpr_human": 0.063333,
+          "passed": true
+        },
+        "scenario_2_rewrite_human": {
+          "n_samples": 600,
+          "recall": 0.836667,
+          "mean_prob_ai": 0.795168,
+          "balanced_accuracy_vs_human": 0.886667,
+          "accuracy_vs_human": 0.886667,
+          "f1_vs_human": 0.880702,
+          "auc_vs_human": 0.934031,
+          "fpr_human": 0.063333,
+          "passed": false
+        },
+        "individual_models": {
+          "bert": {
+            "s1_recall": 0.975,
+            "s1_auc": 0.992537,
+            "s2_recall": 0.853333,
+            "s2_balanced_acc": 0.8825,
+            "s2_auc": 0.918753
+          },
+          "roberta": {
+            "s1_recall": 0.985,
+            "s1_auc": 0.974571,
+            "s2_recall": 0.858333,
+            "s2_balanced_acc": 0.8675,
+            "s2_auc": 0.905337
+          },
+          "longformer": {
+            "s1_recall": 0.985,
+            "s1_auc": 0.988517,
+            "s2_recall": 0.903333,
+            "s2_balanced_acc": 0.876667,
+            "s2_auc": 0.948008
+          }
+        }
+      },
+      "vi": {
+        "status": "EVALUATED",
+        "path": "c:\\DoAn\\backend\\data\\unseen_holdout\\vi_test_holdout_phi35.csv",
+        "skipped_empty": 0,
+        "scenario_1_paraphrase_ai": {
+          "n_samples": 1124,
+          "recall": 0.621886,
+          "mean_prob_ai": 0.607629,
+          "balanced_accuracy_vs_human": 0.798066,
+          "accuracy_vs_human": 0.798222,
+          "f1_vs_human": 0.75486,
+          "auc_vs_human": 0.92933,
+          "fpr_human": 0.025755,
+          "passed": false
+        },
+        "scenario_2_rewrite_human": {
+          "n_samples": 1126,
+          "recall": 0.244227,
+          "mean_prob_ai": 0.255469,
+          "balanced_accuracy_vs_human": 0.609236,
+          "accuracy_vs_human": 0.609236,
+          "f1_vs_human": 0.384615,
+          "auc_vs_human": 0.623328,
+          "fpr_human": 0.025755,
+          "passed": false
+        },
+        "individual_models": {
+          "phobert": {
+            "s1_recall": 0.621886,
+            "s1_auc": 0.92933,
+            "s2_recall": 0.244227,
+            "s2_balanced_acc": 0.609236,
+            "s2_auc": 0.623328
+          }
+        }
+      }
+    }
+  },
+  "worst_unseen_domains": [
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "PhapLuat_ChinhThong",
+      "n_samples": 75,
+      "n_human": 0,
+      "n_ai": 75,
+      "accuracy": 0.04,
+      "recall": 0.04,
+      "fpr": 0.0,
+      "fnr": 0.96,
+      "fp_count": 0,
+      "fn_count": 72,
+      "mean_prob_ai": 0.066408,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_qwen25_s2_rewrite",
+      "language": "vi",
+      "family": "qwen25",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "Sach_TriThuc",
+      "n_samples": 90,
+      "n_human": 0,
+      "n_ai": 90,
+      "accuracy": 0.044444,
+      "recall": 0.044444,
+      "fpr": 0.0,
+      "fnr": 0.955556,
+      "fp_count": 0,
+      "fn_count": 86,
+      "mean_prob_ai": 0.068138,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "VanTho_TruyenThong",
+      "n_samples": 52,
+      "n_human": 0,
+      "n_ai": 52,
+      "accuracy": 0.134615,
+      "recall": 0.134615,
+      "fpr": 0.0,
+      "fnr": 0.865385,
+      "fp_count": 0,
+      "fn_count": 45,
+      "mean_prob_ai": 0.145265,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "DoiSong_Ngan",
+      "n_samples": 38,
+      "n_human": 0,
+      "n_ai": 38,
+      "accuracy": 0.157895,
+      "recall": 0.157895,
+      "fpr": 0.0,
+      "fnr": 0.842105,
+      "fp_count": 0,
+      "fn_count": 32,
+      "mean_prob_ai": 0.182703,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_qwen25_s2_rewrite",
+      "language": "vi",
+      "family": "qwen25",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "PhapLuat_ChinhThong",
+      "n_samples": 75,
+      "n_human": 0,
+      "n_ai": 75,
+      "accuracy": 0.16,
+      "recall": 0.16,
+      "fpr": 0.0,
+      "fnr": 0.84,
+      "fp_count": 0,
+      "fn_count": 63,
+      "mean_prob_ai": 0.176167,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_qwen25_s2_rewrite",
+      "language": "vi",
+      "family": "qwen25",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "HocThuat_BachKhoa",
+      "n_samples": 150,
+      "n_human": 0,
+      "n_ai": 150,
+      "accuracy": 0.166667,
+      "recall": 0.166667,
+      "fpr": 0.0,
+      "fnr": 0.833333,
+      "fp_count": 0,
+      "fn_count": 125,
+      "mean_prob_ai": 0.198313,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "Sach_TriThuc",
+      "n_samples": 90,
+      "n_human": 0,
+      "n_ai": 90,
+      "accuracy": 0.177778,
+      "recall": 0.177778,
+      "fpr": 0.0,
+      "fnr": 0.822222,
+      "fp_count": 0,
+      "fn_count": 74,
+      "mean_prob_ai": 0.198186,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "en_phi35_s2_rewrite",
+      "language": "en",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "Academic_OpenQA",
+      "n_samples": 35,
+      "n_human": 0,
+      "n_ai": 35,
+      "accuracy": 0.2,
+      "recall": 0.2,
+      "fpr": 0.0,
+      "fnr": 0.8,
+      "fp_count": 0,
+      "fn_count": 28,
+      "mean_prob_ai": 0.25827,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "GiaoDuc_HocThuat",
+      "n_samples": 90,
+      "n_human": 0,
+      "n_ai": 90,
+      "accuracy": 0.211111,
+      "recall": 0.211111,
+      "fpr": 0.0,
+      "fnr": 0.788889,
+      "fp_count": 0,
+      "fn_count": 71,
+      "mean_prob_ai": 0.224132,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "HocThuat_BachKhoa",
+      "n_samples": 150,
+      "n_human": 0,
+      "n_ai": 150,
+      "accuracy": 0.233333,
+      "recall": 0.233333,
+      "fpr": 0.0,
+      "fnr": 0.766667,
+      "fp_count": 0,
+      "fn_count": 115,
+      "mean_prob_ai": 0.245263,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "CongNghe_KhoaHoc",
+      "n_samples": 173,
+      "n_human": 0,
+      "n_ai": 173,
+      "accuracy": 0.265896,
+      "recall": 0.265896,
+      "fpr": 0.0,
+      "fnr": 0.734104,
+      "fp_count": 0,
+      "fn_count": 127,
+      "mean_prob_ai": 0.27179,
+      "mean_prob_human": NaN
+    },
+    {
+      "split": "vi_phi35_s2_rewrite",
+      "language": "vi",
+      "family": "phi35",
+      "scenario": "s2_rewrite_human",
+      "domain_or_genre": "HocThuat_Web_Pre2020",
+      "n_samples": 60,
+      "n_human": 0,
+      "n_ai": 60,
+      "accuracy": 0.266667,
+      "recall": 0.266667,
+      "fpr": 0.0,
+      "fnr": 0.733333,
+      "fp_count": 0,
+      "fn_count": 44,
+      "mean_prob_ai": 0.267619,
+      "mean_prob_human": NaN
+    }
+  ],
+  "error_csv_path": "C:\\DoAn\\backend\\output\\v3_baseline_full_dual_unseen_errors.csv"
+}

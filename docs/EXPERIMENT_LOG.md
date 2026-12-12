@@ -36,18 +36,26 @@ Tài liệu này lưu trữ **100% số liệu thực tế đọc trực tiếp 
   - **EN Ensemble v3:** Full Test gốc Acc `95.08%` (`F1 95.14%`, `AUC 98.60%`); TOEFL Zero-Shot `83.33%`; Qwen2.5 mẫu nhỏ S1 Paraphrase Acc `98.00%` / Recall `100.00%`, **S2 Human->AI Rewrite Acc `82.00%` / Recall `68.00%`** (`-16.00%` Acc).
   - **VI PhoBERT v3:** Full Test gốc Acc `98.58%` (`F1 98.59%`, `AUC 99.89%`); Qwen2.5 mẫu nhỏ S1 Paraphrase Acc `100.00%` / Recall `100.00%`, **S2 Human->AI Rewrite Acc `78.00%` / Recall `56.00%`** (`-22.00%` Acc).
 
-### Mốc 1A — Pha 1 Baseline v3 trên 100% Tập Test Gốc + Full Hold-Out Qwen2.5 (`Qwen/Qwen2.5-1.5B-Instruct`)
-- Nguồn số liệu trực tiếp: `backend/output/v3_baseline_full_qwen25_gate.json` & `backend/output/v3_baseline_full_qwen25_errors.csv` (`7.152` văn bản độc nhất chấm trong `184,6s` trên RTX 3050 FP16; bộ Hold-Out `Qwen2.5` sinh trên Kaggle T4 đạt `3.447/3.450 = 99,91%` thành công).
-- Kết quả Cổng Thăng Hạng cho bản **v3 hiện hành**:
-  | Kịch bản kiểm định (100% tập Test) | Kết quả thực tế v3 | Trạng thái cổng |
-  | --- | --- | --- |
-  | EN Full Test gốc (`1.200` mẫu) | Acc `95.00%`, **FPR `6.33%`**, AUC `98.60%` | **FAIL** (`FPR > 5.00%`) |
-  | VI Full Test gốc (`2.250` mẫu) | Acc `98.31%`, FPR `2.58%`, AUC `99.87%` | PASS |
-  | TOEFL Zero-Shot (`252` mẫu) | Acc **`83.33%`**, Rec `100.00%`, AUC `96.81%` | **FAIL** (`Acc < 84.00%`) |
-  | EN `Qwen2.5` S1 Paraphrase (`600` AI) | Recall `99.50%`, Bal Acc `96.58%`, AUC `99.65%` | PASS |
-  | EN `Qwen2.5` S2 Rewrite (`600` Human) | Recall `84.17%`, Bal Acc `88.92%`, AUC `94.88%` | PASS (mép dưới; `OpenQA 31.4%`, `Medicine 60.0%`, `WikiCSAI 66.7%`, `ELI5 68.0%`, `Finance 72.0%`) |
-  | VI `Qwen2.5` S1 Paraphrase (`1.124` AI) | Recall `98.31%`, Bal Acc `97.87%`, AUC `99.38%` | PASS |
-  | VI `Qwen2.5` S2 Rewrite (`1.126` Human) | **Recall `46.63%`**, **Bal Acc `72.02%`**, AUC `81.46%` | **FAIL NẶNG** (`601/1.126` bài bị sót!) |
-- Chẩn đoán nguyên nhân gốc VI S2 (`6` thể loại chiếm `496/601 = 82.5%` tổng lỗi FN): `Sach_TriThuc` (`4.44%`), `PhapLuat_ChinhThong` (`16.00%`), `HocThuat_BachKhoa` (`16.67%`), `GiaoDuc_HocThuat` (`42.22%`), `CongNghe_KhoaHoc` (`43.93%`), `BaoChi_TruyenThong` (`51.33%`). Đã nâng hạn mức sinh đối chứng `gen_aug_vi_v4` lên `4.200` cặp Paired Human->AI Rewrite phủ trọng tâm 6 thể loại này.
+### Mốc 1 — Pha 1 Baseline v3 Hoàn Chỉnh trên 100% Tập Test + Full Hold-Out Cả 2 Họ Unseen (`Qwen2.5` & `Phi-3.5`)
+- Nguồn số liệu trực tiếp: `backend/output/v3_baseline_full_dual_unseen_gate.json` & `backend/output/v3_baseline_full_dual_unseen_errors.csv` (`10.602` văn bản độc nhất chấm trong `259,8s` trên RTX 3050 FP16).
+  - Bộ Hold-Out #1 (`Qwen/Qwen2.5-1.5B-Instruct`): sinh `3.447/3.450` (`99,91%`) trên Kaggle T4 (`1.200/1.200` EN + `2.247/2.250` VI).
+  - Bộ Hold-Out #2 (`microsoft/Phi-3.5-mini-instruct`): sinh `3.380/3.450` (`97,97%`) trên Kaggle T4 (`1.200/1.200` EN + `2.180/2.250` VI).
+- Kết quả **11 Cổng Thăng Hạng** cho bản **v3 hiện hành** (chỉ đạt **5/11 PASS**, **6/11 FAIL**):
+  | # | Kịch bản kiểm định (100% tập Test) | Kết quả thực tế v3 | Trạng thái cổng |
+  | --- | --- | --- | --- |
+  | 1 | EN Full Test gốc (`1.200` mẫu) | Acc `95.00%`, **FPR `6.33%`**, AUC `98.60%` | **FAIL** (`FPR > 5.00%`) |
+  | 2 | VI Full Test gốc (`2.250` mẫu) | Acc `98.31%`, FPR `2.58%`, AUC `99.87%` | PASS |
+  | 3 | TOEFL Zero-Shot (`252` mẫu) | **Acc `83.33%`**, Rec `100.00%`, AUC `96.81%` | **FAIL** (`Acc < 84.00%`) |
+  | 4 | EN `Qwen2.5` S1 Paraphrase (`600` AI) | Recall `99.50%`, Bal Acc `96.58%`, AUC `99.65%` | PASS |
+  | 5 | EN `Qwen2.5` S2 Rewrite (`600` Human) | Recall `84.17%`, Bal Acc `88.92%`, AUC `94.88%` | PASS (sát mép; `OpenQA 31.4%`, `Medicine 60.0%`) |
+  | 6 | VI `Qwen2.5` S1 Paraphrase (`1.124` AI) | Recall `98.31%`, Bal Acc `97.87%`, AUC `99.38%` | PASS |
+  | 7 | VI `Qwen2.5` S2 Rewrite (`1.126` Human) | **Recall `46.63%`**, **Bal Acc `72.02%`**, AUC `81.47%` | **FAIL NẶNG** (`601/1.126` bị sót) |
+  | 8 | EN `Phi-3.5` S1 Paraphrase (`600` AI) | Recall `97.50%`, Bal Acc `95.58%`, AUC `99.49%` | PASS |
+  | 9 | EN `Phi-3.5` S2 Rewrite (`600` Human) | **Recall `83.67%`**, Bal Acc `88.67%`, AUC `93.40%` | **FAIL** (`Rec < 84.00%`) |
+  | 10 | VI `Phi-3.5` S1 Paraphrase (`1.124` AI) | **Recall `62.19%`**, **Bal Acc `79.81%`**, AUC `92.93%` | **FAIL** |
+  | 11 | VI `Phi-3.5` S2 Rewrite (`1.126` Human) | **Recall `24.42%`**, **Bal Acc `60.92%`**, AUC `62.33%` | **FAIL NẶNG** |
+- **Chẩn đoán 2 gốc rễ lớn nhất cho v4:**
+  1. **Domain-Shortcut Bias trên Tiếng Việt & Tiếng Anh:** 6 thể loại VI (`Sach_TriThuc 4.44%`, `PhapLuat_ChinhThong 16.00%`, `HocThuat_BachKhoa 16.67%`, `GiaoDuc_HocThuat 42.22%`, `CongNghe_KhoaHoc 43.93%`, `BaoChi_TruyenThong 51.33%`) chiếm `82,5%` lỗi FN trên Qwen2.5 -> đã nâng `gen_aug_vi_v4` lên `4.200` cặp Paired Counterfactual trọng tâm 6 thể loại này.
+  2. **Dịch chuyển phân phối từ vựng ở LLM nhỏ đa ngôn ngữ (`Phi-3.5` Tiếng Việt):** Kiểm tra mẫu thực tế cho thấy `Phi-3.5-mini-instruct` viết Tiếng Anh rất mượt nhưng ở Tiếng Việt sinh câu lủng củng / sai ngữ pháp / ngoại lai (perplexity cực cao theo `NlpHUST/gpt2-vietnamese`), khiến đơn mô hình PhoBERT v3 nhầm là "không mượt kiểu ChatGPT -> Human". Việc kết hợp **Dual-PLM (`PhoBERT v2` + `XLM-RoBERTa 512`)** cùng **đặc trưng thống kê Zero-Shot (`NlpHUST/gpt2-vietnamese`: `ll_mean`, `ll_q10`, `curvature`, `entropy`)** trong **Hybrid Stacking phi tuyến** sẽ bắt đồng thời cả AI quá mượt (`Qwen2.5`) lẫn AI dịch chuyển phân phối bất thường (`Phi-3.5`) mà không bao giờ dùng dữ liệu Hold-Out để train!
 
-*(Mốc 1B cho Phi-3.5 và các vòng lặp v4.0, v4.1... sẽ được cập nhật trực tiếp ngay khi hoàn tất.)*
+*(Các vòng lặp huấn luyện & kiểm toán v4.0, v4.1... sẽ được cập nhật trực tiếp ngay khi hoàn tất.)*
