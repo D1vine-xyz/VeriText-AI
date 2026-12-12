@@ -613,19 +613,35 @@ def main() -> None:
             print("  [*] Đã bật gradient_checkpointing + enable_input_require_grads() trên backbone Transformer.")
     model.to(device)
 
-    # 4. Optimizer (AdamW no-decay bias/LayerNorm), Cosine LR Schedule, Weighted BCE Loss
-    no_decay = ["bias", "LayerNorm.weight", "LayerNorm.bias"]
+    # 4. Optimizer (AdamW no-decay bias/LayerNorm, phân tách head_lr cho XLM-R ổn định hội tụ)
+    no_decay = ["bias", "LayerNorm.weight", "LayerNorm.bias", "norm.weight", "norm.bias"]
+    head_lr = min(2e-4, args.lr * 10.0) if canonical_type == "xlmr" else args.lr
+    backbone_prefix = "xlmr." if canonical_type == "xlmr" else "phobert."
     optimizer_grouped_parameters = [
         {
-            "params": [p for n, p in model.named_parameters() if p.requires_grad and not any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and n.startswith(backbone_prefix) and not any(nd in n for nd in no_decay)],
             "weight_decay": args.weight_decay,
+            "lr": args.lr,
         },
         {
-            "params": [p for n, p in model.named_parameters() if p.requires_grad and any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and n.startswith(backbone_prefix) and any(nd in n for nd in no_decay)],
             "weight_decay": 0.0,
+            "lr": args.lr,
+        },
+        {
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith(backbone_prefix) and not any(nd in n for nd in no_decay)],
+            "weight_decay": args.weight_decay,
+            "lr": head_lr,
+        },
+        {
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and not n.startswith(backbone_prefix) and any(nd in n for nd in no_decay)],
+            "weight_decay": 0.0,
+            "lr": head_lr,
         },
     ]
+    optimizer_grouped_parameters = [g for g in optimizer_grouped_parameters if g["params"]]
     optimizer = torch.optim.AdamW(optimizer_grouped_parameters, lr=args.lr)
+    print(f"  [*] Optimizer LR: backbone={args.lr:.2e}, head={head_lr:.2e}")
 
     steps_per_epoch = math.ceil(len(train_loader) / grad_accum)
     total_steps = max(1, steps_per_epoch * args.epochs)

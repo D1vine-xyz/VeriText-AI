@@ -256,6 +256,7 @@ class XLMRoBERTaTextClassifier(nn.Module):
             for param in self.xlmr.parameters():
                 param.requires_grad = False
 
+        self.norm = nn.LayerNorm(self.config.hidden_size)
         self.dropout = nn.Dropout(dropout_rate)
         self.classifier = nn.Linear(self.config.hidden_size, 1)
 
@@ -272,8 +273,13 @@ class XLMRoBERTaTextClassifier(nn.Module):
             input_ids=input_ids,
             attention_mask=attention_mask,
         )
-        cls_output = outputs.last_hidden_state[:, 0, :]  # Token <s>
-        pooled = self.dropout(cls_output)
+        hidden = outputs.last_hidden_state
+        if attention_mask is not None:
+            mask_f = attention_mask.unsqueeze(-1).to(hidden.dtype)
+            pooled = (hidden * mask_f).sum(dim=1) / mask_f.sum(dim=1).clamp(min=1e-6)
+        else:
+            pooled = hidden.mean(dim=1)
+        pooled = self.dropout(self.norm(pooled))
         logits = self.classifier(pooled).squeeze(-1)     # Shape: (batch_size,)
         return logits
 
