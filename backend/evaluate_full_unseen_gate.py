@@ -820,6 +820,8 @@ def build_hybrid_feature_matrix(
     zs_names: Optional[List[str]],
     bundle_feature_names: Optional[List[str]],
     human_norm_stats: Optional[Dict[str, Any]] = None,
+    en_zs_matrix: Optional[np.ndarray] = None,
+    en_zs_names: Optional[List[str]] = None,
 ) -> Tuple[Optional[np.ndarray], str]:
     """
     Khớp chính xác vector đặc trưng theo `feature_names` của bundle `.joblib`:
@@ -909,6 +911,16 @@ def build_hybrid_feature_matrix(
             except Exception as exc:
                 print(f"    [!] Lỗi tính human_norm_features: {exc}", flush=True)
 
+        if en_zs_matrix is not None and en_zs_names and zs_names:
+            try:
+                from zero_shot_features import CROSS_LM_ALL_FEATURE_NAMES, compute_cross_lm_features
+                cross_mat = compute_cross_lm_features(zs_matrix, zs_names, en_zs_matrix, en_zs_names)
+                for j, cname in enumerate(CROSS_LM_ALL_FEATURE_NAMES):
+                    if j < cross_mat.shape[1]:
+                        col_map[cname] = cross_mat[:, j]
+            except Exception as exc:
+                print(f"    [!] Lỗi tính cross_lm_features: {exc}", flush=True)
+
     if bundle_feature_names:
         cols: List[np.ndarray] = []
         missing_names: List[str] = []
@@ -974,6 +986,7 @@ def _parse_bundle(path: Path) -> Tuple[Optional[Any], Dict[str, Any]]:
             "temperatures": temps,
             "human_norm_stats": obj.get("human_norm_stats"),
             "has_phobert_v3_anchor": bool(obj.get("has_phobert_v3_anchor", False)),
+            "use_cross_lm": bool(obj.get("use_cross_lm", False)),
             "is_dict_bundle": True,
         }
         return pipe, meta
@@ -983,6 +996,7 @@ def _parse_bundle(path: Path) -> Tuple[Optional[Any], Dict[str, Any]]:
         "temperatures": {},
         "human_norm_stats": None,
         "has_phobert_v3_anchor": False,
+        "use_cross_lm": False,
         "is_dict_bundle": False,
     }
 
@@ -1332,10 +1346,18 @@ def score_vietnamese_corpus(
         feat_names = bundle_meta.get("feature_names")
         n_expected = getattr(stacking_pipe, "n_features_in_", None)
         zs_matrix, zs_names = None, None
+        en_zs_matrix, en_zs_names = None, None
+        needs_cross_lm = bool(bundle_meta.get("use_cross_lm")) or any(
+            str(f).startswith("x_") or str(f).startswith("en_") for f in (feat_names or [])
+        )
         if not skip_zeroshot:
             zs_matrix, zs_names, zeroshot_status = extract_zeroshot_features_safe(
-                unique_texts, lang="vi", device=device, use_fp16=use_fp16, batch_size=batch_size
+                unique_texts, lang="vi", device=device, use_fp16=use_fp16, batch_size=min(batch_size, 8)
             )
+            if needs_cross_lm:
+                en_zs_matrix, en_zs_names, _ = extract_zeroshot_features_safe(
+                    unique_texts, lang="en", device=device, use_fp16=use_fp16, batch_size=min(batch_size, 8)
+                )
         else:
             zeroshot_status = "skipped_by_flag"
 
@@ -1346,6 +1368,8 @@ def score_vietnamese_corpus(
             zs_names=zs_names,
             bundle_feature_names=feat_names,
             human_norm_stats=bundle_meta.get("human_norm_stats"),
+            en_zs_matrix=en_zs_matrix,
+            en_zs_names=en_zs_names,
         )
         if X_hyb is not None and (n_expected is None or X_hyb.shape[1] == n_expected):
             final_probs = stacking_pipe.predict_proba(X_hyb)[:, 1]

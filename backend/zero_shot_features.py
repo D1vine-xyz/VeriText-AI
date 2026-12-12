@@ -617,3 +617,72 @@ def compute_human_normality_features(
 
     out = np.column_stack([maha, ll_abs, low_ll_tail, high_rank_tail, spike_tail, bpe_fert])
     return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+# ==============================================================================
+# 6. ĐẶC TRƯNG ĐỐI CHIẾU ĐA NGÔN NGỮ (CROSS-LM BINOCULARS CONTRAST — 0 MB EXTRA VRAM)
+# ==============================================================================
+
+EN_CROSS_LM_FEATURE_NAMES: List[str] = [f"en_{name}" for name in LM_FEATURE_NAMES]
+
+CROSS_LM_CONTRAST_NAMES: List[str] = [
+    "x_ll_diff",
+    "x_ll_ratio",
+    "x_bpe_ratio",
+    "x_ent_diff",
+    "x_curv_diff",
+]
+
+CROSS_LM_ALL_FEATURE_NAMES: List[str] = EN_CROSS_LM_FEATURE_NAMES + CROSS_LM_CONTRAST_NAMES
+
+
+def compute_cross_lm_features(
+    vi_zs_matrix: np.ndarray,
+    vi_zs_names: List[str],
+    en_zs_matrix: np.ndarray,
+    en_zs_names: List[str],
+) -> np.ndarray:
+    """
+    Tính 21 đặc trưng đối chiếu đa ngôn ngữ (16 LM từ `gpt2` EN + 5 độ lệch Cross-LM
+    giữa `NlpHUST/gpt2-vietnamese` và `gpt2` EN) cho văn bản Tiếng Việt.
+    - Chi phí VRAM bổ sung trong production = 0 MB (tái sử dụng `gpt2` đã nạp cho tuyến EN).
+    - Bắt nhạy các LLM đa ngôn ngữ / hướng Anh hóa (calque, lệch BPE, lệch perplexity EN vs VI).
+    """
+    vi_arr = np.asarray(vi_zs_matrix, dtype=np.float64)
+    en_arr = np.asarray(en_zs_matrix, dtype=np.float64)
+    if vi_arr.ndim == 1:
+        vi_arr = vi_arr.reshape(1, -1)
+    if en_arr.ndim == 1:
+        en_arr = en_arr.reshape(1, -1)
+    n_rows = vi_arr.shape[0]
+    if en_arr.shape[0] != n_rows:
+        raise ValueError(f"Lệch số dòng giữa VI ZS ({n_rows}) và EN ZS ({en_arr.shape[0]}).")
+
+    vi_idx = {name: i for i, name in enumerate(vi_zs_names)}
+    en_idx = {name: i for i, name in enumerate(en_zs_names)}
+
+    def _get(arr: np.ndarray, idx_map: Dict[str, int], col: str, default: float = 0.0) -> np.ndarray:
+        if col in idx_map:
+            return arr[:, idx_map[col]]
+        return np.full(n_rows, default, dtype=np.float64)
+
+    en_lm_block = np.column_stack([_get(en_arr, en_idx, name) for name in LM_FEATURE_NAMES])
+
+    vi_ll = _get(vi_arr, vi_idx, "ll_mean")
+    en_ll = _get(en_arr, en_idx, "ll_mean")
+    vi_tpw = _get(vi_arr, vi_idx, "tokens_per_word", 1.0)
+    en_tpw = _get(en_arr, en_idx, "tokens_per_word", 1.0)
+    vi_ent = _get(vi_arr, vi_idx, "entropy_mean")
+    en_ent = _get(en_arr, en_idx, "entropy_mean")
+    vi_curv = _get(vi_arr, vi_idx, "curvature")
+    en_curv = _get(en_arr, en_idx, "curvature")
+
+    x_ll_diff = vi_ll - en_ll
+    x_ll_ratio = np.clip(vi_ll / np.where(np.abs(en_ll) < 1e-4, -1e-4, en_ll), -10.0, 10.0)
+    x_bpe_ratio = np.clip(en_tpw / np.maximum(vi_tpw, 0.2), 0.0, 20.0)
+    x_ent_diff = vi_ent - en_ent
+    x_curv_diff = vi_curv - en_curv
+
+    contrast_block = np.column_stack([x_ll_diff, x_ll_ratio, x_bpe_ratio, x_ent_diff, x_curv_diff])
+    out = np.hstack([en_lm_block, contrast_block])
+    return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
