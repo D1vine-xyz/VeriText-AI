@@ -475,7 +475,8 @@ def run_tasks_with_loaded_model(
     processed = 0
     last_ckpt = 0
 
-    for start in range(0, len(tasks), cur_bs):
+    start = 0
+    while start < len(tasks):
         batch_idx = sorted_indices[start : start + cur_bs]
         prompts = []
         for t_i in batch_idx:
@@ -483,19 +484,20 @@ def run_tasks_with_loaded_model(
             sys_p, usr_p = build_vi_prompt(it["orig_text"], it["mode"], it["style_idx"], retry_attempt=0)
             prompts.append(format_chat_prompt(tok, sys_p, usr_p, model_name))
 
-        raw_outs, cur_bs = run_batch_with_oom_backoff(model, tok, prompts, device, 420, 0.72, 1.08, cur_bs)
+        raw_outs, cur_bs = run_batch_with_oom_backoff(model, tok, prompts, device, 380, 0.72, 1.08, cur_bs)
         for t_i, raw_out in zip(batch_idx, raw_outs):
             cleaned = clean_llm_output(raw_out)
             ok, _ = is_valid_vi_generation(cleaned, tasks[t_i]["orig_text"])
             tasks[t_i]["generated_text"] = cleaned
             tasks[t_i]["gen_ok"] = ok
 
+        start += len(batch_idx)
         processed += len(batch_idx)
         if processed - last_ckpt >= CHECKPOINT_EVERY or processed == len(tasks):
             ok_cnt = sum(1 for t in tasks if t.get("gen_ok"))
             pd.DataFrame(tasks).to_csv(ckpt_path, index=False, encoding="utf-8-sig")
             last_ckpt = processed
-            print(f"    [{fam_key}] {processed}/{len(tasks)} | gen_ok={ok_cnt} | bs={cur_bs}", flush=True)
+            print(f"    [{fam_key}] {processed}/{len(tasks)} | gen_ok={ok_cnt} | bs={cur_bs} | {time.time() - t_fam:.1f}s", flush=True)
 
     for attempt in range(1, MAX_RETRIES + 1):
         failed = [i for i, t in enumerate(tasks) if not t.get("gen_ok")]
@@ -538,16 +540,37 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
 
-    # 1. Probe Falcon3 trước để quyết định phân bổ tỷ trọng (50/35/15 hay 60/40)
-    falcon_ok, probe_info, falcon_model, falcon_tok = probe_falcon3_vietnamese(train_df, device, dtype)
-    if falcon_ok:
+    # 1. Kiểm tra checkpoint có sẵn trong /kaggle/input/** để tái sử dụng (tiết kiệm GPU)
+    def _find_precomputed_ckpt(fam: str) -> Any:
+        input_root = Path("/kaggle/input")
+        if input_root.exists():
+            matches = list(input_root.rglob(f"ckpt_aug_vi_{fam}.csv"))
+            if matches:
+                return matches[0]
+        return None
+
+    pre_falcon = _find_precomputed_ckpt("falcon3")
+    pre_llama = _find_precomputed_ckpt("llama32")
+    falcon_model = None
+    falcon_tok = None
+
+    if pre_falcon is not None:
+        print(f"[*] Phát hiện checkpoint Falcon3 có sẵn: {pre_falcon} -> Bỏ qua probe & sinh lại!", flush=True)
+        falcon_ok = True
+        probe_info = {"passed": True, "reused_ckpt": str(pre_falcon)}
         active_cycle = CYCLE_50_35_15
         run_order = ["falcon3", "llama32", "gemma2"]
         allocation_desc = {"gemma2": "50%", "llama32": "35%", "falcon3": "15%"}
     else:
-        active_cycle = CYCLE_60_40
-        run_order = ["llama32", "gemma2"]
-        allocation_desc = {"gemma2": "60%", "llama32": "40%", "falcon3": "0% (fallback)"}
+        falcon_ok, probe_info, falcon_model, falcon_tok = probe_falcon3_vietnamese(train_df, device, dtype)
+        if falcon_ok:
+            active_cycle = CYCLE_50_35_15
+            run_order = ["falcon3", "llama32", "gemma2"]
+            allocation_desc = {"gemma2": "50%", "llama32": "35%", "falcon3": "15%"}
+        else:
+            active_cycle = CYCLE_60_40
+            run_order = ["llama32", "gemma2"]
+            allocation_desc = {"gemma2": "60%", "llama32": "40%", "falcon3": "0% (fallback)"}
     print(f"[*] Phân bổ tỷ trọng LLM VI: {allocation_desc}", flush=True)
 
     # 2. Chọn mẫu Train & Val phủ đủ 13 thể loại Human + 9 nhóm AI
@@ -586,6 +609,7 @@ def main() -> None:
 
     completed_tasks: List[Dict[str, Any]] = []
     ckpt_files: List[Path] = []
+    pre_map = {"falcon3": pre_falcon, "llama32": pre_llama, "gemma2": _find_precomputed_ckpt("gemma2")}
     for fam_key in run_order:
         spec = MODEL_SPECS[fam_key]
         fam_tasks = [t for t in all_tasks if t["llm_key"] == fam_key]
@@ -594,15 +618,46 @@ def main() -> None:
         ckpt_path = OUTPUT_DIR / f"ckpt_aug_vi_{fam_key}.csv"
         ckpt_files.append(ckpt_path)
 
+        pre_csv = pre_map.get(fam_key)
+        if pre_csv is not None and Path(pre_csv).exists():
+            pre_df = pd.read_csv(pre_csv)
+            if len(pre_df) == len(fam_tasks) and "generated_text" in pre_df.columns and "gen_ok" in pre_df.columns:
+                reused_recs = pre_df.to_dict("records")
+                for rec in reused_recs:
+                    rec["gen_ok"] = str(rec.get("gen_ok", "")).strip().lower() in ("true", "1")
+                    rec["orig_row_idx"] = int(rec["orig_row_idx"])
+                    rec["style_idx"] = int(rec["style_idx"])
+                    rec["generated_text"] = "" if pd.isna(rec.get("generated_text")) else str(rec.get("generated_text"))
+                ok_reused = sum(1 for r in reused_recs if r["gen_ok"])
+                print(f"[v] Tái sử dụng 100% checkpoint [{fam_key}] từ {pre_csv}: {ok_reused}/{len(reused_recs)} mẫu hợp lệ!", flush=True)
+                completed_tasks.extend(reused_recs)
+                continue
+
+        model = None
+        tok = None
         if fam_key == "falcon3" and falcon_model is not None and falcon_tok is not None:
             model, tok = falcon_model, falcon_tok
+            falcon_model = None
+            falcon_tok = None
         else:
             model, tok = load_hf_causal_lm(spec, device, dtype)
 
         try:
             completed_tasks.extend(run_tasks_with_loaded_model(spec, model, tok, fam_tasks, device, ckpt_path))
         finally:
-            unload_model(model, tok, fam_key)
+            model = None
+            tok = None
+            falcon_model = None
+            falcon_tok = None
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+                print(
+                    f"[v] Đã giải phóng SẠCH GPU VRAM sau [{fam_key}] "
+                    f"(allocated={torch.cuda.memory_allocated(0) / (1024**2):.1f} MB)",
+                    flush=True,
+                )
 
     # 3. Tổng hợp dữ liệu mới, loại bỏ lỗi hoặc trùng SHA-256 với Test/nội bộ
     successful_paired_train_indices: Set[int] = set()
