@@ -58,4 +58,16 @@ Tài liệu này lưu trữ **100% số liệu thực tế đọc trực tiếp 
   1. **Domain-Shortcut Bias trên Tiếng Việt & Tiếng Anh:** 6 thể loại VI (`Sach_TriThuc 4.44%`, `PhapLuat_ChinhThong 16.00%`, `HocThuat_BachKhoa 16.67%`, `GiaoDuc_HocThuat 42.22%`, `CongNghe_KhoaHoc 43.93%`, `BaoChi_TruyenThong 51.33%`) chiếm `82,5%` lỗi FN trên Qwen2.5 -> đã nâng `gen_aug_vi_v4` lên `4.200` cặp Paired Counterfactual trọng tâm 6 thể loại này.
   2. **Dịch chuyển phân phối từ vựng ở LLM nhỏ đa ngôn ngữ (`Phi-3.5` Tiếng Việt):** Kiểm tra mẫu thực tế cho thấy `Phi-3.5-mini-instruct` viết Tiếng Anh rất mượt nhưng ở Tiếng Việt sinh câu lủng củng / sai ngữ pháp / ngoại lai (perplexity cực cao theo `NlpHUST/gpt2-vietnamese`), khiến đơn mô hình PhoBERT v3 nhầm là "không mượt kiểu ChatGPT -> Human". Việc kết hợp **Dual-PLM (`PhoBERT v2` + `XLM-RoBERTa 512`)** cùng **đặc trưng thống kê Zero-Shot (`NlpHUST/gpt2-vietnamese`: `ll_mean`, `ll_q10`, `curvature`, `entropy`)** trong **Hybrid Stacking phi tuyến** sẽ bắt đồng thời cả AI quá mượt (`Qwen2.5`) lẫn AI dịch chuyển phân phối bất thường (`Phi-3.5`) mà không bao giờ dùng dữ liệu Hold-Out để train!
 
+### Mốc 2 — Pha 2 Hoàn tất Sinh Dữ Liệu Đối Chứng Paired Counterfactual Đa Họ LLM (0% Data Leakage)
+- **Tiếng Anh (`english_v3` — nguồn `backend/data/counterfactual_v4/aug_en_v3_summary.json`):**
+  - 3 họ LLM hoàn toàn tách biệt với Hold-Out: `unsloth/gemma-2-2b-it` (`1.200/1.200`), `unsloth/Llama-3.2-3B-Instruct` (`1.200/1.200`), `tiiuae/Falcon3-3B-Instruct` (`1.200/1.200`) -> **`3.600/3.600` (`100.00%`)**.
+  - Kiểm tra chống rò rỉ SHA-256 sang `english_v2_test.csv`: **`0` trùng lặp** (`train` & `val`).
+  - `english_v3_train.csv`: **`12.600` mẫu** (`4.800` Human + `4.800` AI gốc + `2.400` Paired Human->AI Rewrite + `600` AI Paraphrase; tổng `sample_weight` cân bằng tuyệt đối `6.000 : 6.000`).
+  - `english_v3_val_ext.csv`: **`1.800` mẫu** (`1.200` Seen Val + `600` Cross-Family Counterfactual Val).
+- **Tiếng Việt (`vietnamese_v4` — nguồn `backend/data/counterfactual_v4/aug_vi_v4_summary.json`):**
+  - 3 họ LLM tách biệt Hold-Out: `unsloth/gemma-2-2b-it` (`2.774/2.775`), `unsloth/Llama-3.2-3B-Instruct` (`1.942/1.942`), `tiiuae/Falcon3-3B-Instruct` (`822/833`) -> **`5.538/5.550` (`99.78%`)**.
+  - Kiểm tra chống rò rỉ SHA-256 sang `vietnamese_v3_test.csv`: **`0` trùng lặp** (`train` & `val`).
+  - `vietnamese_v4_train.csv`: **`15.091` mẫu** (`5.250` Human + `5.250` AI gốc + `4.195` Paired Human->AI Rewrite phủ đủ 13 thể loại + `396` AI Paraphrase; tổng `sample_weight` cân bằng tuyệt đối `7.767 : 7.767`).
+  - `vietnamese_v4_val_ext.csv`: **`3.197` mẫu** (`2.250` Seen Val + `947` Cross-Family Counterfactual Val).
+
 *(Các vòng lặp huấn luyện & kiểm toán v4.0, v4.1... sẽ được cập nhật trực tiếp ngay khi hoàn tất.)*
