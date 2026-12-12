@@ -23,25 +23,49 @@ import torch.nn as nn
 from transformers import AutoModel, AutoConfig
 
 
+def _find_local_hf_snapshot(pretrained_name: str) -> Optional[str]:
+    """Tìm snapshot cục bộ trong ~/.cache/huggingface/hub khi repo chuyển sang gated/offline."""
+    import os
+    from pathlib import Path
+
+    if os.path.isdir(pretrained_name):
+        return pretrained_name
+    if "/" not in pretrained_name:
+        return None
+    hub_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{pretrained_name.replace('/', '--')}" / "snapshots"
+    if not hub_dir.is_dir():
+        return None
+    for snap in sorted(hub_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        if (snap / "config.json").is_file():
+            return str(snap)
+    return None
+
+
 def _load_hf_config_and_backbone(pretrained_name: str, init_pretrained: bool = True):
     """
     Nạp AutoConfig & AutoModel ưu tiên cache cục bộ (offline-ready, tăng tốc khởi động):
     - Khi `init_pretrained=False` (dùng khi suy luận nạp thẳng checkpoint `*_best.pt`):
       chỉ khởi tạo kiến trúc từ config mà không đọc thừa trọng số gốc từ HuggingFace Hub.
     """
+    resolved = pretrained_name
     try:
-        config = AutoConfig.from_pretrained(pretrained_name, local_files_only=True)
+        config = AutoConfig.from_pretrained(resolved, local_files_only=True)
     except Exception:
-        config = AutoConfig.from_pretrained(pretrained_name)
+        snap = _find_local_hf_snapshot(pretrained_name)
+        if snap is not None:
+            resolved = snap
+            config = AutoConfig.from_pretrained(resolved, local_files_only=True)
+        else:
+            config = AutoConfig.from_pretrained(resolved)
 
     if not init_pretrained:
         backbone = AutoModel.from_config(config)
         return config, backbone
 
     try:
-        backbone = AutoModel.from_pretrained(pretrained_name, config=config, local_files_only=True)
+        backbone = AutoModel.from_pretrained(resolved, config=config, local_files_only=True)
     except Exception:
-        backbone = AutoModel.from_pretrained(pretrained_name, config=config)
+        backbone = AutoModel.from_pretrained(resolved, config=config)
     return config, backbone
 
 

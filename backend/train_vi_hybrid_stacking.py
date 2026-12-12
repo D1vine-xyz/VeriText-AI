@@ -898,11 +898,19 @@ def main() -> None:
         val_logit_pho = pho_logits_map["val"]
         test_logit_pho = pho_logits_map.get("test")
 
-        # Giai đoạn B: XLM-RoBERTa base (SentencePiece, 512 tokens, KHÔNG PyVi)
+        # Giai đoạn B: XLM-RoBERTa / ViSoBERT (SentencePiece, 512 tokens, KHÔNG PyVi)
+        xlmr_hf_name = "xlm-roberta-base"
+        xlmr_meta_json = os.path.join(models_dir, "xlmr_vi_v4_test_results.json")
+        if os.path.exists(xlmr_meta_json):
+            try:
+                with open(xlmr_meta_json, "r", encoding="utf-8") as mf:
+                    xlmr_hf_name = str(json.load(mf).get("pretrained_name") or xlmr_hf_name)
+            except Exception:
+                pass
         xlmr_logits_map = extract_plm_logits_sequential(
             model_type="xlmr",
             ckpt_path=xlmr_ckpt,
-            hf_name="xlm-roberta-base",
+            hf_name=xlmr_hf_name,
             local_tokenizer_dir=os.path.join(models_dir, "tokenizer_xlmr_vi"),
             text_splits=text_splits,
             max_length=512,

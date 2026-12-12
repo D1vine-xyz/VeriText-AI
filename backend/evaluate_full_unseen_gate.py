@@ -502,6 +502,19 @@ def _load_xlmr_vi_model(
     else:
         state_dict = ckpt
 
+    # Tự nhận diện pretrained_name (vd: uitnlp/visobert) từ báo cáo v4 hoặc kích thước vocab embedding
+    meta_json = ckpt_path.parent / "xlmr_vi_v4_test_results.json"
+    if pretrained_name == "xlm-roberta-base" and meta_json.is_file():
+        try:
+            pretrained_name = str(json.loads(meta_json.read_text(encoding="utf-8")).get("pretrained_name") or pretrained_name)
+        except Exception:
+            pass
+    if pretrained_name == "xlm-roberta-base":
+        for k, v in state_dict.items():
+            if k.endswith("embeddings.word_embeddings.weight") and hasattr(v, "shape") and int(v.shape[0]) == 15004:
+                pretrained_name = "uitnlp/visobert"
+                break
+
     # 1. Thử qua build_model nếu backend/models.py đã hỗ trợ 'xlmr'
     try:
         model = build_model("xlmr", pretrained_name=pretrained_name, init_pretrained=False)
