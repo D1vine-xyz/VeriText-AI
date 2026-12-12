@@ -18,12 +18,14 @@ Tuân thủ tuyệt đối Rule `.agents/rules/ml-unseen-gate.md`:
 
 import argparse
 import gc
+import hashlib
 import inspect
 import json
 import os
 import sys
 import time
 from contextlib import nullcontext
+from io import StringIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -74,7 +76,24 @@ GATE_THRESHOLDS = {
     "unseen_s2_balanced_acc": 0.8400,
 }
 
-UNSEEN_FAMILIES = ("qwen25", "phi35")
+UNSEEN_MODELS = {"qwen25": "Qwen/Qwen2.5-1.5B-Instruct", "phi35": "microsoft/Phi-3.5-mini-instruct"}
+UNSEEN_FAMILIES = tuple(UNSEEN_MODELS)
+BASE_COUNTS = {
+    "english_v2_test": ("en", 600, 600),
+    "vietnamese_v3_test": ("vi", 1126, 1124),
+    "toefl_dataset": ("en", 126, 126),
+}
+
+# Bộ kiểm định đã dùng cho v3 và v4. Khóa theo nội dung, độc lập tên tệp và thư mục.
+BENCHMARK_SHA256 = {
+    "english_v2_test": "9ac2784cc3ffc457742f422fe75c6f0f2403acdad8fcd22ff465078a2354c939",
+    "vietnamese_v3_test": "73de1b25832e377eb5350f3dea319b3312e4303afaf57303146d6e6e5661ed9d",
+    "toefl_dataset": "d020cb1fea06e4db9aaff142103e2b34411fb35bed7ef2ff1b8876d84b687718",
+    "en_test_holdout_qwen25": "dc3639a8c4cf49e0c08a4eb8f2fca43c7488194791c9026a1565b6d7e91072d9",
+    "en_test_holdout_phi35": "0511418dfbf9e8d454c80b282f87b3dbc638c7f29be37aec31091e9078aaae71",
+    "vi_test_holdout_qwen25": "ca282f2a61c3fad6d51cc875ab14c8a7a59778e66ee3f38a9c5121a02057c6a9",
+    "vi_test_holdout_phi35": "11cc9d3c2bfe8ad17ad1bd5377f14c2cc8306755fcee2fbf330ea70267988637",
+}
 
 
 # ==============================================================================
@@ -245,49 +264,36 @@ def compute_binary_metrics(
 
 
 # ==============================================================================
-# 2. NẠP DỮ LIỆU & PHÂN GIẢI SCHEMA HOLDOUT LINH HOẠT
+# 2. XÁC MINH ĐÚNG BỘ KIỂM ĐỊNH ĐÃ ĐÓNG BĂNG
 # ==============================================================================
 
 
-def _extract_group_series(df: pd.DataFrame, default_group: str = "unknown") -> pd.Series:
-    for col in ("domain", "genre", "group", "category", "prompt_question", "source"):
-        if col in df.columns:
-            ser = df[col].fillna(default_group).astype(str).str.strip()
-            ser = ser.replace("", default_group)
-            return ser
-    return pd.Series([default_group] * len(df), index=df.index)
+def _read_benchmark_csv(path: Path, key: str) -> pd.DataFrame:
+    # Đọc đúng một lần, chuẩn hóa BOM và CRLF/LF để dùng được trên Windows lẫn Linux.
+    raw = path.read_text(encoding="utf-8-sig")
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    if digest != BENCHMARK_SHA256[key]:
+        raise ValueError(f"{path}: SHA-256 khác bộ kiểm định đã đóng băng ({key}).")
+    return pd.read_csv(StringIO(raw), dtype=str, keep_default_na=False)
 
 
 def load_base_dataset(csv_path: Path, lang: str, name: str) -> pd.DataFrame:
-    """Nạp 100% tập dữ liệu kiểm định chuẩn gốc (không lấy mẫu con)."""
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Không tìm thấy tệp dữ liệu {name}: {csv_path}")
-    df = pd.read_csv(csv_path)
-    if "text" not in df.columns or "label" not in df.columns:
-        raise ValueError(f"Tệp {csv_path} thiếu cột 'text' hoặc 'label'.")
-    out = pd.DataFrame({
-        "text": df["text"].fillna("").astype(str).str.strip(),
+    """Chỉ nhận đủ tập Test gốc, đúng ngôn ngữ và phân bố nhãn."""
+    df = _read_benchmark_csv(csv_path, name)
+    expected_lang, n_human, n_ai = BASE_COUNTS[name]
+    if lang != expected_lang or df["label"].value_counts().to_dict() != {"0": n_human, "1": n_ai}:
+        raise ValueError(f"{csv_path}: cần {expected_lang} với {n_human} Human + {n_ai} AI.")
+    text = df["text"].str.strip()
+    if text.eq("").any() or text.duplicated().any():
+        raise ValueError(f"{csv_path}: văn bản gốc rỗng hoặc trùng.")
+    group = {"english_v2_test": "domain", "vietnamese_v3_test": "genre", "toefl_dataset": "prompt_question"}[name]
+    return pd.DataFrame({
+        "text": text,
         "label": df["label"].astype(int),
-        "group": _extract_group_series(df, default_group=name),
-        "source": df["source"].fillna("").astype(str) if "source" in df.columns else "",
+        "group": df[group].str.strip(),
+        "source": df["source"],
         "language": lang,
     })
-    if "id" in df.columns:
-        out["id"] = df["id"]
-    return out
-
-
-def _classify_scenario_value(val: str) -> Optional[str]:
-    v = str(val or "").strip().lower()
-    if not v:
-        return None
-    if "baseline" in v or "orig" in v:
-        return None
-    if "paraphrase" in v or "s1" in v or "scenario_1" in v or "ai_to_ai" in v:
-        return "scenario_1"
-    if "rewrite" in v or "s2" in v or "scenario_2" in v or "human_to_ai" in v:
-        return "scenario_2"
-    return None
 
 
 def parse_holdout_csv(
@@ -296,111 +302,59 @@ def parse_holdout_csv(
     lang: str,
     family: str,
 ) -> Dict[str, Any]:
-    """
-    Phân giải linh hoạt nhiều định dạng CSV Hold-Out cho Kịch bản 1 (AI->Paraphrase)
-    và Kịch bản 2 (Human->Rewrite), giữ lại thông tin miền/thể loại để phân tích lỗi.
-    """
-    df = pd.read_csv(csv_path)
+    """Ghép từng đầu ra với đúng mẫu gốc. Không lọc theo chất lượng của LLM."""
+    df = _read_benchmark_csv(csv_path, f"{lang}_test_holdout_{family}")
+    group = {"en": "domain", "vi": "genre"}[lang]
+    required = {"row_idx", "orig_label", "orig_text", group, "source", "mode", "rewritten_text", "llm_model", "gen_ok"}
+    missing = required.difference(df.columns)
+    if missing:
+        raise ValueError(f"{csv_path}: thiếu các cột {sorted(missing)}.")
+    if len(df) != len(base_df) or set(df["row_idx"]) != set(map(str, range(len(base_df)))):
+        raise ValueError(f"{csv_path}: cần đúng một row_idx cho từng mẫu gốc ({len(base_df)} dòng).")
+    base = base_df.iloc[df["row_idx"].astype(int)].reset_index(drop=True)
+    is_s1 = base["label"].eq(1)
+    expected = {
+        "orig_label": base["label"].astype(str),
+        "orig_text": base["text"],
+        group: base["group"],
+        "source": base["source"],
+        "mode": np.where(is_s1, "paraphrase_ai", "rewrite_human"),
+        "llm_model": UNSEEN_MODELS[family],
+    }
+    for col, values in expected.items():
+        if not df[col].str.strip().eq(values).all():
+            raise ValueError(f"{csv_path}: {col} không khớp với tập gốc hoặc họ LLM.")
+    text = df["rewritten_text"].str.strip()
+    if text.str.split().str.len().lt(5).any() or text.isin(base["text"]).any() or text.duplicated().any():
+        raise ValueError(f"{csv_path}: đầu ra LLM trống, quá ngắn, trùng bản gốc hoặc lặp.")
+    if not df["gen_ok"].isin(["True", "False"]).all():
+        raise ValueError(f"{csv_path}: giá trị gen_ok không hợp lệ.")
 
-    # Xác định cột văn bản đã viết lại
-    text_col = None
-    for cand in ("rewritten_text", "generated_text", "attack_text", "paraphrased_text", "text"):
-        if cand in df.columns:
-            text_col = cand
-            break
-    if text_col is None:
-        raise ValueError(f"Tệp holdout {csv_path} không có cột văn bản hợp lệ.")
-
-    # Bản đồ khôi phục group từ tập gốc nếu CSV holdout thiếu domain/genre
-    orig_text_to_group: Dict[str, str] = {}
-    if "orig_text" in df.columns or "original_text" in df.columns:
-        orig_text_to_group = dict(zip(base_df["text"].astype(str), base_df["group"].astype(str)))
-
-    id_to_group: Dict[Any, str] = {}
-    if "id" in base_df.columns and "id" in df.columns:
-        id_to_group = dict(zip(base_df["id"], base_df["group"].astype(str)))
-
-    # Xác định cột scenario nếu có
-    scen_col = None
-    for cand in ("scenario", "attack_type", "mode", "task"):
-        if cand in df.columns:
-            scen_col = cand
-            break
-
-    # Xác định cột nhãn gốc
-    orig_label_col = None
-    for cand in ("orig_label", "original_label", "source_label"):
-        if cand in df.columns:
-            orig_label_col = cand
-            break
-
-    use_label_as_orig = False
-    if scen_col is None and orig_label_col is None and "label" in df.columns:
-        uniq = set(df["label"].dropna().astype(int).unique().tolist())
-        if uniq == {0, 1}:
-            use_label_as_orig = True
-
-    s1_rows: List[Dict[str, Any]] = []
-    s2_rows: List[Dict[str, Any]] = []
-    skipped_empty = 0
-
-    groups_series = _extract_group_series(df, default_group="")
-    orig_col = "orig_text" if "orig_text" in df.columns else ("original_text" if "original_text" in df.columns else None)
-
-    for idx, row in df.iterrows():
-        scen: Optional[str] = None
-        if scen_col is not None:
-            scen = _classify_scenario_value(row[scen_col])
-            if scen is None and str(row[scen_col]).strip().lower().startswith("baseline"):
-                continue
-        if scen is None and orig_label_col is not None:
-            try:
-                ol = int(row[orig_label_col])
-                scen = "scenario_1" if ol == 1 else "scenario_2"
-            except Exception:
-                scen = None
-        if scen is None and use_label_as_orig:
-            try:
-                ol = int(row["label"])
-                scen = "scenario_1" if ol == 1 else "scenario_2"
-            except Exception:
-                scen = None
-
-        if scen is None:
-            continue
-
-        txt_raw = row[text_col]
-        txt = "" if pd.isna(txt_raw) else str(txt_raw).strip()
-        if not txt or txt.lower() == "nan" or len(txt.split()) < 5:
-            skipped_empty += 1
-            continue
-
-        grp = str(groups_series.iloc[idx]).strip()
-        if not grp and id_to_group and "id" in df.columns:
-            grp = id_to_group.get(row["id"], "")
-        if not grp and orig_col is not None and orig_text_to_group:
-            grp = orig_text_to_group.get(str(row[orig_col]).strip(), "")
-        if not grp:
-            grp = "unknown"
-
-        rec = {
-            "text": txt,
-            "label": 1,  # Cả S1 (AI Paraphrase) & S2 (Human->Unseen Rewrite) đều là văn bản do LLM sinh
-            "group": grp,
-            "source": f"{family}_{scen}",
-            "language": lang,
-        }
-        if scen == "scenario_1":
-            s1_rows.append(rec)
-        else:
-            s2_rows.append(rec)
-
+    # gen_ok là cờ chất lượng khi sinh. Kể cả đầu ra không đạt bộ lọc vẫn thuộc
+    # mẫu số đã khóa. Ghi nhận riêng các bản chỉ thay đổi khoảng trắng.
+    gen_ok = df["gen_ok"].eq("True")
+    unchanged = text.str.split().str.join(" ").eq(base["text"].str.split().str.join(" "))
+    out = pd.DataFrame({
+        "text": text,
+        "label": 1,
+        "group": base["group"],
+        "source": np.where(is_s1, f"{family}_scenario_1", f"{family}_scenario_2"),
+        "language": lang,
+    })
     return {
         "path": str(csv_path),
-        "total_raw_rows": int(len(df)),
-        "skipped_empty": int(skipped_empty),
-        "s1_df": pd.DataFrame(s1_rows) if s1_rows else pd.DataFrame(columns=["text", "label", "group", "source", "language"]),
-        "s2_df": pd.DataFrame(s2_rows) if s2_rows else pd.DataFrame(columns=["text", "label", "group", "source", "language"]),
+        "total_raw_rows": len(df),
+        "skipped_empty": 0,
+        "generation_quality": {
+            "gen_ok_count": int(gen_ok.sum()),
+            "gen_failed_count": int((~gen_ok).sum()),
+            "s1_gen_failed_count": int((is_s1 & ~gen_ok).sum()),
+            "s2_gen_failed_count": int((~is_s1 & ~gen_ok).sum()),
+            "whitespace_only_changes": int(unchanged.sum()),
+            "all_rows_included": True,
+        },
+        "s1_df": out[is_s1].reset_index(drop=True),
+        "s2_df": out[~is_s1].reset_index(drop=True),
     }
 
 
@@ -1518,15 +1472,18 @@ def main() -> int:
 
     holdout_parsed: Dict[Tuple[str, str], Optional[Dict[str, Any]]] = {}
     missing_holdout_files: List[str] = []
+    verified_hashes = {key: BENCHMARK_SHA256[key] for key in BASE_COUNTS}
     for fam in UNSEEN_FAMILIES:
         for lang, b_df in (("en", en_base_df), ("vi", vi_base_df)):
             fpath = holdout_dir / f"{lang}_test_holdout_{fam}.csv"
             if fpath.exists():
                 parsed = parse_holdout_csv(fpath, b_df, lang=lang, family=fam)
                 holdout_parsed[(fam, lang)] = parsed
+                verified_hashes[fpath.stem] = BENCHMARK_SHA256[fpath.stem]
                 print(
                     f"  [v] Holdout {lang.upper()} / {fam}: S1={len(parsed['s1_df']):,}, "
-                    f"S2={len(parsed['s2_df']):,} (skipped_empty={parsed['skipped_empty']})",
+                    f"S2={len(parsed['s2_df']):,} "
+                    f"(gen_ok=False: {parsed['generation_quality']['gen_failed_count']}, giữ đủ mọi dòng)",
                     flush=True,
                 )
             else:
@@ -1773,7 +1730,9 @@ def main() -> int:
             unseen_results[fam][lang] = {
                 "status": "EVALUATED",
                 "path": parsed["path"],
+                "total_raw_rows": parsed["total_raw_rows"],
                 "skipped_empty": parsed["skipped_empty"],
+                "generation_quality": parsed["generation_quality"],
                 "scenario_1_paraphrase_ai": {
                     "n_samples": s1_only["n_samples"],
                     "recall": s1_only["recall"],
@@ -1826,6 +1785,7 @@ def main() -> int:
         "all_gates_passed": all_gates_passed,
         "evaluated_gates_passed": evaluated_gates_passed,
         "missing_holdout_files": missing_holdout_files,
+        "benchmark_sha256": verified_hashes,
         "gate_thresholds": GATE_THRESHOLDS,
         "gates": gates,
         "pipeline_status": {
