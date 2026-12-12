@@ -677,6 +677,18 @@ def train_en_v4(args: argparse.Namespace) -> None:
     # 3. Khởi tạo Mô hình (dùng chung build_model từ models.py)
     print(f"\n[*] Đang khởi tạo {model_type.upper()} từ models.build_model()...")
     model = build_model(model_type=model_type, dropout_rate=args.dropout_rate, init_pretrained=True)
+    if getattr(args, "freeze_word_embeddings", False):
+        frozen_cnt = 0
+        for n, p in model.named_parameters():
+            if "embeddings.word_embeddings" in n:
+                p.requires_grad = False
+                frozen_cnt += p.numel()
+        print(f"  [*] Đã đóng băng word_embeddings: {frozen_cnt:,} tham số.")
+    if getattr(args, "gradient_checkpointing", False):
+        backbone = getattr(model, model_type, None)
+        if backbone is not None and hasattr(backbone, "gradient_checkpointing_enable"):
+            backbone.gradient_checkpointing_enable()
+            print(f"  [*] Đã bật gradient_checkpointing cho {model_type}.")
     model.to(device)
     total_params = sum(p.numel() for p in model.parameters())
     print(f"  [v] Tổng số tham số: {total_params:,}")
@@ -685,11 +697,11 @@ def train_en_v4(args: argparse.Namespace) -> None:
     no_decay = ["bias", "LayerNorm.weight", "layer_norm.weight", "LayerNorm.bias", "layer_norm.bias"]
     optimizer_grouped_parameters = [
         {
-            "params": [p for n, p in model.named_parameters() if not any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and not any(nd in n for nd in no_decay)],
             "weight_decay": args.weight_decay,
         },
         {
-            "params": [p for n, p in model.named_parameters() if any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and any(nd in n for nd in no_decay)],
             "weight_decay": 0.0,
         },
     ]
@@ -1015,6 +1027,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--log_interval", type=int, default=None, help="Tần suất in log theo số batch")
     parser.add_argument("--fp16", action="store_true", default=True, help="Bật Mixed Precision FP16 trên CUDA")
     parser.add_argument("--no_fp16", action="store_true", default=False, help="Tắt Mixed Precision FP16")
+    parser.add_argument("--gradient_checkpointing", action="store_true", default=False, help="Bật gradient checkpointing tiết kiệm VRAM cho Longformer 1024")
+    parser.add_argument("--freeze_word_embeddings", action="store_true", default=False, help="Đóng băng word_embeddings tiết kiệm VRAM AdamW")
     parser.add_argument("--dry_run", action="store_true", default=False, help="Chế độ kiểm thử nhanh 4 batches")
     return parser.parse_args()
 
