@@ -476,6 +476,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max_val_samples", type=int, default=None, help="Giới hạn mẫu val (debug/smoke test)")
     parser.add_argument("--max_test_samples", type=int, default=None, help="Giới hạn mẫu test (debug/smoke test)")
     parser.add_argument(
+        "--freeze_word_embeddings",
+        action="store_true",
+        help="Đóng băng bảng word_embeddings (tiết kiệm >2.5 GB VRAM cho XLM-RoBERTa trên GPU 4GB và chống overfitting từ hiếm)",
+    )
+    parser.add_argument(
+        "--gradient_checkpointing",
+        action="store_true",
+        help="Bật gradient checkpointing trên backbone Transformer để giảm sâu activation VRAM",
+    )
+    parser.add_argument(
         "--no_init_pretrained",
         action="store_true",
         help="Chỉ khởi tạo kiến trúc từ config (phục vụ kiểm thử CPU nhanh, không dùng để train thật)",
@@ -553,9 +563,13 @@ def main() -> None:
         f"(Seen={n_val_seen:,}, Counterfactual={n_val_cf:,}) | Test: {len(df_test):,} mẫu"
     )
 
-    # 2. Khởi tạo Tokenizer & Pre-tokenize Datasets
+    # 2. Khởi tạo Tokenizer (ưu tiên cache cục bộ offline-first) & Pre-tokenize Datasets
     print(f"[*] Đang nạp Tokenizer: {pretrained_name} ...")
-    tokenizer = AutoTokenizer.from_pretrained(pretrained_name)
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(pretrained_name, local_files_only=True)
+        print("  [v] Đã nạp Tokenizer từ cache cục bộ (offline-first).")
+    except Exception:
+        tokenizer = AutoTokenizer.from_pretrained(pretrained_name)
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1
 
     train_ds = VietnameseV4Dataset(
@@ -583,17 +597,29 @@ def main() -> None:
         dropout_rate=args.dropout,
         init_pretrained=(not args.no_init_pretrained),
     )
+    if args.freeze_word_embeddings:
+        frozen_cnt = 0
+        for name, param in model.named_parameters():
+            if "embeddings.word_embeddings" in name:
+                param.requires_grad = False
+                frozen_cnt += param.numel()
+        print(f"  [*] Đã đóng băng word_embeddings: {frozen_cnt:,} tham số (giảm mạnh VRAM AdamW).")
+    if args.gradient_checkpointing:
+        backbone = getattr(model, "phobert", None) or getattr(model, "xlmr", None)
+        if backbone is not None and hasattr(backbone, "gradient_checkpointing_enable"):
+            backbone.gradient_checkpointing_enable()
+            print("  [*] Đã bật gradient_checkpointing trên backbone Transformer.")
     model.to(device)
 
     # 4. Optimizer (AdamW no-decay bias/LayerNorm), Cosine LR Schedule, Weighted BCE Loss
     no_decay = ["bias", "LayerNorm.weight", "LayerNorm.bias"]
     optimizer_grouped_parameters = [
         {
-            "params": [p for n, p in model.named_parameters() if not any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and not any(nd in n for nd in no_decay)],
             "weight_decay": args.weight_decay,
         },
         {
-            "params": [p for n, p in model.named_parameters() if any(nd in n for nd in no_decay)],
+            "params": [p for n, p in model.named_parameters() if p.requires_grad and any(nd in n for nd in no_decay)],
             "weight_decay": 0.0,
         },
     ]
