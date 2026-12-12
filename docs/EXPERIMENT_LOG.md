@@ -70,4 +70,22 @@ Tài liệu này lưu trữ **100% số liệu thực tế đọc trực tiếp 
   - `vietnamese_v4_train.csv`: **`15.091` mẫu** (`5.250` Human + `5.250` AI gốc + `4.195` Paired Human->AI Rewrite phủ đủ 13 thể loại + `396` AI Paraphrase; tổng `sample_weight` cân bằng tuyệt đối `7.767 : 7.767`).
   - `vietnamese_v4_val_ext.csv`: **`3.197` mẫu** (`2.250` Seen Val + `947` Cross-Family Counterfactual Val).
 
-*(Các vòng lặp huấn luyện & kiểm toán v4.0, v4.1... sẽ được cập nhật trực tiếp ngay khi hoàn tất.)*
+### Mốc 3 — Pha 3 & 4 Hoàn Tất Toàn Bộ Tuyến Tiếng Anh v4 (6/6 Cổng EN PASS Tuyệt Đối) & Vòng Lặp Tự Chữa Lành VI v4.0 -> v4.1 -> v4.2
+- **Nguồn số liệu trực tiếp:** `backend/output/v4_candidate/en_hybrid_stacking_report.json`, `backend/output/v4_candidate/v4_0_vi_preview_gate.json`, `backend/output/v4_candidate/v4_1_en_verified_gate.json`.
+- **Tuyến Tiếng Anh v4 (`BERT v4 + RoBERTa v4 + Longformer 1024 v4 + 21 Zero-Shot/XAI -> hgb_calibrated_d4`, `th=0.660`) — ĐẠT 6/6 CỔNG EN:**
+  | Cổng EN (100% tập Test) | v3 Baseline | **v4.1 Verified** | Trạng thái |
+  | --- | --- | --- | --- |
+  | 1. EN Base (`1.200` mẫu) | Acc `95.00%`, FPR `6.33%` (FAIL) | **Acc `95.67%`, FPR `1.67%`, AUC `98.73%`** | **PASS** |
+  | 3. TOEFL Zero-Shot (`252` mẫu) | Acc `83.33%`, AUC `96.81%` (FAIL) | **Acc `96.83%`, Rec `100.00%`, AUC `99.77%`** | **PASS (`+13.50%`)** |
+  | 4. EN `Qwen2.5` S1 (`600` AI) | Rec `99.50%`, Bal `96.58%` | **Rec `99.83%`, Bal `99.08%`, AUC `99.83%`** | **PASS** |
+  | 5. EN `Qwen2.5` S2 (`600` Human) | Rec `84.17%`, Bal `88.92%` | **Rec `92.67%`, Bal `95.50%`, AUC `99.07%`** | **PASS (`+8.50%`)** |
+  | 8. EN `Phi-3.5` S1 (`600` AI) | Rec `97.50%`, Bal `95.58%` | **Rec `99.83%`, Bal `99.08%`, AUC `99.82%`** | **PASS** |
+  | 9. EN `Phi-3.5` S2 (`600` Human) | Rec `83.67%`, Bal `88.67%` (FAIL) | **Rec `98.67%`, Bal `98.50%`, AUC `99.75%`** | **PASS (`+15.00%`)** |
+- **Tuyến Tiếng Việt v4.0 / v4.1 (Vòng lặp Tự Chữa Lành — 8/11 tổng cổng đã PASS, đang nâng cấp lên v4.2):**
+  - `v4.0` (`PhoBERT v4 + ViSoBERT v4 + 16 ZS/XAI`): kéo `VI Qwen2.5 S2` từ `46.63% -> 81.88%` (`AUC 96.00%`), `VI Phi-3.5 S1` từ `62.19% -> 83.72%` (`AUC 97.65%`), `VI Phi-3.5 S2` từ `24.42% -> 63.77%` (`AUC 94.79%`).
+  - `v4.1c` (`+ PhoBERT v3 Anchor + 21 ZS/XAI + 6 HumanNorm`): đẩy `VI Base` lên **`98.67%`** (`FPR 1.33%`, `AUC 99.83%` — vượt bản v3), nhưng `ViSoBERT` (pretrain mạng xã hội) yếu trên văn ngoại lai (`Phi-3.5 S2 AUC 76.2%`) và dữ liệu huấn luyện v4 mới chỉ có `750` mẫu `Falcon-3` đại diện cho nhóm LLM hướng Anh hóa.
+  - **Hành động nâng cấp v4.2 (đang thực thi song song trên Kaggle T4):**
+    1. Sinh thêm `4.350` mẫu đối chứng đa họ LLM mới không thuộc Hold-Out (`ibm-granite/granite-3.1-2b-instruct`, `HuggingFaceTB/SmolLM2-1.7B-Instruct` / `01-ai/Yi-1.5-6B-Chat`, `tiiuae/Falcon3-3B-Instruct`) phủ sâu các thể loại khó (`VanTho_TruyenThong`, `HocThuat_BachKhoa`, `VanHoc_KinhDien`, `CongNghe_KhoaHoc`, `Sach_TriThuc`, `AI_VanHoc_Truyen`).
+    2. Thay thế `ViSoBERT` bằng **Full Un-frozen `FacebookAI/xlm-roberta-base` (512 tokens)** huấn luyện trên Kaggle T4 16 GB kết hợp tinh chỉnh **`PhoBERT v4.2`** trên RTX 3050 (chọn checkpoint theo `0.4*Seen_AUC + 0.6*CF_vs_Human_AUC`) và đặc trưng **Cross-LM Zero-Shot (`gpt2` EN vs `NlpHUST/gpt2-vietnamese`, `0 MB` VRAM bổ sung)**.
+
+*(Tiếp tục cập nhật sau khi hoàn tất vòng lặp v4.2 và vượt 11/11 cổng thăng hạng.)*
