@@ -71,8 +71,8 @@ def assign_balanced_family_weights(df: pd.DataFrame) -> pd.DataFrame:
     n_seen_ai = int(seen_ai_mask.sum())
 
     if n_seen_ai > 0 and cf_fams:
-        seen_ai_budget = 0.45 * float(n_human)
-        cf_budget_per_fam = (0.55 * float(n_human)) / float(len(cf_fams))
+        seen_ai_budget = 0.30 * float(n_human)
+        cf_budget_per_fam = (0.70 * float(n_human)) / float(len(cf_fams))
         weights[seen_ai_mask.to_numpy()] = seen_ai_budget / float(n_seen_ai)
         for fam in cf_fams:
             fm = (df["_fam"] == fam).to_numpy()

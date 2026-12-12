@@ -72,22 +72,23 @@ merge_cmd = [
 print("[*] Hợp nhất dữ liệu v4.2:", " ".join(merge_cmd), flush=True)
 subprocess.run(merge_cmd, check=True)
 
-# 2. Huấn luyện FULL UN-FROZEN FacebookAI/xlm-roberta-base (512 tokens, 4 epochs, FP16 + grad checkpointing)
+# 2. Huấn luyện FULL UN-FROZEN uitnlp/visobert (512 tokens, 97M params, 195 MB FP16 VRAM, 4 epochs)
+#    trên đủ 5 họ LLM ngoài Hold-Out (Gemma-2, Llama-3.2, Falcon-3, Granite-3.1, SmolLM2)
 train_cmd = [
     sys.executable, "train_vi_v4.py",
     "--model_type", "xlmr",
-    "--pretrained_name", "xlm-roberta-base",
+    "--pretrained_name", "uitnlp/visobert",
     "--train_file", merged_train,
     "--val_file", merged_val,
     "--test_file", test_csv,
     "--output_dir", OUTPUT_DIR,
     "--epochs", "4",
-    "--batch_size", "8",
-    "--grad_accum", "4",
-    "--lr", "2e-5",
+    "--batch_size", "16",
+    "--grad_accum", "2",
+    "--lr", "2.5e-5",
     "--max_length", "512",
     "--label_smoothing", "0.05",
-    "--gradient_checkpointing",
+    "--fp16",
 ]
 print("[*] Huấn luyện XLM-RoBERTa-base v4.2:", " ".join(train_cmd), flush=True)
 res = subprocess.run(train_cmd)
