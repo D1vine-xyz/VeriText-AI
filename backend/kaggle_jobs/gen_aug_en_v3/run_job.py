@@ -34,9 +34,9 @@ CHECKPOINT_EVERY = 200
 MAX_RETRIES = 2
 
 LLM_FAMILIES: List[Dict[str, Any]] = [
-    {"key": "gemma2", "model_name": "unsloth/gemma-2-2b-it", "batch_size": 16, "attn": "eager"},
-    {"key": "llama32", "model_name": "unsloth/Llama-3.2-3B-Instruct", "batch_size": 16, "attn": "sdpa"},
-    {"key": "falcon3", "model_name": "tiiuae/Falcon3-3B-Instruct", "batch_size": 16, "attn": "sdpa"},
+    {"key": "gemma2", "model_name": "unsloth/gemma-2-2b-it", "batch_size": 24, "attn": "eager"},
+    {"key": "llama32", "model_name": "unsloth/Llama-3.2-3B-Instruct", "batch_size": 24, "attn": "sdpa"},
+    {"key": "falcon3", "model_name": "tiiuae/Falcon3-3B-Instruct", "batch_size": 24, "attn": "sdpa"},
 ]
 
 TRAIN_HUMAN_QUOTAS: Dict[str, int] = {
@@ -374,18 +374,19 @@ def generate_for_family(
     if torch.cuda.is_available():
         print(f"[v] VRAM sau khi nạp {fam_key}: {torch.cuda.memory_allocated(0) / (1024 ** 2):.1f} MB", flush=True)
 
-    # Sanity check 1 câu đầu tiên trước vòng lặp lớn
+    # Sanity check 1 câu đầu tiên trước vòng lặp lớn (KHÔNG ghi đè cur_bs!)
     probe_sys, probe_usr = build_en_prompt(tasks[0]["orig_text"], tasks[0]["mode"], tasks[0]["style_idx"], 0)
     probe_prompt = format_chat_prompt(tok, probe_sys, probe_usr, model_name)
-    probe_outs, cur_bs = run_batch_with_oom_backoff(model, tok, [probe_prompt], device, 180, 0.72, 1.08, 1)
-    print(f"    [Sanity {fam_key}] {clean_llm_output(probe_outs[0])[:140]!r}", flush=True)
+    probe_outs, _ = run_batch_with_oom_backoff(model, tok, [probe_prompt], device, 180, 0.72, 1.08, 1)
+    print(f"    [Sanity {fam_key}] bs_start={cur_bs} | {clean_llm_output(probe_outs[0])[:140]!r}", flush=True)
 
     sorted_indices = sorted(range(len(tasks)), key=lambda i: len(tasks[i]["orig_text"]))
     processed = 0
     last_ckpt = 0
 
     try:
-        for start in range(0, len(tasks), cur_bs):
+        start = 0
+        while start < len(tasks):
             batch_idx = sorted_indices[start : start + cur_bs]
             prompts = []
             for t_i in batch_idx:
@@ -393,19 +394,20 @@ def generate_for_family(
                 sys_p, usr_p = build_en_prompt(it["orig_text"], it["mode"], it["style_idx"], retry_attempt=0)
                 prompts.append(format_chat_prompt(tok, sys_p, usr_p, model_name))
 
-            raw_outs, cur_bs = run_batch_with_oom_backoff(model, tok, prompts, device, 360, 0.74, 1.08, cur_bs)
+            raw_outs, cur_bs = run_batch_with_oom_backoff(model, tok, prompts, device, 340, 0.74, 1.08, cur_bs)
             for t_i, raw_out in zip(batch_idx, raw_outs):
                 cleaned = clean_llm_output(raw_out)
                 ok, _ = is_valid_en_generation(cleaned, tasks[t_i]["orig_text"])
                 tasks[t_i]["generated_text"] = cleaned
                 tasks[t_i]["gen_ok"] = ok
 
+            start += len(batch_idx)
             processed += len(batch_idx)
             if processed - last_ckpt >= CHECKPOINT_EVERY or processed == len(tasks):
                 ok_cnt = sum(1 for t in tasks if t.get("gen_ok"))
                 pd.DataFrame(tasks).to_csv(ckpt_path, index=False, encoding="utf-8-sig")
                 last_ckpt = processed
-                print(f"    [{fam_key}] {processed}/{len(tasks)} | gen_ok={ok_cnt} | bs={cur_bs}", flush=True)
+                print(f"    [{fam_key}] {processed}/{len(tasks)} | gen_ok={ok_cnt} | bs={cur_bs} | {time.time() - t_fam:.1f}s", flush=True)
 
         for attempt in range(1, MAX_RETRIES + 1):
             failed = [i for i, t in enumerate(tasks) if not t.get("gen_ok")]
