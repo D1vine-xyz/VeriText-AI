@@ -14,14 +14,13 @@ Tuân thủ tuyệt đối Rule `.agents/rules/ml-unseen-gate.md`:
   + Nạp tuần tự TỪNG mô hình FP16, chạy batch inference (batch_size=16, Longformer=4),
     sau đó giải phóng triệt để (`gc.collect(); torch.cuda.empty_cache()`) trước khi nạp mô hình kế tiếp.
 - Xuất báo cáo JSON sạch (`all_gates_passed`) và bảng phân tích lỗi theo miền/thể loại (`--error_csv`).
+- Chỉ bản v4 dùng đúng ngưỡng đã lưu và đủ 11 cổng mới có thể xác nhận thăng hạng.
 """
 
 import argparse
 import gc
 import hashlib
-import inspect
 import json
-import os
 import sys
 import time
 from contextlib import nullcontext
@@ -42,7 +41,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from transformers import AutoConfig, AutoModel, AutoModelForSequenceClassification, AutoTokenizer
+from transformers import AutoTokenizer
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -56,6 +55,7 @@ if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
 from models import build_model  # noqa: E402
+from zero_shot_features import ZeroShotFeatureExtractor  # noqa: E402
 import text_forensics as tfx  # noqa: E402
 
 try:
@@ -185,8 +185,8 @@ def _split_into_sliding_chunks(
 
 def _aggregate_chunk_probs(probs: np.ndarray, weights: List[int]) -> float:
     """Hợp nhất xác suất đa đoạn giống hệt `backend/inference.py`."""
-    if len(probs) == 0:
-        return 0.5
+    if len(probs) == 0 or len(probs) != len(weights):
+        raise ValueError("Sai số lượng xác suất theo đoạn.")
     if len(probs) == 1:
         return float(probs[0])
     w_arr = np.array(weights[: len(probs)], dtype=np.float64)
@@ -204,8 +204,12 @@ def compute_binary_metrics(
     threshold: float = 0.5,
 ) -> Dict[str, Any]:
     """Tính đầy đủ các chỉ số phân loại nhị phân, FPR/FNR, Balanced Accuracy và AUC."""
-    y_arr = np.asarray(y_true, dtype=int)
+    y_arr = np.asarray(y_true)
     p_arr = np.asarray(y_prob, dtype=float)
+    if y_arr.ndim != 1 or y_arr.shape != p_arr.shape or not np.isin(y_arr, [0, 1]).all():
+        raise ValueError("Nhãn phân loại không hợp lệ hoặc thiếu dự đoán.")
+    if not 0.0 < threshold < 1.0 or not np.all((0.0 <= p_arr) & (p_arr <= 1.0)):
+        raise ValueError("Ngưỡng hoặc xác suất dự đoán không hợp lệ.")
     preds = (p_arr >= threshold).astype(int)
 
     human_mask = y_arr == 0
@@ -219,10 +223,7 @@ def compute_binary_metrics(
     f1 = float(f1_score(y_arr, preds, zero_division=0)) if n_ai > 0 else 0.0
 
     if n_human > 0 and n_ai > 0:
-        try:
-            auc = float(roc_auc_score(y_arr, p_arr))
-        except Exception:
-            auc = 0.5
+        auc = float(roc_auc_score(y_arr, p_arr))
         tn, fp, fn, tp = confusion_matrix(y_arr, preds, labels=[0, 1]).ravel()
     else:
         auc = None
@@ -363,61 +364,15 @@ def parse_holdout_csv(
 # ==============================================================================
 
 
-class _XLMRClassifierWrapper(nn.Module):
-    """Wrapper linh hoạt hỗ trợ checkpoint XLM-R dù lưu theo RoBERTATextClassifier hay HF ForSequenceClassification."""
-
-    def __init__(self, backbone: nn.Module, classifier: nn.Module, backbone_attr: str = "roberta"):
-        super().__init__()
-        setattr(self, backbone_attr, backbone)
-        self._backbone_attr = backbone_attr
-        self.dropout = nn.Dropout(0.1)
-        self.classifier = classifier
-
-    def forward(self, input_ids: torch.Tensor, attention_mask: Optional[torch.Tensor] = None, **kwargs) -> torch.Tensor:
-        backbone = getattr(self, self._backbone_attr)
-        outputs = backbone(input_ids=input_ids, attention_mask=attention_mask)
-        cls_out = outputs.last_hidden_state[:, 0, :]
-        logits = self.classifier(self.dropout(cls_out))
-        if logits.ndim == 2 and logits.shape[-1] == 2:
-            return logits[:, 1] - logits[:, 0]
-        return logits.squeeze(-1)
-
-
-class _HFSeqClsLogitWrapper(nn.Module):
-    """Wrapper chuẩn hóa đầu ra logit 1 chiều từ AutoModelForSequenceClassification."""
-
-    def __init__(self, hf_model: nn.Module):
-        super().__init__()
-        self.hf_model = hf_model
-
-    def forward(self, input_ids: torch.Tensor, attention_mask: Optional[torch.Tensor] = None, **kwargs) -> torch.Tensor:
-        out = self.hf_model(input_ids=input_ids, attention_mask=attention_mask)
-        logits = out.logits
-        if logits.ndim == 2 and logits.shape[-1] == 2:
-            return logits[:, 1] - logits[:, 0]
-        return logits.squeeze(-1)
-
-
-def _load_tokenizer_safe(models_dir: Path, local_subdir: str, hf_name: str):
-    """Nạp tokenizer ưu tiên thư mục mô hình -> output/ chung -> HF cache -> HF Hub."""
-    for base in (models_dir, OUTPUT_DIR):
-        local_dir = base / local_subdir
-        if local_dir.is_dir():
-            try:
-                return AutoTokenizer.from_pretrained(str(local_dir), local_files_only=True)
-            except Exception:
-                pass
-    try:
-        return AutoTokenizer.from_pretrained(hf_name, local_files_only=True)
-    except Exception:
-        return AutoTokenizer.from_pretrained(hf_name)
-
-
-def _load_torch_checkpoint(ckpt_path: Path) -> Any:
-    try:
-        return torch.load(str(ckpt_path), map_location="cpu", weights_only=True)
-    except Exception:
-        return torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+def _load_tokenizer_safe(models_dir: Path, local_subdir: str, hf_name: str, mode: str):
+    # Bản sao v3 chỉ có trọng số. v4 phải dùng đúng tokenizer đã đóng gói.
+    local = models_dir / local_subdir
+    if mode == "v4_candidate" or local.is_dir():
+        return AutoTokenizer.from_pretrained(str(local), local_files_only=True)
+    shared = OUTPUT_DIR / local_subdir
+    if shared.is_dir():
+        return AutoTokenizer.from_pretrained(str(shared), local_files_only=True)
+    return AutoTokenizer.from_pretrained(hf_name, local_files_only=True)
 
 
 def _load_standard_plm(
@@ -425,102 +380,19 @@ def _load_standard_plm(
     ckpt_path: Path,
     device: torch.device,
     use_fp16: bool,
-) -> Optional[nn.Module]:
-    if not ckpt_path.exists():
-        return None
+) -> nn.Module:
+    """Nạp đúng kiến trúc dự án, kể cả XLM-R. Không bỏ qua khóa thiếu hay dư."""
+    if not ckpt_path.is_file():
+        raise FileNotFoundError(ckpt_path)
     model = build_model(model_type, init_pretrained=False)
-    ckpt = _load_torch_checkpoint(ckpt_path)
-    state_dict = ckpt["model_state_dict"] if (isinstance(ckpt, dict) and "model_state_dict" in ckpt) else ckpt
-    model.load_state_dict(state_dict)
+    ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=True)
+    state_dict = ckpt.get("model_state_dict", ckpt.get("state_dict", ckpt))
+    model.load_state_dict(state_dict, strict=True)
     del ckpt, state_dict
     model.eval()
     if use_fp16:
         model = model.half()
     return model.to(device)
-
-
-def _load_xlmr_vi_model(
-    ckpt_path: Path,
-    device: torch.device,
-    use_fp16: bool,
-) -> Tuple[Optional[nn.Module], str]:
-    """Nạp linh hoạt checkpoint `xlmr_vi_best.pt` với nhiều dạng state_dict khả dĩ."""
-    if not ckpt_path.exists():
-        return None, "xlm-roberta-base"
-
-    ckpt = _load_torch_checkpoint(ckpt_path)
-    pretrained_name = "xlm-roberta-base"
-    if isinstance(ckpt, dict):
-        pretrained_name = str(ckpt.get("pretrained_name") or ckpt.get("model_name") or "xlm-roberta-base")
-        state_dict = ckpt.get("model_state_dict") or ckpt.get("state_dict") or ckpt
-    else:
-        state_dict = ckpt
-
-    # Tự nhận diện pretrained_name (vd: uitnlp/visobert) từ báo cáo v4 hoặc kích thước vocab embedding
-    meta_json = ckpt_path.parent / "xlmr_vi_v4_test_results.json"
-    if pretrained_name == "xlm-roberta-base" and meta_json.is_file():
-        try:
-            pretrained_name = str(json.loads(meta_json.read_text(encoding="utf-8")).get("pretrained_name") or pretrained_name)
-        except Exception:
-            pass
-    if pretrained_name == "xlm-roberta-base":
-        for k, v in state_dict.items():
-            if k.endswith("embeddings.word_embeddings.weight") and hasattr(v, "shape") and int(v.shape[0]) == 15004:
-                pretrained_name = "uitnlp/visobert"
-                break
-
-    # 1. Thử qua build_model nếu backend/models.py đã hỗ trợ 'xlmr'
-    try:
-        model = build_model("xlmr", pretrained_name=pretrained_name, init_pretrained=False)
-        model.load_state_dict(state_dict)
-        del ckpt, state_dict
-        model.eval()
-        if use_fp16:
-            model = model.half()
-        return model.to(device), pretrained_name
-    except Exception:
-        pass
-
-    try:
-        cfg = AutoConfig.from_pretrained(pretrained_name, local_files_only=True)
-    except Exception:
-        cfg = AutoConfig.from_pretrained(pretrained_name)
-
-    keys = list(state_dict.keys())
-    has_out_proj = any("classifier.out_proj." in k for k in keys)
-
-    if has_out_proj:
-        num_labels = 2
-        if "classifier.out_proj.weight" in state_dict:
-            num_labels = int(state_dict["classifier.out_proj.weight"].shape[0])
-        cfg.num_labels = num_labels
-        hf_model = AutoModelForSequenceClassification.from_config(cfg)
-        hf_model.load_state_dict(state_dict)
-        model: nn.Module = _HFSeqClsLogitWrapper(hf_model)
-    else:
-        # Phát hiện prefix backbone ('roberta.', 'xlmr.', 'backbone.', 'encoder.')
-        backbone_attr = "roberta"
-        for prefix in ("roberta", "xlmr", "backbone", "encoder", "model"):
-            if any(k.startswith(f"{prefix}.") for k in keys):
-                backbone_attr = prefix
-                break
-
-        out_dim = 1
-        for k in ("classifier.weight", "head.weight", "fc.weight"):
-            if k in state_dict:
-                out_dim = int(state_dict[k].shape[0])
-                break
-
-        backbone = AutoModel.from_config(cfg)
-        cls_head = nn.Linear(cfg.hidden_size, out_dim)
-        model = _XLMRClassifierWrapper(backbone, cls_head, backbone_attr=backbone_attr)
-        model.load_state_dict(state_dict, strict=False)
-
-    del ckpt, state_dict
-    model.eval()
-    if use_fp16:
-        model = model.half()
-    return model.to(device), pretrained_name
 
 
 def run_single_model_on_texts(
@@ -544,6 +416,8 @@ def run_single_model_on_texts(
     Chạy suy luận batch tối ưu cho 1 mô hình duy nhất trên toàn bộ danh sách văn bản.
     Trả về `(probs, scaled_logits)` shape `(len(texts),)`.
     """
+    if batch_size <= 0:
+        raise ValueError("batch_size phải dương.")
     n_docs = len(texts)
     if n_docs == 0:
         return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
@@ -622,6 +496,8 @@ def run_single_model_on_texts(
             with autocast_ctx():
                 logits = model(**kwargs)
             scaled = (logits.float() / safe_temp).cpu().numpy().reshape(-1)
+            if len(scaled) != len(batch_txt) or not np.isfinite(scaled).all():
+                raise ValueError(f"{desc}: số logit sai hoặc logit có NaN/Inf tại batch {start}.")
             probs = 1.0 / (1.0 + np.exp(-np.clip(scaled, -30.0, 30.0)))
             chunk_logits_ordered[start:end] = scaled
             chunk_probs_ordered[start:end] = probs
@@ -660,111 +536,22 @@ def run_single_model_on_texts(
 # ==============================================================================
 
 
-def _import_zeroshot_extractor():
-    """Tìm và nạp lớp ZeroShotFeatureExtractor (nếu đã được tạo trong backend)."""
-    for mod_name in ("zero_shot_features", "backend.zero_shot_features", "text_forensics"):
-        try:
-            mod = __import__(mod_name, fromlist=["ZeroShotFeatureExtractor"])
-            cls = getattr(mod, "ZeroShotFeatureExtractor", None)
-            if cls is not None:
-                return cls, mod_name
-        except Exception:
-            continue
-    return None, None
-
-
 def extract_zeroshot_features_safe(
     texts: List[str],
     lang: str,
     device: torch.device,
     use_fp16: bool,
     batch_size: int,
-) -> Tuple[Optional[np.ndarray], Optional[List[str]], str]:
-    """
-    Trích xuất đặc trưng thống kê Zero-Shot + XAI theo lô và giải phóng VRAM ngay sau đó.
-    Trả về `(matrix [N, F], feature_names_or_None, status_str)`.
-    """
-    if not texts:
-        return np.zeros((0, 0), dtype=np.float64), None, "empty"
-
-    cls, mod_name = _import_zeroshot_extractor()
-    if cls is None:
-        return None, None, "missing_module"
-
-    extractor = None
-    try:
-        sig = inspect.signature(cls.__init__)
-        init_kwargs: Dict[str, Any] = {}
-        if "device" in sig.parameters:
-            init_kwargs["device"] = str(device)
-        if "use_fp16" in sig.parameters:
-            init_kwargs["use_fp16"] = use_fp16
-        if "batch_size" in sig.parameters:
-            init_kwargs["batch_size"] = batch_size
-
-        # Thử truyền lang theo positional hoặc keyword
-        if "lang" in sig.parameters:
-            extractor = cls(lang=lang, **init_kwargs)
-        elif "language" in sig.parameters:
-            extractor = cls(language=lang, **init_kwargs)
-        else:
-            extractor = cls(lang, **init_kwargs)
-
-        feat_names = None
-        for attr in ("feature_names", "FEATURE_NAMES", "get_feature_names"):
-            if hasattr(extractor, attr):
-                val = getattr(extractor, attr)
-                feat_names = list(val()) if callable(val) else list(val)
-                break
-
-        t0 = time.time()
-        rows: Optional[np.ndarray] = None
-
-        if hasattr(extractor, "extract_batch"):
-            eb_sig = inspect.signature(extractor.extract_batch)
-            eb_kw = {"batch_size": batch_size} if "batch_size" in eb_sig.parameters else {}
-            raw = extractor.extract_batch(texts, **eb_kw)
-            if isinstance(raw, pd.DataFrame):
-                feat_names = list(raw.columns)
-                rows = raw.to_numpy(dtype=np.float64)
-            elif isinstance(raw, list) and raw and isinstance(raw[0], dict):
-                if feat_names is None:
-                    feat_names = list(raw[0].keys())
-                rows = np.array([[float(r.get(k, 0.0)) for k in feat_names] for r in raw], dtype=np.float64)
-            else:
-                rows = np.asarray(raw, dtype=np.float64)
-        elif hasattr(extractor, "transform"):
-            raw = extractor.transform(texts)
-            rows = np.asarray(raw, dtype=np.float64)
-        else:
-            extract_fn = getattr(extractor, "extract_features", None) or getattr(extractor, "extract", None)
-            if extract_fn is None:
-                return None, None, "incompatible_api"
-            collected = []
-            for t in texts:
-                v = extract_fn(t)
-                if isinstance(v, dict):
-                    if feat_names is None:
-                        feat_names = list(v.keys())
-                    collected.append([float(v.get(k, 0.0)) for k in feat_names])
-                else:
-                    collected.append(np.asarray(v, dtype=np.float64).reshape(-1))
-            rows = np.asarray(collected, dtype=np.float64)
-
-        rows = np.nan_to_num(rows, nan=0.0, posinf=0.0, neginf=0.0)
-        print(
-            f"    [v] ZeroShotFeatureExtractor({lang}) [{mod_name}]: "
-            f"shape={rows.shape} trong {time.time() - t0:.1f}s",
-            flush=True,
-        )
-        return rows, feat_names, "ok"
-    except Exception as e:
-        print(f"    [!] Lỗi ZeroShotFeatureExtractor({lang}): {e}", flush=True)
-        return None, None, f"error: {type(e).__name__}: {e}"
-    finally:
-        if extractor is not None:
-            del extractor
-        _release_cuda_memory()
+) -> Tuple[np.ndarray, List[str], str]:
+    """Giải phóng mô hình kể cả khi lỗi. Không thay đặc trưng bị lỗi bằng số 0."""
+    t0 = time.time()
+    with ZeroShotFeatureExtractor(lang=lang, device=device, use_fp16=use_fp16) as extractor:
+        names = list(extractor.FEATURE_NAMES)
+        rows = np.asarray(extractor.extract_batch(texts, batch_size=batch_size), dtype=np.float64)
+    if rows.shape != (len(texts), len(names)) or not np.isfinite(rows).all():
+        raise ValueError(f"ZeroShotFeatureExtractor({lang}): ma trận đặc trưng không hợp lệ {rows.shape}.")
+    print(f"    [v] ZeroShotFeatureExtractor({lang}): shape={rows.shape} trong {time.time() - t0:.1f}s", flush=True)
+    return rows, names, "ok"
 
 
 def build_hybrid_feature_matrix(
@@ -884,23 +671,13 @@ def build_hybrid_feature_matrix(
             else:
                 missing_names.append(fname)
 
-        # Nếu tên cột Zero-Shot trong bundle khớp số chiều còn lại với zs_matrix -> ánh xạ theo vị trí
-        if missing_names and zs_matrix is not None and len(missing_names) == zs_matrix.shape[1]:
-            zs_idx = 0
-            cols = []
-            for fname in bundle_feature_names:
-                if fname in col_map:
-                    cols.append(col_map[fname])
-                else:
-                    cols.append(zs_matrix[:, zs_idx])
-                    zs_idx += 1
-            missing_names = []
-
         if missing_names:
             return None, f"missing_features: {missing_names[:5]}"
 
         X = np.column_stack(cols)
-        return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0), "matched_feature_names"
+        if not np.isfinite(X).all():
+            raise ValueError(f"Đặc trưng {lang} chứa NaN/Inf.")
+        return X, "matched_feature_names"
 
     # Không có `feature_names` trong bundle -> ghép theo thứ tự chuẩn
     base_mat = np.column_stack([col_map[k] for k in default_plm_order])
@@ -916,43 +693,123 @@ def build_hybrid_feature_matrix(
 # ==============================================================================
 
 
-def _load_json_if_exists(path: Path) -> Optional[Dict[str, Any]]:
-    if path.exists():
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return None
-    return None
-
-
-def _parse_bundle(path: Path) -> Tuple[Optional[Any], Dict[str, Any]]:
-    """Đọc bundle `.joblib` (hỗ trợ cả dict v4/v4.1 lẫn sklearn estimator thuần v3)."""
-    if not path.exists():
-        return None, {}
+def _parse_bundle(path: Path, lang: str) -> Tuple[Any, Dict[str, Any]]:
+    """Cổng v4 chỉ nhận bundle Hybrid có đủ metadata từ chính tập validation."""
+    if not path.is_file():
+        raise FileNotFoundError(path)
     obj = joblib.load(str(path))
-    if isinstance(obj, dict):
-        pipe = obj.get("pipeline") or obj.get("model") or obj.get("classifier") or obj.get("estimator")
-        temps = obj.get("temperatures") or obj.get("vi_temperatures") or obj.get("en_temperatures") or {}
-        meta = {
-            "feature_names": obj.get("feature_names"),
-            "optimal_threshold": float(obj.get("optimal_threshold", obj.get("threshold", 0.5))),
-            "temperatures": temps,
-            "human_norm_stats": obj.get("human_norm_stats"),
-            "has_phobert_v3_anchor": bool(obj.get("has_phobert_v3_anchor", False)),
-            "use_cross_lm": bool(obj.get("use_cross_lm", False)),
-            "is_dict_bundle": True,
-        }
-        return pipe, meta
-    return obj, {
-        "feature_names": None,
-        "optimal_threshold": 0.5,
-        "temperatures": {},
-        "human_norm_stats": None,
-        "has_phobert_v3_anchor": False,
-        "use_cross_lm": False,
-        "is_dict_bundle": False,
-    }
+    if not isinstance(obj, dict) or not str(obj.get("version", "")).startswith("v4"):
+        raise ValueError(f"{path}: cần bundle Hybrid v4 cho {lang}.")
+    pipe = obj.get("pipeline")
+    names = obj.get("feature_names") or []
+    required = {"en": {"p_bert", "p_roberta", "p_longformer"}, "vi": {"p_phobert", "p_xlmr"}}[lang]
+    if (
+        not callable(getattr(pipe, "predict_proba", None))
+        or getattr(pipe, "n_features_in_", None) != len(names)
+        or len(set(names)) != len(names)
+        or not required.issubset(names)
+        or not set(ZeroShotFeatureExtractor.FEATURE_NAMES).issubset(names)
+        or not np.array_equal(getattr(pipe, "classes_", None), [0, 1])
+    ):
+        raise ValueError(f"{path}: pipeline hoặc đặc trưng Hybrid {lang} không khớp.")
+    if not 0.0 < float(obj.get("optimal_threshold", 0.0)) < 1.0:
+        raise ValueError(f"{path}: thiếu hoặc sai ngưỡng hiệu chuẩn.")
+    return pipe, obj
+
+
+def _load_pipeline(models_dir: Path, lang: str, mode: str) -> Tuple[Any, Dict[str, Any], Dict[str, float], Optional[str]]:
+    """Kiểm tra từng tuyến trước khi nạp PLM, không lấy trọng số bên ngoài bộ đang chấm."""
+    hybrid_path = models_dir / f"{lang}_hybrid_stacking_v4.joblib"
+    is_v4 = mode == "v4_candidate"
+    if mode not in {"v3_baseline", "v4_candidate"}:
+        raise ValueError(f"Chế độ không hợp lệ: {mode}")
+    if lang == "vi" and _ViTokenizer is None:
+        raise RuntimeError("Cần PyVi để đánh giá PhoBERT.")
+
+    if is_v4:
+        pipe, meta = _parse_bundle(hybrid_path, lang)
+        source = hybrid_path.name
+        raw_temps = meta.get("temperatures") or meta.get(f"{lang}_temperatures") or {}
+    else:
+        if hybrid_path.exists():
+            raise ValueError(f"Không dùng bundle {hybrid_path.name} cho v3_baseline.")
+        meta = {"optimal_threshold": 0.5}
+        if lang == "en":
+            source = "stacking_meta_learner.joblib"
+            pipe = joblib.load(str(models_dir / source))
+            if getattr(pipe, "n_features_in_", None) != 3 or not np.array_equal(getattr(pipe, "classes_", None), [0, 1]):
+                raise ValueError("Stacking EN v3 phải nhận đúng 3 xác suất PLM.")
+            raw_temps = json.loads((models_dir / "en_temperature.json").read_text(encoding="utf-8"))["temperatures"]
+        else:
+            pipe, source = None, None
+            temp = json.loads((models_dir / "phobert_temperature.json").read_text(encoding="utf-8"))
+            raw_temps = {"phobert": temp["temperature"]}
+
+    if lang == "en":
+        required = {"bert": "bert", "roberta": "roberta", "longformer": "longformer"}
+    else:
+        required = {"phobert": "phobert"}
+        if is_v4:
+            required["xlmr"] = "xlmr_vi"
+            if meta.get("has_phobert_v3_anchor") or any(
+                "phobert_v3" in f or "v4_v3" in f for f in meta["feature_names"]
+            ):
+                required["phobert_v3"] = "phobert_v3_anchor"
+
+    temps = {}
+    for key, stem in required.items():
+        checkpoint = models_dir / (f"{stem}.pt" if key == "phobert_v3" else f"{stem}_best.pt")
+        if not checkpoint.is_file():
+            raise FileNotFoundError(checkpoint)
+        if is_v4 and key != "phobert_v3":
+            tokenizer = models_dir / f"tokenizer_{stem}"
+            if not tokenizer.is_dir():
+                raise FileNotFoundError(tokenizer)
+        temperature = float(raw_temps.get(key, 0.0))
+        if not np.isfinite(temperature) or temperature < 0.2:
+            raise ValueError(f"Thiếu hoặc sai temperature của {key}.")
+        temps[key] = temperature
+    return pipe, meta, temps, source
+
+
+def _predict_binary(pipe: Any, matrix: np.ndarray) -> np.ndarray:
+    probs = np.asarray(pipe.predict_proba(matrix), dtype=np.float64)
+    if (
+        probs.shape != (len(matrix), 2)
+        or not np.all((0.0 <= probs) & (probs <= 1.0))
+        or not np.allclose(probs.sum(axis=1), 1.0)
+    ):
+        raise ValueError("Stacking trả về xác suất không hợp lệ hoặc thiếu dòng.")
+    return probs[:, 1]
+
+
+def _predict_hybrid(
+    lang: str,
+    texts: List[str],
+    plm_outputs: Dict[str, Tuple[np.ndarray, np.ndarray]],
+    pipe: Any,
+    meta: Dict[str, Any],
+    device: torch.device,
+    use_fp16: bool,
+    batch_size: int,
+) -> np.ndarray:
+    names = meta["feature_names"]
+    zs, zs_names, status = extract_zeroshot_features_safe(texts, lang, device, use_fp16, batch_size)
+    if status != "ok":
+        raise RuntimeError(f"Zero-Shot {lang}: {status}")
+    en_zs, en_zs_names = None, None
+    if lang == "vi" and (meta.get("use_cross_lm") or any(f.startswith(("x_", "en_")) for f in names)):
+        en_zs, en_zs_names, status = extract_zeroshot_features_safe(texts, "en", device, use_fp16, batch_size)
+        if status != "ok":
+            raise RuntimeError(f"Zero-Shot chéo EN: {status}")
+    matrix, alignment = build_hybrid_feature_matrix(
+        lang=lang, plm_outputs=plm_outputs, zs_matrix=zs, zs_names=zs_names,
+        bundle_feature_names=names, human_norm_stats=meta.get("human_norm_stats"),
+        en_zs_matrix=en_zs, en_zs_names=en_zs_names,
+    )
+    if matrix is None or alignment != "matched_feature_names" or matrix.shape != (len(texts), pipe.n_features_in_):
+        raise ValueError(f"Đặc trưng {lang} không khớp bundle: {alignment}.")
+    return _predict_binary(pipe, matrix)
 
 
 def score_english_corpus(
@@ -966,174 +823,59 @@ def score_english_corpus(
     threshold_override: Optional[float],
     skip_zeroshot: bool,
 ) -> Dict[str, Any]:
-    """Chấm điểm tuần tự cho toàn bộ văn bản Tiếng Anh (giải phóng từng model để bảo vệ VRAM)."""
-    print("\n" + "-" * 72, flush=True)
-    print(f"  [PHA EN] Chấm {len(unique_texts):,} văn bản Tiếng Anh độc nhất ({mode})", flush=True)
-    print("-" * 72, flush=True)
-
-    missing_artifacts: List[str] = []
-
-    # 1. Đọc metadata temperatures, weights & stacking bundle
-    en_temp_json = _load_json_if_exists(models_dir / "en_temperature.json") or {}
-    t_map = en_temp_json.get("temperatures", en_temp_json)
-    temps = {
-        "bert": max(0.2, float(t_map.get("bert", 1.0))),
-        "roberta": max(0.2, float(t_map.get("roberta", 1.0))),
-        "longformer": max(0.2, float(t_map.get("longformer", 1.0))),
-    }
-
-    weights_json = _load_json_if_exists(models_dir / "ensemble_weights.json") or {}
-    w_dict = weights_json.get("weights", {})
-    weights = np.array([
-        float(w_dict.get("bert", 1.0 / 3.0)),
-        float(w_dict.get("roberta", 1.0 / 3.0)),
-        float(w_dict.get("longformer", 1.0 / 3.0)),
-    ], dtype=np.float64)
-    if weights.sum() > 0:
-        weights = weights / weights.sum()
-
-    v4_bundle_path = models_dir / "en_hybrid_stacking_v4.joblib"
-    v3_bundle_path = models_dir / "stacking_meta_learner.joblib"
-
-    stacking_pipe, bundle_meta = (None, {})
-    bundle_source = None
-    if mode == "v4_candidate":
-        if v4_bundle_path.exists():
-            stacking_pipe, bundle_meta = _parse_bundle(v4_bundle_path)
-            bundle_source = str(v4_bundle_path.name)
-            for k in ("bert", "roberta", "longformer"):
-                if k in bundle_meta.get("temperatures", {}):
-                    temps[k] = max(0.2, float(bundle_meta["temperatures"][k]))
-        else:
-            missing_artifacts.append("en_hybrid_stacking_v4.joblib")
-            if v3_bundle_path.exists():
-                stacking_pipe, bundle_meta = _parse_bundle(v3_bundle_path)
-                bundle_source = f"{v3_bundle_path.name} (fallback)"
-    else:
-        if v3_bundle_path.exists():
-            stacking_pipe, bundle_meta = _parse_bundle(v3_bundle_path)
-            bundle_source = str(v3_bundle_path.name)
-
-    print(
-        f"  [*] Temperatures EN: BERT={temps['bert']:.4f}, "
-        f"RoBERTa={temps['roberta']:.4f}, Longformer={temps['longformer']:.4f}",
-        flush=True,
-    )
-
-    # 2. Suy luận tuần tự từng PLM Tiếng Anh (mỗi lần chỉ 1 model trên GPU)
+    """Chấm điểm tuần tự toàn bộ tuyến EN bằng đúng bundle của chế độ yêu cầu."""
+    print(f"\n  [PHA EN] Chấm {len(unique_texts):,} văn bản Tiếng Anh độc nhất ({mode})", flush=True)
+    is_v4 = mode == "v4_candidate"
+    if is_v4 and skip_zeroshot:
+        raise ValueError("Cổng v4 yêu cầu đặc trưng Zero-Shot.")
+    pipe, meta, temps, source = _load_pipeline(models_dir, "en", mode)
+    weights = meta.get("plm_only_weights")
+    if not weights:
+        weights = json.loads((models_dir / "ensemble_weights.json").read_text(encoding="utf-8"))["weights"]
     plm_specs = [
-        ("bert", "bert_best.pt", "tokenizer_bert", "bert-base-uncased", 512, batch_size, True, False),
-        ("roberta", "roberta_best.pt", "tokenizer_roberta", "roberta-base", 512, batch_size, False, False),
-        ("longformer", "longformer_best.pt", "tokenizer_longformer", "allenai/longformer-base-4096", 1024, longformer_batch_size, False, True),
+        ("bert", "bert-base-uncased", 512, batch_size),
+        ("roberta", "roberta-base", 512, batch_size),
+        ("longformer", "allenai/longformer-base-4096", 1024, longformer_batch_size),
     ]
-
-    plm_outputs: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
-    loaded_models: List[str] = []
-
-    for mtype, ckpt_name, tok_dir, hf_name, max_len, bs, use_tti, use_ga in plm_specs:
-        ckpt_path = models_dir / ckpt_name
-        if not ckpt_path.exists():
-            missing_artifacts.append(ckpt_name)
-            plm_outputs[mtype] = (
-                np.full(len(unique_texts), 0.5, dtype=np.float64),
-                np.zeros(len(unique_texts), dtype=np.float64),
-            )
-            print(f"    [!] Thiếu checkpoint {ckpt_path}, gán mặc định P=0.5.", flush=True)
-            continue
-
-        model = _load_standard_plm(mtype, ckpt_path, device=device, use_fp16=use_fp16)
-        tokenizer = _load_tokenizer_safe(models_dir, tok_dir, hf_name)
-        loaded_models.append(mtype)
-        probs, logits = run_single_model_on_texts(
-            model=model,
-            tokenizer=tokenizer,
-            texts=unique_texts,
-            device=device,
-            use_fp16=use_fp16,
-            max_length=max_len,
-            batch_size=bs,
-            temperature=temps[mtype],
-            use_token_type_ids=use_tti,
-            use_global_attention=use_ga,
-            chunk_words=680 if mtype != "longformer" else 680,
-            overlap_words=80,
-            max_chunks=12,
-            segment_pyvi=False,
-            desc=f"EN-{mtype.upper()}",
+    outputs = {}
+    for name, hf_name, max_len, bs in plm_specs:
+        tokenizer = _load_tokenizer_safe(models_dir, f"tokenizer_{name}", hf_name, mode)
+        model = _load_standard_plm(name, models_dir / f"{name}_best.pt", device, use_fp16)
+        outputs[name] = run_single_model_on_texts(
+            model=model, tokenizer=tokenizer, texts=unique_texts, device=device, use_fp16=use_fp16,
+            max_length=max_len, batch_size=bs, temperature=temps[name],
+            use_token_type_ids=name == "bert", use_global_attention=name == "longformer",
+            chunk_words=680, overlap_words=80, max_chunks=12, desc=f"EN-{name.upper()}",
         )
-        plm_outputs[mtype] = (probs, logits)
         del model, tokenizer
         _release_cuda_memory()
 
-    # 3. Tính xác suất Weighted Soft Voting & Hybrid Stacking
-    pb = plm_outputs["bert"][0]
-    pr = plm_outputs["roberta"][0]
-    pl = plm_outputs["longformer"][0]
-    p_weighted = weights[0] * pb + weights[1] * pr + weights[2] * pl
-
-    zeroshot_status = "not_requested"
-    strategy = "weighted_voting"
-    final_probs = p_weighted
-    threshold_used = 0.50
-
-    if stacking_pipe is not None:
-        feat_names = bundle_meta.get("feature_names")
-        n_expected = getattr(stacking_pipe, "n_features_in_", None)
-        needs_hybrid = (
-            mode == "v4_candidate"
-            and (bundle_meta.get("is_dict_bundle") or (n_expected is not None and n_expected > 3))
-        )
-
-        if needs_hybrid:
-            zs_matrix, zs_names = None, None
-            if not skip_zeroshot:
-                zs_matrix, zs_names, zeroshot_status = extract_zeroshot_features_safe(
-                    unique_texts, lang="en", device=device, use_fp16=use_fp16, batch_size=batch_size
-                )
-            else:
-                zeroshot_status = "skipped_by_flag"
-
-            X_hyb, align_status = build_hybrid_feature_matrix(
-                lang="en",
-                plm_outputs=plm_outputs,
-                zs_matrix=zs_matrix,
-                zs_names=zs_names,
-                bundle_feature_names=feat_names,
-                human_norm_stats=bundle_meta.get("human_norm_stats"),
-            )
-            if X_hyb is not None and (n_expected is None or X_hyb.shape[1] == n_expected):
-                final_probs = stacking_pipe.predict_proba(X_hyb)[:, 1]
-                strategy = f"hybrid_stacking_v4 ({bundle_source}, {align_status})"
-                threshold_used = float(bundle_meta.get("optimal_threshold", 0.5))
-            else:
-                strategy = f"fallback_weighted_voting (shape/feature mismatch: {align_status}, expected={n_expected})"
-                print(f"    [!] {strategy}", flush=True)
-        else:
-            # v3 Stacking 3 chiều: [p_bert, p_roberta, p_longformer]
-            X_v3 = np.column_stack([pb, pr, pl])
-            final_probs = stacking_pipe.predict_proba(X_v3)[:, 1]
-            strategy = f"stacking_v3 ({bundle_source})"
-            threshold_used = float(bundle_meta.get("optimal_threshold", 0.5))
+    individual = {name: values[0] for name, values in outputs.items()}
+    plm_matrix = np.column_stack(list(individual.values()))
+    w = np.array([weights[name] for name in individual], dtype=np.float64)
+    if not np.isfinite(w).all() or (w < 0).any() or w.sum() <= 0:
+        raise ValueError("Trọng số EN không hợp lệ.")
+    w /= w.sum()
+    if is_v4:
+        final_probs = _predict_hybrid("en", unique_texts, outputs, pipe, meta, device, use_fp16, batch_size)
+        strategy = f"hybrid_stacking_v4 ({source}, matched_feature_names)"
     else:
-        strategy = "fallback_weighted_voting (no stacking joblib)"
-
-    if threshold_override is not None:
-        threshold_used = float(threshold_override)
-
+        final_probs = _predict_binary(pipe, plm_matrix)
+        strategy = f"stacking_v3 ({source})"
+    threshold_used = float(meta["optimal_threshold"] if threshold_override is None else threshold_override)
     print(f"  [v] Chiến lược EN: {strategy} | Threshold={threshold_used:.4f}", flush=True)
-
     return {
         "final_probs": final_probs,
-        "individual_probs": {"bert": pb, "roberta": pr, "longformer": pl},
-        "weighted_probs": p_weighted,
+        "individual_probs": individual,
+        "weighted_probs": plm_matrix @ w,
         "strategy": strategy,
         "threshold": threshold_used,
         "temperatures": temps,
-        "weights": {"bert": float(weights[0]), "roberta": float(weights[1]), "longformer": float(weights[2])},
-        "loaded_models": loaded_models,
-        "missing_artifacts": missing_artifacts,
-        "zeroshot_status": zeroshot_status,
-        "bundle_source": bundle_source,
+        "weights": dict(zip(individual, w.tolist())),
+        "loaded_models": list(outputs),
+        "missing_artifacts": [],
+        "zeroshot_status": "ok" if is_v4 else "not_requested",
+        "bundle_source": source,
     }
 
 
@@ -1147,224 +889,51 @@ def score_vietnamese_corpus(
     threshold_override: Optional[float],
     skip_zeroshot: bool,
 ) -> Dict[str, Any]:
-    """Chấm điểm tuần tự cho toàn bộ văn bản Tiếng Việt (PhoBERT + XLM-R VI nếu có)."""
-    print("\n" + "-" * 72, flush=True)
-    print(f"  [PHA VI] Chấm {len(unique_texts):,} văn bản Tiếng Việt độc nhất ({mode})", flush=True)
-    print("-" * 72, flush=True)
-
-    missing_artifacts: List[str] = []
-
-    phobert_temp_json = _load_json_if_exists(models_dir / "phobert_temperature.json") or {}
-    phobert_v3_temp_json = _load_json_if_exists(models_dir / "phobert_v3_anchor_temperature.json") or {}
-    xlmr_temp_json = _load_json_if_exists(models_dir / "xlmr_vi_temperature.json") or {}
-    vi_temp_json = _load_json_if_exists(models_dir / "vi_temperature.json") or {}
-    t_map = vi_temp_json.get("temperatures", vi_temp_json)
-    temps = {
-        "phobert": max(0.2, float(t_map.get("phobert", phobert_temp_json.get("temperature", 1.0)))),
-        "phobert_v3": max(0.2, float(t_map.get("phobert_v3", phobert_v3_temp_json.get("temperature", 1.0)))),
-        "xlmr": max(0.2, float(t_map.get("xlmr", xlmr_temp_json.get("temperature", 1.0)))),
-    }
-
-    v4_bundle_path = models_dir / "vi_hybrid_stacking_v4.joblib"
-    stacking_pipe, bundle_meta = (None, {})
-    bundle_source = None
-    if mode == "v4_candidate":
-        if v4_bundle_path.exists():
-            stacking_pipe, bundle_meta = _parse_bundle(v4_bundle_path)
-            bundle_source = str(v4_bundle_path.name)
-            for k in ("phobert", "phobert_v3", "xlmr"):
-                if k in bundle_meta.get("temperatures", {}):
-                    temps[k] = max(0.2, float(bundle_meta["temperatures"][k]))
-        else:
-            missing_artifacts.append("vi_hybrid_stacking_v4.joblib")
-
-    print(
-        f"  [*] Temperatures VI: PhoBERT={temps['phobert']:.4f}, "
-        f"PhoBERT_v3={temps['phobert_v3']:.4f}, XLM-R={temps['xlmr']:.4f}",
-        flush=True,
-    )
-
-    plm_outputs: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
-    loaded_models: List[str] = []
-
-    # 1. PhoBERT base v2 (+ PyVi)
-    phobert_ckpt = models_dir / "phobert_best.pt"
-    if phobert_ckpt.exists():
-        model_pb = _load_standard_plm("phobert", phobert_ckpt, device=device, use_fp16=use_fp16)
-        tok_pb = _load_tokenizer_safe(models_dir, "tokenizer_phobert", "vinai/phobert-base-v2")
-        loaded_models.append("phobert")
-        probs_pb, logits_pb = run_single_model_on_texts(
-            model=model_pb,
-            tokenizer=tok_pb,
-            texts=unique_texts,
-            device=device,
-            use_fp16=use_fp16,
-            max_length=256,
-            batch_size=batch_size,
-            temperature=temps["phobert"],
-            chunk_words=175,
-            overlap_words=30,
-            max_chunks=24,
-            segment_pyvi=True,
-            desc="VI-PhoBERT",
+    """Chấm PhoBERT đơn cho v3, hoặc đúng các nhánh đã khai báo trong bundle VI v4."""
+    print(f"\n  [PHA VI] Chấm {len(unique_texts):,} văn bản Tiếng Việt độc nhất ({mode})", flush=True)
+    is_v4 = mode == "v4_candidate"
+    if is_v4 and skip_zeroshot:
+        raise ValueError("Cổng v4 yêu cầu đặc trưng Zero-Shot.")
+    pipe, meta, temps, source = _load_pipeline(models_dir, "vi", mode)
+    outputs = {}
+    for name in ("phobert", "phobert_v3", "xlmr"):
+        if name not in temps:
+            continue
+        is_xlmr = name == "xlmr"
+        checkpoint = {"phobert": "phobert_best.pt", "phobert_v3": "phobert_v3_anchor.pt", "xlmr": "xlmr_vi_best.pt"}[name]
+        tokenizer = _load_tokenizer_safe(
+            models_dir, "tokenizer_xlmr_vi" if is_xlmr else "tokenizer_phobert",
+            "xlm-roberta-base" if is_xlmr else "vinai/phobert-base-v2", mode,
         )
-        plm_outputs["phobert"] = (probs_pb, logits_pb)
-        del model_pb, tok_pb
+        model = _load_standard_plm("xlmr" if is_xlmr else "phobert", models_dir / checkpoint, device, use_fp16)
+        outputs[name] = run_single_model_on_texts(
+            model=model, tokenizer=tokenizer, texts=unique_texts, device=device, use_fp16=use_fp16,
+            max_length=512 if is_xlmr else 256, batch_size=batch_size, temperature=temps[name],
+            chunk_words=320 if is_xlmr else 175, overlap_words=45 if is_xlmr else 30,
+            max_chunks=16 if is_xlmr else 24, segment_pyvi=not is_xlmr, desc=f"VI-{name}",
+        )
+        del model, tokenizer
         _release_cuda_memory()
+
+    if is_v4:
+        final_probs = _predict_hybrid("vi", unique_texts, outputs, pipe, meta, device, use_fp16, min(batch_size, 8))
+        strategy = f"dual_plm_hybrid_stacking_v4 ({source}, matched_feature_names)"
     else:
-        missing_artifacts.append("phobert_best.pt")
-        plm_outputs["phobert"] = (
-            np.full(len(unique_texts), 0.5, dtype=np.float64),
-            np.zeros(len(unique_texts), dtype=np.float64),
-        )
-        print(f"    [!] Thiếu checkpoint {phobert_ckpt}, gán mặc định P=0.5.", flush=True)
-
-    # 1b. PhoBERT v3 Anchor (nếu bundle v4.1 yêu cầu đặc trưng `p_phobert_v3`)
-    req_feats = bundle_meta.get("feature_names") or []
-    needs_v3_anchor = (
-        mode == "v4_candidate"
-        and (bundle_meta.get("has_phobert_v3_anchor") or any("phobert_v3" in str(f) or "v4_v3" in str(f) for f in req_feats))
-    )
-    if needs_v3_anchor:
-        phobert_v3_ckpt = models_dir / "phobert_v3_anchor.pt"
-        if not phobert_v3_ckpt.exists():
-            phobert_v3_ckpt = OUTPUT_DIR / "backup_v3_stable" / "phobert_best.pt"
-        if phobert_v3_ckpt.exists():
-            model_pb3 = _load_standard_plm("phobert", phobert_v3_ckpt, device=device, use_fp16=use_fp16)
-            tok_pb3 = _load_tokenizer_safe(models_dir, "tokenizer_phobert", "vinai/phobert-base-v2")
-            loaded_models.append("phobert_v3_anchor")
-            probs_pb3, logits_pb3 = run_single_model_on_texts(
-                model=model_pb3,
-                tokenizer=tok_pb3,
-                texts=unique_texts,
-                device=device,
-                use_fp16=use_fp16,
-                max_length=256,
-                batch_size=batch_size,
-                temperature=temps["phobert_v3"],
-                chunk_words=175,
-                overlap_words=30,
-                max_chunks=24,
-                segment_pyvi=True,
-                desc="VI-PhoBERT-v3-Anchor",
-            )
-            plm_outputs["phobert_v3"] = (probs_pb3, logits_pb3)
-            del model_pb3, tok_pb3
-            _release_cuda_memory()
-        else:
-            missing_artifacts.append("phobert_v3_anchor.pt")
-            print(f"    [!] Thiếu checkpoint PhoBERT v3 anchor: {phobert_v3_ckpt}", flush=True)
-
-    # 2. XLM-RoBERTa VI (nếu có trong v4_candidate)
-    xlmr_ckpt = models_dir / "xlmr_vi_best.pt"
-    has_xlmr = xlmr_ckpt.exists()
-    if has_xlmr:
-        model_xr, xlmr_hf_name = _load_xlmr_vi_model(xlmr_ckpt, device=device, use_fp16=use_fp16)
-        tok_xr = _load_tokenizer_safe(models_dir, "tokenizer_xlmr_vi", xlmr_hf_name)
-        loaded_models.append("xlmr")
-        probs_xr, logits_xr = run_single_model_on_texts(
-            model=model_xr,
-            tokenizer=tok_xr,
-            texts=unique_texts,
-            device=device,
-            use_fp16=use_fp16,
-            max_length=512,
-            batch_size=batch_size,
-            temperature=temps["xlmr"],
-            chunk_words=320,
-            overlap_words=45,
-            max_chunks=16,
-            segment_pyvi=False,
-            desc="VI-XLM-RoBERTa",
-        )
-        plm_outputs["xlmr"] = (probs_xr, logits_xr)
-        del model_xr, tok_xr
-        _release_cuda_memory()
-    else:
-        if mode == "v4_candidate":
-            missing_artifacts.append("xlmr_vi_best.pt")
-        plm_outputs["xlmr"] = (
-            plm_outputs["phobert"][0].copy(),
-            plm_outputs["phobert"][1].copy(),
-        )
-
-    # 3. Hợp nhất VI Hybrid Stacking hoặc fallback
-    pp = plm_outputs["phobert"][0]
-    px = plm_outputs["xlmr"][0]
-    zeroshot_status = "not_requested"
-    threshold_used = 0.50
-    final_probs = pp
-    strategy = "phobert_only"
-
-    if mode == "v4_candidate" and stacking_pipe is not None:
-        feat_names = bundle_meta.get("feature_names")
-        n_expected = getattr(stacking_pipe, "n_features_in_", None)
-        zs_matrix, zs_names = None, None
-        en_zs_matrix, en_zs_names = None, None
-        needs_cross_lm = bool(bundle_meta.get("use_cross_lm")) or any(
-            str(f).startswith("x_") or str(f).startswith("en_") for f in (feat_names or [])
-        )
-        if not skip_zeroshot:
-            zs_matrix, zs_names, zeroshot_status = extract_zeroshot_features_safe(
-                unique_texts, lang="vi", device=device, use_fp16=use_fp16, batch_size=min(batch_size, 8)
-            )
-            if needs_cross_lm:
-                en_zs_matrix, en_zs_names, _ = extract_zeroshot_features_safe(
-                    unique_texts, lang="en", device=device, use_fp16=use_fp16, batch_size=min(batch_size, 8)
-                )
-        else:
-            zeroshot_status = "skipped_by_flag"
-
-        X_hyb, align_status = build_hybrid_feature_matrix(
-            lang="vi",
-            plm_outputs=plm_outputs,
-            zs_matrix=zs_matrix,
-            zs_names=zs_names,
-            bundle_feature_names=feat_names,
-            human_norm_stats=bundle_meta.get("human_norm_stats"),
-            en_zs_matrix=en_zs_matrix,
-            en_zs_names=en_zs_names,
-        )
-        if X_hyb is not None and (n_expected is None or X_hyb.shape[1] == n_expected):
-            final_probs = stacking_pipe.predict_proba(X_hyb)[:, 1]
-            prefix = "dual_plm_hybrid_stacking_v4" if has_xlmr else "fallback_phobert_hybrid_stacking_v4"
-            strategy = f"{prefix} ({bundle_source}, {align_status})"
-            threshold_used = float(bundle_meta.get("optimal_threshold", 0.5))
-        else:
-            final_probs = 0.5 * (pp + px) if has_xlmr else pp
-            strategy = (
-                f"fallback_dual_plm_mean (mismatch: {align_status}, expected={n_expected})"
-                if has_xlmr
-                else f"fallback_phobert_only (mismatch: {align_status}, expected={n_expected})"
-            )
-            print(f"    [!] {strategy}", flush=True)
-    elif has_xlmr:
-        final_probs = 0.5 * (pp + px)
-        strategy = "fallback_dual_plm_mean (no vi_hybrid_stacking_v4.joblib)"
-    else:
-        final_probs = pp
-        strategy = "phobert_v3_single_plm" if mode == "v3_baseline" else "fallback_phobert_only"
-
-    if threshold_override is not None:
-        threshold_used = float(threshold_override)
-
+        final_probs = outputs["phobert"][0]
+        strategy = "phobert_v3_single_plm"
+    threshold_used = float(meta["optimal_threshold"] if threshold_override is None else threshold_override)
     print(f"  [v] Chiến lược VI: {strategy} | Threshold={threshold_used:.4f}", flush=True)
-
-    indiv = {"phobert": pp}
-    if has_xlmr:
-        indiv["xlmr"] = px
-
     return {
         "final_probs": final_probs,
-        "individual_probs": indiv,
+        "individual_probs": {name: values[0] for name, values in outputs.items() if name != "phobert_v3"},
         "strategy": strategy,
         "threshold": threshold_used,
         "temperatures": temps,
-        "has_xlmr": has_xlmr,
-        "loaded_models": loaded_models,
-        "missing_artifacts": missing_artifacts,
-        "zeroshot_status": zeroshot_status,
-        "bundle_source": bundle_source,
+        "has_xlmr": "xlmr" in outputs,
+        "loaded_models": ["phobert_v3_anchor" if name == "phobert_v3" else name for name in outputs],
+        "missing_artifacts": [],
+        "zeroshot_status": "ok" if is_v4 else "not_requested",
+        "bundle_source": source,
     }
 
 
@@ -1413,6 +982,20 @@ def build_domain_error_rows(
     return rows
 
 
+def _all_gates_passed(mode: str, gates: Dict[str, Dict[str, Any]], verified_hashes: Dict[str, str]) -> bool:
+    required = {"en_base", "vi_base", "toefl_zero_shot"}
+    required.update(
+        f"{lang}_{family}_{scenario}" for family in UNSEEN_FAMILIES
+        for lang in ("en", "vi") for scenario in ("s1_paraphrase", "s2_rewrite")
+    )
+    return (
+        mode == "v4_candidate"
+        and verified_hashes == BENCHMARK_SHA256
+        and set(gates) == required
+        and all(g["passed"] and g.get("status", "EVALUATED") == "EVALUATED" for g in gates.values())
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Kiểm toán Cổng Thăng Hạng VeriText AI v4 trên 100% Full Test & Unseen Holdout (Qwen2.5 + Phi-3.5)"
@@ -1433,13 +1016,18 @@ def main() -> int:
     parser.add_argument("--threshold_vi", type=float, default=None)
     parser.add_argument("--skip_zeroshot", action="store_true")
     args = parser.parse_args()
+    if args.batch_size <= 0 or args.longformer_batch_size <= 0:
+        parser.error("Kích thước batch phải dương.")
+    if args.mode == "v4_candidate" and (
+        args.skip_zeroshot or args.threshold_en is not None or args.threshold_vi is not None
+    ):
+        parser.error("Cổng v4 cần Zero-Shot và ngưỡng đã lưu trong bundle, không cho ghi đè khi nghiệm thu.")
 
     # Phân giải thư mục models_dir & output
     if args.models_dir:
         models_dir = Path(args.models_dir).resolve()
     elif args.mode == "v3_baseline":
-        backup_dir = OUTPUT_DIR / "backup_v3_stable"
-        models_dir = backup_dir if backup_dir.is_dir() else OUTPUT_DIR
+        models_dir = OUTPUT_DIR / "backup_v3_stable"
     else:
         models_dir = OUTPUT_DIR / "v4_candidate"
 
@@ -1534,8 +1122,8 @@ def main() -> int:
         threshold_override=args.threshold_en,
         skip_zeroshot=args.skip_zeroshot,
     )
-    en_prob_map = dict(zip(en_unique_texts, en_res["final_probs"]))
-    en_indiv_maps = {m: dict(zip(en_unique_texts, arr)) for m, arr in en_res["individual_probs"].items()}
+    en_prob_map = dict(zip(en_unique_texts, en_res["final_probs"], strict=True))
+    en_indiv_maps = {m: dict(zip(en_unique_texts, arr, strict=True)) for m, arr in en_res["individual_probs"].items()}
 
     _release_cuda_memory()
 
@@ -1549,8 +1137,8 @@ def main() -> int:
         threshold_override=args.threshold_vi,
         skip_zeroshot=args.skip_zeroshot,
     )
-    vi_prob_map = dict(zip(vi_unique_texts, vi_res["final_probs"]))
-    vi_indiv_maps = {m: dict(zip(vi_unique_texts, arr)) for m, arr in vi_res["individual_probs"].items()}
+    vi_prob_map = dict(zip(vi_unique_texts, vi_res["final_probs"], strict=True))
+    vi_indiv_maps = {m: dict(zip(vi_unique_texts, arr, strict=True)) for m, arr in vi_res["individual_probs"].items()}
 
     _release_cuda_memory()
     total_eval_sec = round(time.time() - t_start, 2)
@@ -1702,9 +1290,12 @@ def main() -> int:
                     )["auc"] if len(ms2) else None,
                 }
 
-            s1_pass = bool(len(s1_df) > 0 and s1_only["recall"] >= GATE_THRESHOLDS["unseen_s1_recall"])
+            s1_pass = bool(
+                len(s1_df) == int(b_df_ref["label"].eq(1).sum())
+                and s1_only["recall"] >= GATE_THRESHOLDS["unseen_s1_recall"]
+            )
             s2_pass = bool(
-                len(s2_df) > 0
+                len(s2_df) == len(h_df_ref)
                 and s2_only["recall"] >= GATE_THRESHOLDS["unseen_s2_recall"]
                 and s2_bal["balanced_accuracy"] >= GATE_THRESHOLDS["unseen_s2_balanced_acc"]
             )
@@ -1758,7 +1349,7 @@ def main() -> int:
                 "individual_models": indiv_unseen,
             }
 
-    all_gates_passed = all(g["passed"] for g in gates.values())
+    all_gates_passed = _all_gates_passed(args.mode, gates, verified_hashes)
     evaluated_gates = [g for g in gates.values() if g.get("status", "EVALUATED") == "EVALUATED"]
     evaluated_gates_passed = bool(evaluated_gates and all(g["passed"] for g in evaluated_gates))
 
@@ -1774,7 +1365,9 @@ def main() -> int:
         unseen_err = err_df[err_df["scenario"].isin(["s1_paraphrase_ai", "s2_rewrite_human"])].copy()
         if len(unseen_err) > 0:
             unseen_err = unseen_err[unseen_err["n_samples"] >= 5].sort_values(by="recall", ascending=True)
-            worst_domains = unseen_err.head(12).to_dict("records")
+            # pandas chuyển None thành NaN trong cột số khi một nhóm không có mẫu Human.
+            worst = unseen_err.head(12).astype(object)
+            worst_domains = worst.where(worst.notna(), None).to_dict("records")
 
     report = {
         "mode": args.mode,
@@ -1820,7 +1413,7 @@ def main() -> int:
         "error_csv_path": str(out_err_csv),
     }
 
-    out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
 
     # --------------------------------------------------------------------------
     # BƯỚC 4: IN BẢNG TỔNG HỢP PASS / FAIL CỔNG THĂNG HẠNG
@@ -1876,7 +1469,7 @@ def main() -> int:
     print(f"  [v] JSON Báo Cáo : {out_json}", flush=True)
     print(f"  [v] CSV Lỗi Miền : {out_err_csv}", flush=True)
     print("=" * 82, flush=True)
-    return 0
+    return 0 if all_gates_passed or args.mode == "v3_baseline" else 1
 
 
 if __name__ == "__main__":

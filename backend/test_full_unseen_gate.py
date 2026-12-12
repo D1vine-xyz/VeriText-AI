@@ -1,10 +1,15 @@
 """Kiểm thử CPU cho cổng nghiệm thu, không nạp checkpoint hoặc gọi dịch vụ ngoài."""
 
+import io
+import json
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import numpy as np
 import pandas as pd
 
 import evaluate_full_unseen_gate as gate
@@ -81,6 +86,132 @@ class BenchmarkIntegrityTests(unittest.TestCase):
             with self.subTest(case=case), patch.object(gate, "_read_benchmark_csv", return_value=frame):
                 with self.assertRaises(ValueError):
                     gate.parse_holdout_csv(Path("fixture"), base, "en", "qwen25")
+
+
+class PipelineIntegrityTests(unittest.TestCase):
+    def test_only_complete_v4_is_eligible(self):
+        gates = {key: {"passed": True} for key in ("en_base", "vi_base", "toefl_zero_shot")}
+        for lang in ("en", "vi"):
+            for fam in ("qwen25", "phi35"):
+                for scenario in ("s1_paraphrase", "s2_rewrite"):
+                    gates[f"{lang}_{fam}_{scenario}"] = {"passed": True}
+        self.assertEqual(len(gates), 11)
+        hashes = gate.BENCHMARK_SHA256.copy()
+        self.assertTrue(gate._all_gates_passed("v4_candidate", gates, hashes))
+        self.assertFalse(gate._all_gates_passed("v3_baseline", gates, hashes))
+        self.assertFalse(gate._all_gates_passed("v4_candidate", gates, {}))
+        gates["vi_qwen25_s2_rewrite"] = {"passed": False}
+        self.assertFalse(gate._all_gates_passed("v4_candidate", gates, hashes))
+        del gates["vi_qwen25_s2_rewrite"]
+        self.assertFalse(gate._all_gates_passed("v4_candidate", gates, hashes))
+
+    def test_official_cli_rejects_overrides(self):
+        for flags in (["--skip_zeroshot"], ["--threshold_en", "0.2"], ["--threshold_vi", "0.3"], ["--batch_size", "-1"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["gate", *flags]), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    gate.main()
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_v4_does_not_load_legacy_estimator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            models = Path(tmp)
+            (models / "stacking_meta_learner.joblib").touch()
+            with self.assertRaisesRegex(FileNotFoundError, "en_hybrid_stacking_v4"):
+                gate._load_pipeline(models, "en", "v4_candidate")
+            (models / "en_hybrid_stacking_v4.joblib").touch()
+            with patch.object(gate.joblib, "load", return_value=Mock(n_features_in_=3)):
+                with self.assertRaisesRegex(ValueError, "Hybrid v4"):
+                    gate._load_pipeline(models, "en", "v4_candidate")
+            with self.assertRaisesRegex(ValueError, "v3_baseline"):
+                gate._load_pipeline(models, "en", "v3_baseline")
+
+    def test_v4_requires_candidate_anchor_and_tokenizers(self):
+        meta = {
+            "has_phobert_v3_anchor": True,
+            "temperatures": {"phobert": 1.0, "xlmr": 1.0, "phobert_v3": 1.0},
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gate, "_parse_bundle", return_value=(Mock(), meta)):
+            models = Path(tmp)
+            for filename in ("phobert_best.pt", "xlmr_vi_best.pt", "phobert_v3_anchor.pt"):
+                with self.assertRaisesRegex(FileNotFoundError, filename):
+                    gate._load_pipeline(models, "vi", "v4_candidate")
+                (models / filename).touch()
+                if filename.endswith("_best.pt"):
+                    tokenizer = "tokenizer_" + filename.removesuffix("_best.pt")
+                    with self.assertRaisesRegex(FileNotFoundError, tokenizer):
+                        gate._load_pipeline(models, "vi", "v4_candidate")
+                    (models / tokenizer).mkdir()
+            meta["temperatures"]["phobert"] = float("nan")
+            with self.assertRaisesRegex(ValueError, "temperature"):
+                gate._load_pipeline(models, "vi", "v4_candidate")
+
+    def test_v3_vietnamese_ignores_xlmr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            models = Path(tmp)
+            (models / "phobert_best.pt").touch()
+            (models / "xlmr_vi_best.pt").touch()
+            (models / "phobert_temperature.json").write_text('{"temperature": 1.0}', encoding="utf-8")
+            pipe, _, temps, source = gate._load_pipeline(models, "vi", "v3_baseline")
+            self.assertIsNone(pipe)
+            self.assertIsNone(source)
+            self.assertEqual(temps, {"phobert": 1.0})
+
+    def test_feature_order_cannot_hide_unknown_names(self):
+        outputs = {key: (np.array([0.5]), np.array([0.0])) for key in ("bert", "roberta", "longformer")}
+        matrix, status = gate.build_hybrid_feature_matrix(
+            "en", outputs, np.array([[1.0]]), ["curvature"], ["p_bert", "unknown_name"]
+        )
+        self.assertIsNone(matrix)
+        self.assertIn("missing_features", status)
+        with self.assertRaisesRegex(RuntimeError, "missing_module"):
+            with patch.object(gate, "extract_zeroshot_features_safe", return_value=(None, None, "missing_module")):
+                gate._predict_hybrid(
+                    "en", ["fixture"], outputs, Mock(), {"feature_names": ["curvature"]},
+                    gate.torch.device("cpu"), False, 1,
+                )
+
+    def test_reject_incomplete_and_nonfinite_scores(self):
+        for scores in ([0.0], [np.nan, 0.9], [0.1, np.inf], [0.5, 1.5]):
+            with self.subTest(scores=scores), self.assertRaises(ValueError):
+                gate.compute_binary_metrics(np.array([0, 1]), np.array(scores))
+        for probs in ([[0.1, 0.9]], [[0.8, 0.2], [0.4, 0.7]], [[0.1, 0.9], [np.nan, 0.9]]):
+            pipe = Mock()
+            pipe.predict_proba.return_value = probs
+            with self.subTest(probs=probs), self.assertRaises(ValueError):
+                gate._predict_binary(pipe, np.zeros((2, 5)))
+
+    def test_failed_full_run_returns_nonzero_and_writes_strict_json(self):
+        """Kiểm tra ghép báo cáo bằng xác suất hằng, không suy luận hay chọn cấu hình."""
+        if not (gate.DATA_DIR / "unseen_holdout").is_dir():
+            self.skipTest("Thiếu các CSV holdout giữ riêng tại máy.")
+
+        def constant_predictions(unique_texts, **kwargs):
+            return {
+                "final_probs": np.full(len(unique_texts), 0.1), "individual_probs": {},
+                "threshold": 0.5, "strategy": "fixture", "loaded_models": [],
+                "missing_artifacts": [], "zeroshot_status": "fixture", "bundle_source": None,
+                "temperatures": {}, "weights": {}, "has_xlmr": False,
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "fixture.json"
+            args = ["gate", "--device", "cpu", "--output_json", str(out), "--error_csv", str(out.with_suffix(".csv"))]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(gate, "score_english_corpus", side_effect=constant_predictions),
+                patch.object(gate, "score_vietnamese_corpus", side_effect=constant_predictions),
+                patch.object(gate, "_release_cuda_memory"),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(gate.main(), 1)
+            report = json.loads(out.read_text(encoding="utf-8"), parse_constant=self.fail)
+            self.assertFalse(report["all_gates_passed"])
+            self.assertEqual(len(report["gates"]), 11)
+            self.assertEqual(report["benchmark_sha256"], gate.BENCHMARK_SHA256)
+            self.assertIsNone(report["worst_unseen_domains"][0]["mean_prob_human"])
+            vi_phi = report["unseen_holdout"]["phi35"]["vi"]
+            self.assertEqual(vi_phi["total_raw_rows"], 2250)
+            self.assertEqual(vi_phi["generation_quality"]["gen_failed_count"], 70)
 
 
 if __name__ == "__main__":
