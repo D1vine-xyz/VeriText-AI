@@ -819,11 +819,12 @@ def build_hybrid_feature_matrix(
     zs_matrix: Optional[np.ndarray],
     zs_names: Optional[List[str]],
     bundle_feature_names: Optional[List[str]],
+    human_norm_stats: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Optional[np.ndarray], str]:
     """
     Khớp chính xác vector đặc trưng theo `feature_names` của bundle `.joblib`:
-    - EN: `3 probs + 3 scaled logits + mean_p, max_p, min_p, std_p + zero-shot/XAI`
-    - VI: `p_phobert, p_xlmr, logit_phobert, logit_xlmr, mean_p, max_p, abs_diff + zero-shot/XAI`
+    - EN: `3 probs + 3 scaled logits + mean_p, max_p, min_p, std_p + zero-shot/XAI (+ optional HumanNorm)`
+    - VI: `p_phobert, p_xlmr, logit_phobert, logit_xlmr, mean_p, max_p, abs_diff (+ optional phobert_v3 anchor) + zero-shot/XAI (+ optional HumanNorm)`
     """
     col_map: Dict[str, np.ndarray] = {}
 
@@ -876,6 +877,14 @@ def build_hybrid_feature_matrix(
             "min_p": min_p, "prob_min": min_p,
             "abs_diff": abs_diff, "diff_p": abs_diff, "prob_diff": abs_diff,
         })
+        if "phobert_v3" in plm_outputs:
+            pv3, lv3 = plm_outputs["phobert_v3"]
+            col_map.update({
+                "p_phobert_v3": pv3,
+                "logit_phobert_v3": lv3,
+                "diff_v4_v3": pp - pv3,
+                "abs_diff_v4_v3": np.abs(pp - pv3),
+            })
         default_plm_order = [
             "p_phobert", "p_xlmr",
             "logit_phobert", "logit_xlmr",
@@ -889,6 +898,16 @@ def build_hybrid_feature_matrix(
                 col_map[f"zs_{name}"] = zs_matrix[:, j]
         for j in range(zs_matrix.shape[1]):
             col_map[f"zs_{j}"] = zs_matrix[:, j]
+
+        if human_norm_stats is not None and zs_names:
+            try:
+                from zero_shot_features import HUMAN_NORM_FEATURE_NAMES, compute_human_normality_features
+                hn_mat = compute_human_normality_features(zs_matrix, zs_names, human_norm_stats)
+                for j, hname in enumerate(HUMAN_NORM_FEATURE_NAMES):
+                    if j < hn_mat.shape[1]:
+                        col_map[hname] = hn_mat[:, j]
+            except Exception as exc:
+                print(f"    [!] Lỗi tính human_norm_features: {exc}", flush=True)
 
     if bundle_feature_names:
         cols: List[np.ndarray] = []
@@ -942,20 +961,30 @@ def _load_json_if_exists(path: Path) -> Optional[Dict[str, Any]]:
 
 
 def _parse_bundle(path: Path) -> Tuple[Optional[Any], Dict[str, Any]]:
-    """Đọc bundle `.joblib` (hỗ trợ cả dict v4 lẫn sklearn estimator thuần v3)."""
+    """Đọc bundle `.joblib` (hỗ trợ cả dict v4/v4.1 lẫn sklearn estimator thuần v3)."""
     if not path.exists():
         return None, {}
     obj = joblib.load(str(path))
     if isinstance(obj, dict):
         pipe = obj.get("pipeline") or obj.get("model") or obj.get("classifier") or obj.get("estimator")
+        temps = obj.get("temperatures") or obj.get("vi_temperatures") or obj.get("en_temperatures") or {}
         meta = {
             "feature_names": obj.get("feature_names"),
             "optimal_threshold": float(obj.get("optimal_threshold", obj.get("threshold", 0.5))),
-            "temperatures": obj.get("temperatures") or {},
+            "temperatures": temps,
+            "human_norm_stats": obj.get("human_norm_stats"),
+            "has_phobert_v3_anchor": bool(obj.get("has_phobert_v3_anchor", False)),
             "is_dict_bundle": True,
         }
         return pipe, meta
-    return obj, {"feature_names": None, "optimal_threshold": 0.5, "temperatures": {}, "is_dict_bundle": False}
+    return obj, {
+        "feature_names": None,
+        "optimal_threshold": 0.5,
+        "temperatures": {},
+        "human_norm_stats": None,
+        "has_phobert_v3_anchor": False,
+        "is_dict_bundle": False,
+    }
 
 
 def score_english_corpus(
@@ -1102,6 +1131,7 @@ def score_english_corpus(
                 zs_matrix=zs_matrix,
                 zs_names=zs_names,
                 bundle_feature_names=feat_names,
+                human_norm_stats=bundle_meta.get("human_norm_stats"),
             )
             if X_hyb is not None and (n_expected is None or X_hyb.shape[1] == n_expected):
                 final_probs = stacking_pipe.predict_proba(X_hyb)[:, 1]
@@ -1157,11 +1187,13 @@ def score_vietnamese_corpus(
     missing_artifacts: List[str] = []
 
     phobert_temp_json = _load_json_if_exists(models_dir / "phobert_temperature.json") or {}
+    phobert_v3_temp_json = _load_json_if_exists(models_dir / "phobert_v3_anchor_temperature.json") or {}
     xlmr_temp_json = _load_json_if_exists(models_dir / "xlmr_vi_temperature.json") or {}
     vi_temp_json = _load_json_if_exists(models_dir / "vi_temperature.json") or {}
     t_map = vi_temp_json.get("temperatures", vi_temp_json)
     temps = {
         "phobert": max(0.2, float(t_map.get("phobert", phobert_temp_json.get("temperature", 1.0)))),
+        "phobert_v3": max(0.2, float(t_map.get("phobert_v3", phobert_v3_temp_json.get("temperature", 1.0)))),
         "xlmr": max(0.2, float(t_map.get("xlmr", xlmr_temp_json.get("temperature", 1.0)))),
     }
 
@@ -1172,13 +1204,17 @@ def score_vietnamese_corpus(
         if v4_bundle_path.exists():
             stacking_pipe, bundle_meta = _parse_bundle(v4_bundle_path)
             bundle_source = str(v4_bundle_path.name)
-            for k in ("phobert", "xlmr"):
+            for k in ("phobert", "phobert_v3", "xlmr"):
                 if k in bundle_meta.get("temperatures", {}):
                     temps[k] = max(0.2, float(bundle_meta["temperatures"][k]))
         else:
             missing_artifacts.append("vi_hybrid_stacking_v4.joblib")
 
-    print(f"  [*] Temperatures VI: PhoBERT={temps['phobert']:.4f}, XLM-R={temps['xlmr']:.4f}", flush=True)
+    print(
+        f"  [*] Temperatures VI: PhoBERT={temps['phobert']:.4f}, "
+        f"PhoBERT_v3={temps['phobert_v3']:.4f}, XLM-R={temps['xlmr']:.4f}",
+        flush=True,
+    )
 
     plm_outputs: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
     loaded_models: List[str] = []
@@ -1214,6 +1250,42 @@ def score_vietnamese_corpus(
             np.zeros(len(unique_texts), dtype=np.float64),
         )
         print(f"    [!] Thiếu checkpoint {phobert_ckpt}, gán mặc định P=0.5.", flush=True)
+
+    # 1b. PhoBERT v3 Anchor (nếu bundle v4.1 yêu cầu đặc trưng `p_phobert_v3`)
+    req_feats = bundle_meta.get("feature_names") or []
+    needs_v3_anchor = (
+        mode == "v4_candidate"
+        and (bundle_meta.get("has_phobert_v3_anchor") or any("phobert_v3" in str(f) or "v4_v3" in str(f) for f in req_feats))
+    )
+    if needs_v3_anchor:
+        phobert_v3_ckpt = models_dir / "phobert_v3_anchor.pt"
+        if not phobert_v3_ckpt.exists():
+            phobert_v3_ckpt = OUTPUT_DIR / "backup_v3_stable" / "phobert_best.pt"
+        if phobert_v3_ckpt.exists():
+            model_pb3 = _load_standard_plm("phobert", phobert_v3_ckpt, device=device, use_fp16=use_fp16)
+            tok_pb3 = _load_tokenizer_safe(models_dir, "tokenizer_phobert", "vinai/phobert-base-v2")
+            loaded_models.append("phobert_v3_anchor")
+            probs_pb3, logits_pb3 = run_single_model_on_texts(
+                model=model_pb3,
+                tokenizer=tok_pb3,
+                texts=unique_texts,
+                device=device,
+                use_fp16=use_fp16,
+                max_length=256,
+                batch_size=batch_size,
+                temperature=temps["phobert_v3"],
+                chunk_words=175,
+                overlap_words=30,
+                max_chunks=24,
+                segment_pyvi=True,
+                desc="VI-PhoBERT-v3-Anchor",
+            )
+            plm_outputs["phobert_v3"] = (probs_pb3, logits_pb3)
+            del model_pb3, tok_pb3
+            _release_cuda_memory()
+        else:
+            missing_artifacts.append("phobert_v3_anchor.pt")
+            print(f"    [!] Thiếu checkpoint PhoBERT v3 anchor: {phobert_v3_ckpt}", flush=True)
 
     # 2. XLM-RoBERTa VI (nếu có trong v4_candidate)
     xlmr_ckpt = models_dir / "xlmr_vi_best.pt"
@@ -1273,6 +1345,7 @@ def score_vietnamese_corpus(
             zs_matrix=zs_matrix,
             zs_names=zs_names,
             bundle_feature_names=feat_names,
+            human_norm_stats=bundle_meta.get("human_norm_stats"),
         )
         if X_hyb is not None and (n_expected is None or X_hyb.shape[1] == n_expected):
             final_probs = stacking_pipe.predict_proba(X_hyb)[:, 1]

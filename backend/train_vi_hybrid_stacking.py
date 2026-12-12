@@ -42,7 +42,12 @@ import pandas as pd
 import torch
 from scipy.optimize import minimize, minimize_scalar
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    HistGradientBoostingClassifier,
+    RandomForestClassifier,
+    VotingClassifier,
+)
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -58,6 +63,12 @@ from sklearn.preprocessing import StandardScaler
 from transformers import AutoTokenizer
 
 from models import build_model
+import text_forensics as tfx
+from zero_shot_features import (
+    HUMAN_NORM_FEATURE_NAMES,
+    compute_human_normality_features,
+    fit_human_normality_stats,
+)
 
 
 PLM_FEATURE_NAMES: List[str] = [
@@ -68,6 +79,13 @@ PLM_FEATURE_NAMES: List[str] = [
     "mean_p",
     "max_p",
     "abs_diff",
+]
+
+PLM_V3_ANCHOR_EXTRA_NAMES: List[str] = [
+    "p_phobert_v3",
+    "logit_phobert_v3",
+    "min_p",
+    "diff_v4_v3",
 ]
 
 SEEN_AUG_VALUES = {
@@ -138,19 +156,152 @@ def get_counterfactual_mask(df: pd.DataFrame) -> np.ndarray:
     return np.zeros(len(df), dtype=bool)
 
 
+def extract_family_tags(df: pd.DataFrame, y_true: np.ndarray, cf_mask: np.ndarray) -> np.ndarray:
+    """Phân nhóm họ nguồn thuần từ metadata tập Val Ext (KHÔNG có Qwen/Phi): seen_human, seen_ai, gemma2, llama32, falcon3, cf_other."""
+    sources = df["source"].fillna("").astype(str).str.lower().tolist() if "source" in df.columns else [""] * len(df)
+    tags: List[str] = []
+    for y_i, is_cf, src in zip(y_true, cf_mask, sources):
+        if not is_cf:
+            tags.append("seen_human" if int(y_i) == 0 else "seen_ai")
+        elif "gemma2" in src or "gemma" in src:
+            tags.append("gemma2")
+        elif "llama32" in src or "llama" in src:
+            tags.append("llama32")
+        elif "falcon3" in src or "falcon" in src:
+            tags.append("falcon3")
+        else:
+            tags.append("cf_other")
+    return np.array(tags, dtype=object)
+
+
+def compute_family_balanced_weights(
+    y_true: np.ndarray,
+    family_tags: np.ndarray,
+    human_weight_multiplier: float = 1.15,
+) -> np.ndarray:
+    """
+    Cân bằng trọng số mẫu theo họ AI trong Val Ext:
+    - Nhóm Human giữ tổng trọng số `human_weight_multiplier * N_human` để bảo vệ chặt `FPR <= 4%`.
+    - Các họ AI (seen_ai, gemma2, llama32, falcon3, ...) chia đều tổng trọng số `N_human` để họ thiểu số
+      (ví dụ falcon3 = 141 mẫu) có tiếng nói ngang bằng với gemma2 và seen_ai.
+    """
+    y_int = np.asarray(y_true, dtype=np.int64)
+    w = np.ones(len(y_int), dtype=np.float64)
+    human_mask = y_int == 0
+    n_human = int(np.sum(human_mask))
+    if n_human == 0:
+        return w
+
+    w[human_mask] = float(human_weight_multiplier)
+    ai_families = sorted(set(str(t) for t in family_tags[y_int == 1]))
+    if not ai_families:
+        return w
+
+    target_per_family = float(n_human) / float(len(ai_families))
+    for fam in ai_families:
+        m = (y_int == 1) & (family_tags == fam)
+        cnt = int(np.sum(m))
+        if cnt > 0:
+            w[m] = target_per_family / float(cnt)
+    return w
+
+
+def _split_into_sliding_chunks(
+    text: str,
+    chunk_words: int = 175,
+    overlap_words: int = 30,
+    max_chunks: int = 24,
+) -> Tuple[List[str], List[int]]:
+    """Chia văn bản dài thành cửa sổ trượt chồng lấp khớp 100% với `evaluate_full_unseen_gate.py` & `inference.py`."""
+    raw_sents = tfx.split_sentences_smart(text)
+    if not raw_sents:
+        clean = text.strip()
+        return [clean], [max(1, len(clean.split()))]
+
+    norm_sents: List[str] = []
+    for s in raw_sents:
+        sw = s.split()
+        if len(sw) <= chunk_words:
+            norm_sents.append(s)
+        else:
+            step = max(40, chunk_words - overlap_words)
+            for i in range(0, len(sw), step):
+                part = " ".join(sw[i : i + chunk_words]).strip()
+                if part:
+                    norm_sents.append(part)
+
+    chunks: List[str] = []
+    weights: List[int] = []
+    cur_sents: List[str] = []
+    cur_words = 0
+
+    for s in norm_sents:
+        sw_len = len(s.split())
+        if cur_words + sw_len > chunk_words and cur_sents:
+            chunks.append(" ".join(cur_sents).strip())
+            weights.append(max(1, cur_words))
+            if len(chunks) >= max_chunks:
+                break
+            overlap_buf: List[str] = []
+            ov_cnt = 0
+            for prev_s in reversed(cur_sents):
+                pw = len(prev_s.split())
+                if ov_cnt + pw > overlap_words and overlap_buf:
+                    break
+                overlap_buf.insert(0, prev_s)
+                ov_cnt += pw
+                if ov_cnt >= overlap_words:
+                    break
+            cur_sents = overlap_buf + [s]
+            cur_words = ov_cnt + sw_len
+        else:
+            cur_sents.append(s)
+            cur_words += sw_len
+
+    if cur_sents and len(chunks) < max_chunks:
+        chunk_str = " ".join(cur_sents).strip()
+        if not chunks or chunk_str != chunks[-1]:
+            chunks.append(chunk_str)
+            weights.append(max(1, cur_words))
+
+    if not chunks:
+        clean = text.strip()
+        return [clean], [max(1, len(clean.split()))]
+
+    return chunks, weights
+
+
+def _aggregate_chunk_probs(probs: np.ndarray, weights: List[int]) -> float:
+    """Hợp nhất xác suất đa đoạn giống hệt `evaluate_full_unseen_gate.py` & `inference.py`."""
+    if len(probs) == 0:
+        return 0.5
+    if len(probs) == 1:
+        return float(probs[0])
+    w_arr = np.array(weights[: len(probs)], dtype=np.float64)
+    w_arr = w_arr / max(float(w_arr.sum()), 1.0)
+    p_mean = float(np.sum(probs * w_arr))
+    p_peak = float(np.max(probs))
+    if p_peak >= 0.80 and p_mean >= 0.22:
+        return float(0.65 * p_mean + 0.35 * p_peak)
+    return float(p_mean)
+
+
 def build_vi_hybrid_features(
     raw_logit_phobert: np.ndarray,
     raw_logit_xlmr: np.ndarray,
     zs_features: np.ndarray,
     t_phobert: float = 1.0,
     t_xlmr: float = 1.0,
+    raw_logit_phobert_v3: Optional[np.ndarray] = None,
+    t_phobert_v3: float = 1.0,
+    human_norm_features: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """
-    Xây dựng ma trận đặc trưng cho VI Hybrid Stacking Meta-Learner:
-      - 7 đặc trưng Dual-PLM:
-        [p_phobert, p_xlmr, logit_phobert, logit_xlmr, mean_p, max_p, abs_diff]
-      - K đặc trưng thống kê Zero-Shot + XAI từ ZeroShotFeatureExtractor(lang='vi')
-        (hỗ trợ động theo len(ZeroShotFeatureExtractor.FEATURE_NAMES), vd 15 hoặc 16 -> tổng 22 hoặc 23 chiều).
+    Xây dựng ma trận đặc trưng cho VI Hybrid Stacking Meta-Learner v4.1:
+      - 7 đặc trưng Dual-PLM lõi: [p_phobert, p_xlmr, logit_phobert, logit_xlmr, mean_p, max_p, abs_diff]
+      - +4 đặc trưng tùy chọn khi có PhoBERT v3 Anchor: [p_phobert_v3, logit_phobert_v3, min_p, diff_v4_v3]
+      - +K đặc trưng Zero-Shot + XAI từ ZeroShotFeatureExtractor(lang='vi')
+      - +6 đặc trưng khoảng cách dị thường thuần Human (HUMAN_NORM_FEATURE_NAMES, 0% leakage) nếu cung cấp.
     """
     logit_pho = np.clip(
         np.asarray(raw_logit_phobert, dtype=np.float64) / max(float(t_phobert), 0.2),
@@ -178,8 +329,28 @@ def build_vi_hybrid_features(
             f"Không khớp số mẫu giữa Dual-PLM ({len(logit_pho)}) và Zero-Shot features ({zs_arr.shape[0]})."
         )
 
-    plm_matrix = np.column_stack([p_pho, p_xlmr, logit_pho, logit_xlmr, mean_p, max_p, abs_diff])
-    return np.hstack([plm_matrix, zs_arr])
+    blocks = [np.column_stack([p_pho, p_xlmr, logit_pho, logit_xlmr, mean_p, max_p, abs_diff])]
+
+    if raw_logit_phobert_v3 is not None:
+        logit_v3 = np.clip(
+            np.asarray(raw_logit_phobert_v3, dtype=np.float64) / max(float(t_phobert_v3), 0.2),
+            -15.0,
+            15.0,
+        )
+        p_v3 = sigmoid_np(logit_v3)
+        min_p = np.minimum(p_pho, p_xlmr)
+        diff_v4_v3 = p_pho - p_v3
+        blocks.append(np.column_stack([p_v3, logit_v3, min_p, diff_v4_v3]))
+
+    blocks.append(zs_arr)
+
+    if human_norm_features is not None:
+        hn_arr = np.asarray(human_norm_features, dtype=np.float64)
+        if hn_arr.ndim == 1:
+            hn_arr = hn_arr.reshape(1, -1)
+        blocks.append(np.nan_to_num(hn_arr, nan=0.0, posinf=0.0, neginf=0.0))
+
+    return np.hstack(blocks)
 
 
 def compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> float:
@@ -340,15 +511,21 @@ def extract_plm_logits_sequential(
     batch_size: int,
     device: torch.device,
     use_fp16: bool,
+    temperature: float = 1.0,
+    chunk_words: int = 0,
+    overlap_words: int = 30,
+    max_chunks: int = 24,
 ) -> Dict[str, np.ndarray]:
     """
-    Nạp ĐÚNG 1 mô hình PLM lên GPU, trích xuất raw logits cho toàn bộ các split,
+    Nạp ĐÚNG 1 mô hình PLM lên GPU, trích xuất logits cho toàn bộ các split
+    (hỗ trợ sliding-window chunking khớp 100% với `evaluate_full_unseen_gate.py` & `inference.py`),
     sau đó giải phóng sạch VRAM trước khi nạp mô hình tiếp theo (an toàn cho RTX 3050 4GB).
     """
     if not os.path.exists(ckpt_path):
         raise FileNotFoundError(f"Không tìm thấy checkpoint {model_type}: {ckpt_path}")
 
-    print(f"\n[*] [Sequential GPU] Đang nạp {model_type} từ: {ckpt_path}")
+    safe_temp = max(float(temperature), 0.2)
+    print(f"\n[*] [Sequential GPU] Đang nạp {model_type} từ: {ckpt_path} (chunk_words={chunk_words}, T={safe_temp:.4f})")
     t0 = time.time()
     tokenizer = None
     model = None
@@ -381,18 +558,38 @@ def extract_plm_logits_sequential(
                 outputs[split_name] = np.array([], dtype=np.float64)
                 continue
 
-            if use_pyvi and vi_tokenizer is not None:
-                proc_texts = [vi_tokenizer.tokenize(str(t).strip()) if str(t).strip() else "" for t in raw_texts]
-            else:
-                proc_texts = [str(t).strip() for t in raw_texts]
+            flat_chunks: List[str] = []
+            doc_slices: List[Tuple[int, int, List[int]]] = []
 
-            n_texts = len(proc_texts)
-            order = sorted(range(n_texts), key=lambda i: len(proc_texts[i]))
-            ordered = [proc_texts[i] for i in order]
+            for raw_t in raw_texts:
+                clean_t = str(raw_t or "").strip()
+                words_len = len(clean_t.split())
+                if chunk_words > 0 and words_len > chunk_words:
+                    c_list, c_weights = _split_into_sliding_chunks(
+                        clean_t,
+                        chunk_words=chunk_words,
+                        overlap_words=overlap_words,
+                        max_chunks=max_chunks,
+                    )
+                else:
+                    c_list = [clean_t]
+                    c_weights = [max(1, words_len)]
+
+                start_idx = len(flat_chunks)
+                for c in c_list:
+                    if use_pyvi and vi_tokenizer is not None and c:
+                        flat_chunks.append(vi_tokenizer.tokenize(c))
+                    else:
+                        flat_chunks.append(c)
+                doc_slices.append((start_idx, len(flat_chunks), c_weights))
+
+            n_chunks = len(flat_chunks)
+            order = sorted(range(n_chunks), key=lambda i: len(flat_chunks[i]))
+            ordered = [flat_chunks[i] for i in order]
 
             chunks_logits: List[np.ndarray] = []
             with torch.inference_mode():
-                for start in range(0, n_texts, batch_size):
+                for start in range(0, n_chunks, batch_size):
                     batch_texts = ordered[start : start + batch_size]
                     enc = tokenizer(
                         batch_texts,
@@ -408,11 +605,21 @@ def extract_plm_logits_sequential(
                     chunks_logits.append(logits.float().cpu().numpy())
 
             ordered_logits = np.concatenate(chunks_logits).astype(np.float64)
-            restored = np.empty(n_texts, dtype=np.float64)
+            chunk_raw_logits = np.empty(n_chunks, dtype=np.float64)
             for pos, orig_idx in enumerate(order):
-                restored[orig_idx] = ordered_logits[pos]
-            outputs[split_name] = restored
-            print(f"    -> [{split_name}] Trích xuất {n_texts:,} logits ({model_type}) xong.")
+                chunk_raw_logits[orig_idx] = ordered_logits[pos]
+
+            doc_raw_logits = np.empty(len(raw_texts), dtype=np.float64)
+            for d_idx, (s_i, e_i, c_weights) in enumerate(doc_slices):
+                if e_i - s_i == 1:
+                    doc_raw_logits[d_idx] = chunk_raw_logits[s_i]
+                else:
+                    c_probs = sigmoid_np(chunk_raw_logits[s_i:e_i] / safe_temp)
+                    p_doc = np.clip(_aggregate_chunk_probs(c_probs, c_weights), 1e-6, 1.0 - 1e-6)
+                    doc_raw_logits[d_idx] = float(np.log(p_doc / (1.0 - p_doc)) * safe_temp)
+
+            outputs[split_name] = doc_raw_logits
+            print(f"    -> [{split_name}] Trích xuất {len(raw_texts):,} docs / {n_chunks:,} chunks ({model_type}) xong.")
 
         print(f"  [v] Hoàn tất {model_type} trong {time.time() - t0:.1f}s. Đang giải phóng VRAM...")
         return outputs
@@ -481,67 +688,61 @@ def extract_zero_shot_sequential(
         release_gpu_memory()
 
 
-def build_candidate_pipelines(seed: int = 42) -> Dict[str, Pipeline]:
-    """Danh sách các ứng viên Meta-Learner cho Stratified 5-Fold CV."""
+def build_candidate_pipelines(seed: int = 42) -> Dict[str, Tuple[Pipeline, bool]]:
+    """
+    Danh sách ứng viên Meta-Learner cho Stratified 5-Fold CV.
+    Trả về dict `{name: (pipeline, supports_sample_weight)}` để áp dụng Family-Balanced Weighting an toàn.
+    """
+    hgb_base = HistGradientBoostingClassifier(
+        max_iter=200,
+        max_depth=4,
+        learning_rate=0.04,
+        l2_regularization=1.5,
+        min_samples_leaf=18,
+        random_state=seed,
+    )
+    et_base = ExtraTreesClassifier(
+        n_estimators=300,
+        max_depth=14,
+        min_samples_leaf=4,
+        max_features="sqrt",
+        random_state=seed,
+        n_jobs=-1,
+    )
+    rf_base = RandomForestClassifier(
+        n_estimators=250,
+        max_depth=12,
+        min_samples_leaf=4,
+        max_features="sqrt",
+        random_state=seed,
+        n_jobs=-1,
+    )
+    lr_base = LogisticRegression(C=0.5, max_iter=2000, random_state=seed)
+
     return {
-        "logreg_c02": Pipeline(
-            [
-                ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(C=0.2, max_iter=2000, random_state=seed)),
-            ]
-        ),
-        "logreg_c05": Pipeline(
-            [
+        "logreg_c05_fb": (
+            Pipeline([
                 ("imputer", SimpleImputer(strategy="median")),
                 ("scaler", StandardScaler()),
                 ("clf", LogisticRegression(C=0.5, max_iter=2000, random_state=seed)),
-            ]
+            ]),
+            True,
         ),
-        "logreg_c10": Pipeline(
-            [
+        "calibrated_hgb_fb": (
+            Pipeline([
                 ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(C=1.0, max_iter=2000, random_state=seed)),
-            ]
+                ("clf", CalibratedClassifierCV(estimator=hgb_base, method="sigmoid", cv=3)),
+            ]),
+            True,
         ),
-        "logreg_c05_balanced": Pipeline(
-            [
-                ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                ("clf", LogisticRegression(C=0.5, max_iter=2000, class_weight="balanced", random_state=seed)),
-            ]
-        ),
-        "calibrated_mlp": Pipeline(
-            [
-                ("imputer", SimpleImputer(strategy="median")),
-                ("scaler", StandardScaler()),
-                (
-                    "clf",
-                    CalibratedClassifierCV(
-                        estimator=MLPClassifier(
-                            hidden_layer_sizes=(32, 16),
-                            alpha=0.1,
-                            learning_rate_init=1e-3,
-                            max_iter=400,
-                            early_stopping=True,
-                            n_iter_no_change=15,
-                            random_state=seed,
-                        ),
-                        method="sigmoid",
-                        cv=3,
-                    ),
-                ),
-            ]
-        ),
-        "calibrated_hgb": Pipeline(
-            [
+        "calibrated_hgb_raw": (
+            Pipeline([
                 ("imputer", SimpleImputer(strategy="median")),
                 (
                     "clf",
                     CalibratedClassifierCV(
                         estimator=HistGradientBoostingClassifier(
-                            max_iter=150,
+                            max_iter=180,
                             max_depth=3,
                             learning_rate=0.05,
                             l2_regularization=1.0,
@@ -552,7 +753,93 @@ def build_candidate_pipelines(seed: int = 42) -> Dict[str, Pipeline]:
                         cv=3,
                     ),
                 ),
-            ]
+            ]),
+            False,
+        ),
+        "calibrated_et_fb": (
+            Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("clf", CalibratedClassifierCV(estimator=et_base, method="sigmoid", cv=3)),
+            ]),
+            True,
+        ),
+        "calibrated_rf_fb": (
+            Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("clf", CalibratedClassifierCV(estimator=rf_base, method="sigmoid", cv=3)),
+            ]),
+            True,
+        ),
+        "soft_vote_hgb_et_fb": (
+            Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                (
+                    "clf",
+                    VotingClassifier(
+                        estimators=[
+                            ("hgb", HistGradientBoostingClassifier(
+                                max_iter=200, max_depth=4, learning_rate=0.04,
+                                l2_regularization=1.5, min_samples_leaf=18, random_state=seed,
+                            )),
+                            ("et", ExtraTreesClassifier(
+                                n_estimators=300, max_depth=14, min_samples_leaf=4,
+                                max_features="sqrt", random_state=seed, n_jobs=-1,
+                            )),
+                        ],
+                        voting="soft",
+                        weights=[0.55, 0.45],
+                    ),
+                ),
+            ]),
+            True,
+        ),
+        "soft_vote_hgb_et_lr_fb": (
+            Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("scaler", StandardScaler()),
+                (
+                    "clf",
+                    VotingClassifier(
+                        estimators=[
+                            ("hgb", HistGradientBoostingClassifier(
+                                max_iter=200, max_depth=4, learning_rate=0.04,
+                                l2_regularization=1.5, min_samples_leaf=18, random_state=seed,
+                            )),
+                            ("et", ExtraTreesClassifier(
+                                n_estimators=300, max_depth=14, min_samples_leaf=4,
+                                max_features="sqrt", random_state=seed, n_jobs=-1,
+                            )),
+                            ("lr", lr_base),
+                        ],
+                        voting="soft",
+                        weights=[0.45, 0.35, 0.20],
+                    ),
+                ),
+            ]),
+            True,
+        ),
+        "calibrated_mlp": (
+            Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("scaler", StandardScaler()),
+                (
+                    "clf",
+                    CalibratedClassifierCV(
+                        estimator=MLPClassifier(
+                            hidden_layer_sizes=(48, 24),
+                            alpha=0.15,
+                            learning_rate_init=1e-3,
+                            max_iter=400,
+                            early_stopping=True,
+                            n_iter_no_change=15,
+                            random_state=seed,
+                        ),
+                        method="sigmoid",
+                        cv=3,
+                    ),
+                ),
+            ]),
+            False,
         ),
     }
 
@@ -561,13 +848,16 @@ def optimize_threshold_under_fpr_constraint(
     probs: np.ndarray,
     y_true: np.ndarray,
     cf_mask: np.ndarray,
+    family_tags: Optional[np.ndarray] = None,
     max_fpr: float = 0.04,
+    min_seen_acc: float = 0.98,
 ) -> Dict[str, Any]:
     """
     Tìm ngưỡng quyết định `optimal_threshold` trên OOF probabilities sao cho:
-      - Ràng buộc cứng: FPR trên Human gốc Val (`seen_human_mask`) <= `max_fpr` (mặc định 4.0%).
-      - Mục tiêu tối ưu: Tối đa hóa Recall trên Counterfactual AI (`cf_ai_mask`),
-        tie-break bằng `0.5 * seen_f1 + 0.5 * cf_recall`, sau đó `seen_accuracy`, `-seen_fpr`.
+      - Ràng buộc cứng: FPR trên Human gốc Val (`seen_human_mask`) <= `max_fpr`
+        (ưu tiên thêm thỏa `seen_accuracy >= min_seen_acc` để chống suy giảm VI Base).
+      - Mục tiêu tối ưu: Tối đa hóa `min_family_cf_recall` (họ CF yếu nhất như Falcon3 / Llama32)
+        kết hợp `mean_family_cf_recall` và `seen_f1` — ép Meta-Learner tổng quát đồng đều mọi họ LLM!
     """
     y_int = np.asarray(y_true, dtype=np.int64)
     p_arr = np.asarray(probs, dtype=np.float64)
@@ -582,8 +872,13 @@ def optimize_threshold_under_fpr_constraint(
     has_cf_ai = bool(np.any(cf_ai))
     seen_ai = seen & (y_int == 1)
 
-    grid = np.linspace(0.15, 0.85, 701)
+    cf_families: List[str] = []
+    if family_tags is not None and has_cf_ai:
+        cf_families = sorted(set(str(t) for t in family_tags[cf_ai]))
 
+    grid = np.linspace(0.10, 0.90, 801)
+
+    best_strict: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
     best_feasible: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
     best_fallback: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
 
@@ -597,6 +892,18 @@ def optimize_threshold_under_fpr_constraint(
         _, seen_rec, seen_f1, _ = precision_recall_fscore_support(seen_y, seen_p, average="binary", zero_division=0)
 
         cf_recall = float(np.mean(preds[cf_ai] == 1)) if has_cf_ai else float(seen_rec)
+        fam_recalls: Dict[str, float] = {}
+        if cf_families and family_tags is not None:
+            for fam in cf_families:
+                fm = cf_ai & (family_tags == fam)
+                if np.any(fm):
+                    fam_recalls[fam] = float(np.mean(preds[fm] == 1))
+            min_fam_rec = float(min(fam_recalls.values())) if fam_recalls else cf_recall
+            mean_fam_rec = float(np.mean(list(fam_recalls.values()))) if fam_recalls else cf_recall
+        else:
+            min_fam_rec = cf_recall
+            mean_fam_rec = cf_recall
+
         if np.any(cf):
             _, _, cf_f1, _ = precision_recall_fscore_support(
                 y_int[cf], preds[cf], average="binary", zero_division=0
@@ -607,38 +914,45 @@ def optimize_threshold_under_fpr_constraint(
             cf_acc = seen_acc
 
         seen_ai_rec = float(np.mean(preds[seen_ai] == 1)) if np.any(seen_ai) else float(seen_rec)
-        composite = 0.5 * float(seen_f1) + 0.5 * cf_recall
+        composite = 0.45 * min_fam_rec + 0.30 * mean_fam_rec + 0.25 * float(seen_f1)
 
         stats = {
             "threshold": round(float(th), 4),
             "satisfies_fpr": bool(seen_fpr <= max_fpr + 1e-12),
+            "satisfies_seen_acc": bool(seen_acc >= min_seen_acc - 1e-12),
             "seen_fpr": round(seen_fpr, 5),
             "seen_accuracy": round(seen_acc, 5),
             "seen_f1": round(float(seen_f1), 5),
             "seen_ai_recall": round(seen_ai_rec, 5),
             "cf_recall": round(cf_recall, 5),
+            "min_family_cf_recall": round(min_fam_rec, 5),
+            "mean_family_cf_recall": round(mean_fam_rec, 5),
+            "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recalls.items()},
             "cf_f1": round(float(cf_f1), 5),
             "cf_accuracy": round(cf_acc, 5),
             "composite_score": round(composite, 5),
         }
 
         if seen_fpr <= max_fpr + 1e-12:
-            # Tối ưu Recall Counterfactual trước, tie-break giữ Seen F1/Acc cao & gần 0.5
             key = (
-                round(cf_recall, 6),
                 round(composite, 6),
+                round(min_fam_rec, 6),
                 round(seen_acc, 6),
                 -round(seen_fpr, 6),
                 -abs(float(th) - 0.5),
             )
             if best_feasible is None or key > best_feasible[0]:
                 best_feasible = (key, stats)
+            if seen_acc >= min_seen_acc - 1e-12:
+                if best_strict is None or key > best_strict[0]:
+                    best_strict = (key, stats)
 
-        # Fallback: ưu tiên giảm seen_fpr thấp nhất rồi mới tới composite
-        fb_key = (-round(seen_fpr, 6), round(composite, 6), round(cf_recall, 6))
+        fb_key = (-round(seen_fpr, 6), round(composite, 6), round(min_fam_rec, 6))
         if best_fallback is None or fb_key > best_fallback[0]:
             best_fallback = (fb_key, stats)
 
+    if best_strict is not None:
+        return best_strict[1]
     if best_feasible is not None:
         return best_feasible[1]
     assert best_fallback is not None
@@ -656,29 +970,51 @@ def extract_model_importance(pipeline: Pipeline, feature_names: List[str]) -> Di
 
 
 def select_and_train_meta_learner(
-    X_val: np.ndarray,
+    X_base: np.ndarray,
+    val_zs: np.ndarray,
+    zs_feature_names: List[str],
     y_val: np.ndarray,
     cf_mask: np.ndarray,
-    feature_names: List[str],
+    family_tags: np.ndarray,
+    base_feature_names: List[str],
+    use_human_norm: bool = True,
     max_fpr: float = 0.04,
+    min_seen_acc: float = 0.98,
     n_splits: int = 5,
     seed: int = 42,
-) -> Tuple[str, Pipeline, Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[str, Pipeline, Dict[str, Any], Dict[str, Any], List[str], Optional[Dict[str, Any]]]:
     """
-    Chạy Stratified 5-Fold CV trên `vietnamese_v4_val_ext.csv`, chọn ứng viên Meta-Learner tốt nhất
-    dưới ràng buộc cứng `FPR <= max_fpr` trên Human gốc Val, rồi fit lại trên toàn bộ `X_val, y_val`.
+    Chạy Stratified 5-Fold CV (có fold-safe `fit_human_normality_stats` chỉ fit trên Human `y_tr==0`
+    và Family-Balanced Sample Weighting), tối ưu `min_family_cf_recall` dưới ràng buộc
+    `seen_fpr <= max_fpr` & `seen_acc >= min_seen_acc`, rồi fit lại trên toàn bộ Val Ext.
     """
     y_int = np.asarray(y_val, dtype=np.int64)
     cf_bool = np.asarray(cf_mask, dtype=bool)
+    full_feature_names = list(base_feature_names) + (list(HUMAN_NORM_FEATURE_NAMES) if use_human_norm else [])
 
-    # Phân tầng giữ cân bằng đồng thời nhãn (0/1) và loại mẫu (Seen/Counterfactual)
-    strat_key = y_int * 2 + cf_bool.astype(np.int64)
+    # Phân tầng theo family_tags để giữ nguyên tỉ lệ từng họ AI (seen_human, seen_ai, gemma2, llama32, falcon3)
+    _, fam_counts = np.unique(family_tags, return_counts=True)
+    strat_key = family_tags if int(np.min(fam_counts)) >= n_splits else (y_int * 2 + cf_bool.astype(np.int64))
     _, counts = np.unique(strat_key, return_counts=True)
-    if np.min(counts) < n_splits:
+    if int(np.min(counts)) < n_splits:
         strat_key = y_int
 
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
-    splits = list(skf.split(X_val, strat_key))
+    splits = list(skf.split(X_base, strat_key))
+
+    # Dựng sẵn ma trận từng fold (an toàn 0% rò rỉ Human Normality giữa fold train và val)
+    fold_matrices: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    for tr_idx, va_idx in splits:
+        if use_human_norm:
+            tr_human_zs = val_zs[tr_idx][y_int[tr_idx] == 0]
+            hn_stats = fit_human_normality_stats(tr_human_zs, zs_feature_names)
+            X_tr = np.hstack([X_base[tr_idx], compute_human_normality_features(val_zs[tr_idx], zs_feature_names, hn_stats)])
+            X_va = np.hstack([X_base[va_idx], compute_human_normality_features(val_zs[va_idx], zs_feature_names, hn_stats)])
+        else:
+            X_tr = X_base[tr_idx]
+            X_va = X_base[va_idx]
+        sw_tr = compute_family_balanced_weights(y_int[tr_idx], family_tags[tr_idx], human_weight_multiplier=1.15)
+        fold_matrices.append((tr_idx, va_idx, X_tr, X_va, sw_tr))
 
     candidates = build_candidate_pipelines(seed=seed)
     cv_summary: Dict[str, Any] = {}
@@ -687,23 +1023,36 @@ def select_and_train_meta_learner(
     best_rank_key: Optional[Tuple[Any, ...]] = None
     best_info: Dict[str, Any] = {}
 
-    print("\n" + "=" * 95)
-    print(f"  STRATIFIED {n_splits}-FOLD CV SO SÁNH VI HYBRID META-LEARNER (Ràng buộc: Seen Human FPR <= {max_fpr*100:.1f}%)")
-    print("=" * 95)
+    print("\n" + "=" * 116)
     print(
-        f"{'ỨNG VIÊN':<22} | {'TH*':<6} | {'SEEN FPR':<8} | {'SEEN ACC':<8} | "
-        f"{'SEEN F1':<8} | {'CF REC':<8} | {'ALL AUC':<8} | {'OK?'}"
+        f"  STRATIFIED {n_splits}-FOLD CV SO SÁNH VI HYBRID META-LEARNER v4.1 "
+        f"(Seen FPR <= {max_fpr*100:.1f}%, Target Seen Acc >= {min_seen_acc*100:.1f}%)"
     )
-    print("-" * 95)
+    print("=" * 116)
+    print(
+        f"{'ỨNG VIÊN':<24} | {'TH*':<6} | {'S-FPR':<6} | {'S-ACC':<6} | "
+        f"{'CF-REC':<6} | {'MIN-FM':<6} | {'FALCON':<6} | {'LLAMA':<6} | {'GEMMA':<6} | {'AUC':<6} | {'OK'}"
+    )
+    print("-" * 116)
 
-    for name, proto_pipe in candidates.items():
+    for name, (_, supports_sw) in candidates.items():
         oof_probs = np.zeros(len(y_int), dtype=np.float64)
-        for tr_idx, va_idx in splits:
-            fold_pipe = build_candidate_pipelines(seed=seed)[name]
-            fold_pipe.fit(X_val[tr_idx], y_int[tr_idx])
-            oof_probs[va_idx] = fold_pipe.predict_proba(X_val[va_idx])[:, 1]
+        for tr_idx, va_idx, X_tr, X_va, sw_tr in fold_matrices:
+            fold_pipe, _ = build_candidate_pipelines(seed=seed)[name]
+            if supports_sw:
+                fold_pipe.fit(X_tr, y_int[tr_idx], clf__sample_weight=sw_tr)
+            else:
+                fold_pipe.fit(X_tr, y_int[tr_idx])
+            oof_probs[va_idx] = fold_pipe.predict_proba(X_va)[:, 1]
 
-        th_res = optimize_threshold_under_fpr_constraint(oof_probs, y_int, cf_bool, max_fpr=max_fpr)
+        th_res = optimize_threshold_under_fpr_constraint(
+            oof_probs,
+            y_int,
+            cf_bool,
+            family_tags=family_tags,
+            max_fpr=max_fpr,
+            min_seen_acc=min_seen_acc,
+        )
         all_auc = float(roc_auc_score(y_int, oof_probs)) if len(np.unique(y_int)) >= 2 else 0.5
         seen_metrics = compute_binary_metrics(y_int[~cf_bool], oof_probs[~cf_bool], threshold=th_res["threshold"])
         cf_metrics = (
@@ -715,11 +1064,15 @@ def select_and_train_meta_learner(
         entry = {
             "optimal_threshold": th_res["threshold"],
             "satisfies_fpr_constraint": th_res["satisfies_fpr"],
+            "satisfies_seen_acc_constraint": th_res["satisfies_seen_acc"],
             "oof_all_auc": round(all_auc, 5),
             "oof_seen_fpr": th_res["seen_fpr"],
             "oof_seen_accuracy": th_res["seen_accuracy"],
             "oof_seen_f1": th_res["seen_f1"],
             "oof_cf_recall": th_res["cf_recall"],
+            "oof_min_family_cf_recall": th_res["min_family_cf_recall"],
+            "oof_mean_family_cf_recall": th_res["mean_family_cf_recall"],
+            "oof_per_family_cf_recall": th_res["per_family_cf_recall"],
             "oof_cf_f1": th_res["cf_f1"],
             "oof_composite_score": th_res["composite_score"],
             "oof_seen_metrics": seen_metrics,
@@ -727,18 +1080,23 @@ def select_and_train_meta_learner(
         }
         cv_summary[name] = entry
 
-        status_str = "PASS" if th_res["satisfies_fpr"] else "FAIL"
+        pf = th_res["per_family_cf_recall"]
+        f_rec = pf.get("falcon3", th_res["cf_recall"]) * 100
+        l_rec = pf.get("llama32", th_res["cf_recall"]) * 100
+        g_rec = pf.get("gemma2", th_res["cf_recall"]) * 100
+        ok_s = "PASS*" if (th_res["satisfies_fpr"] and th_res["satisfies_seen_acc"]) else ("PASS" if th_res["satisfies_fpr"] else "FAIL")
         print(
-            f"{name:<22} | {th_res['threshold']:<6.3f} | {th_res['seen_fpr']*100:>7.2f}% | "
-            f"{th_res['seen_accuracy']*100:>7.2f}% | {th_res['seen_f1']*100:>7.2f}% | "
-            f"{th_res['cf_recall']*100:>7.2f}% | {all_auc*100:>7.2f}% | {status_str}"
+            f"{name:<24} | {th_res['threshold']:<6.3f} | {th_res['seen_fpr']*100:>5.2f}% | "
+            f"{th_res['seen_accuracy']*100:>5.2f}% | {th_res['cf_recall']*100:>5.2f}% | "
+            f"{th_res['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
+            f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
         )
 
-        # Xếp hạng: ưu tiên thỏa FPR <= 4.0%, sau đó tối đa hóa CF Recall, tie-break composite & AUC
         rank_key = (
             1 if th_res["satisfies_fpr"] else 0,
-            round(th_res["cf_recall"], 5),
+            1 if th_res["satisfies_seen_acc"] else 0,
             round(th_res["composite_score"], 5),
+            round(th_res["min_family_cf_recall"], 5),
             round(all_auc, 5),
             -round(th_res["seen_fpr"], 5),
         )
@@ -747,22 +1105,34 @@ def select_and_train_meta_learner(
             best_name = name
             best_info = entry
 
-    print("=" * 95)
+    print("=" * 116)
     assert best_name is not None
     print(
         f"[v] Ứng viên Meta-Learner chiến thắng: {best_name} | "
         f"Optimal Threshold={best_info['optimal_threshold']:.4f} | "
         f"OOF Seen FPR={best_info['oof_seen_fpr']*100:.2f}% | "
-        f"OOF CF Recall={best_info['oof_cf_recall']*100:.2f}% | "
-        f"OOF Seen Acc={best_info['oof_seen_accuracy']*100:.2f}%"
+        f"OOF Seen Acc={best_info['oof_seen_accuracy']*100:.2f}% | "
+        f"OOF Min-Family CF Recall={best_info['oof_min_family_cf_recall']*100:.2f}% "
+        f"({best_info['oof_per_family_cf_recall']})"
     )
 
-    # Fit mô hình chiến thắng trên toàn bộ tập Val Ext
-    final_pipeline = build_candidate_pipelines(seed=seed)[best_name]
-    final_pipeline.fit(X_val, y_int)
+    # Fit Human Normality Stats cuối cùng chỉ trên Human Val (y_val == 0) và fit Meta-Learner trên toàn bộ Val Ext
+    final_human_norm_stats: Optional[Dict[str, Any]] = None
+    if use_human_norm:
+        final_human_norm_stats = fit_human_normality_stats(val_zs[y_int == 0], zs_feature_names)
+        X_full = np.hstack([X_base, compute_human_normality_features(val_zs, zs_feature_names, final_human_norm_stats)])
+    else:
+        X_full = X_base
 
-    best_info["feature_importance"] = extract_model_importance(final_pipeline, feature_names)
-    return best_name, final_pipeline, best_info, cv_summary
+    final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
+    final_pipeline, supports_sw = build_candidate_pipelines(seed=seed)[best_name]
+    if supports_sw:
+        final_pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
+    else:
+        final_pipeline.fit(X_full, y_int)
+
+    best_info["feature_importance"] = extract_model_importance(final_pipeline, full_feature_names)
+    return best_name, final_pipeline, best_info, cv_summary, full_feature_names, final_human_norm_stats
 
 
 def load_temperature_from_json(path: str) -> Optional[float]:
@@ -791,10 +1161,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--models_dir", type=str, default="output/v4_candidate", help="Thư mục chứa phobert_best.pt & xlmr_vi_best.pt")
     parser.add_argument("--output_dir", type=str, default="output/v4_candidate", help="Thư mục xuất bundle .joblib và báo cáo")
     parser.add_argument("--phobert_ckpt", type=str, default=None, help="Override đường dẫn phobert_best.pt")
+    parser.add_argument("--phobert_v3_ckpt", type=str, default=None, help="Tùy chọn PhoBERT v3 anchor (mặc định tự tìm phobert_v3_anchor.pt trong models_dir)")
     parser.add_argument("--xlmr_ckpt", type=str, default=None, help="Override đường dẫn xlmr_vi_best.pt")
     parser.add_argument("--plm_batch_size", type=int, default=16, help="Batch size trích xuất Dual-PLM")
     parser.add_argument("--zs_batch_size", type=int, default=8, help="Batch size trích xuất Zero-Shot GPT-2 VI")
-    parser.add_argument("--max_fpr", type=float, default=0.04, help="Ràng buộc cứng FPR trên Human gốc Val (mặc định 0.04 = 4.0%%)")
+    parser.add_argument("--max_fpr", type=float, default=0.038, help="Ràng buộc cứng FPR trên Human gốc Val (mặc định 0.038 = 3.8%%)")
+    parser.add_argument("--min_seen_acc", type=float, default=0.980, help="Ngưỡng mục tiêu Accuracy trên Seen Val (mặc định 0.980 = 98.0%%)")
+    parser.add_argument("--no_human_norm", action="store_true", help="Tắt 6 đặc trưng Unsupervised Human-Only Normality")
     parser.add_argument("--n_splits", type=int, default=5, help="Số fold Stratified CV (mặc định 5)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--refit_temperature", action="store_true", help="Fit lại Temperature Scaling trên val_file thay vì đọc JSON")
@@ -816,12 +1189,15 @@ def main() -> None:
 
     phobert_ckpt = args.phobert_ckpt or os.path.join(models_dir, "phobert_best.pt")
     xlmr_ckpt = args.xlmr_ckpt or os.path.join(models_dir, "xlmr_vi_best.pt")
+    default_v3_anchor = os.path.join(models_dir, "phobert_v3_anchor.pt")
+    phobert_v3_ckpt = args.phobert_v3_ckpt or (default_v3_anchor if os.path.exists(default_v3_anchor) else None)
+    use_v3_anchor = bool(phobert_v3_ckpt and os.path.exists(phobert_v3_ckpt))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_fp16 = (not args.no_fp16) and (device.type == "cuda")
 
     print("=" * 85)
-    print("  HUẤN LUYỆN VI HYBRID STACKING META-LEARNER v4 (DUAL-PLM + ZERO-SHOT + XAI)")
+    print("  HUẤN LUYỆN VI HYBRID STACKING META-LEARNER v4.1 (PLM ENSEMBLE + ZERO-SHOT + HUMAN NORM)")
     print("=" * 85)
     print(f"[*] Thiết bị thực thi : {device} (FP16={use_fp16})")
     if device.type == "cuda":
@@ -829,6 +1205,7 @@ def main() -> None:
     print(f"[*] Models Dir        : {models_dir}")
     print(f"[*] Output Dir        : {output_dir}")
     print(f"[*] Val Ext CSV       : {val_file}")
+    print(f"[*] PhoBERT v3 Anchor : {phobert_v3_ckpt if use_v3_anchor else 'None (disabled)'}")
 
     # 1. Nạp dữ liệu Validation mở rộng & kiểm tra chống Data Leakage
     df_val = pd.read_csv(val_file)
@@ -837,10 +1214,12 @@ def main() -> None:
     val_texts = df_val["text"].fillna("").astype(str).tolist()
     y_val = pd.to_numeric(df_val["label"], errors="raise").astype(np.int64).to_numpy()
     val_cf_mask = get_counterfactual_mask(df_val)
+    val_family_tags = extract_family_tags(df_val, y_val, val_cf_mask)
+    fam_dist = {str(k): int(v) for k, v in zip(*np.unique(val_family_tags, return_counts=True))}
     print(
         f"  [v] Val Ext: {len(df_val):,} mẫu | Seen={(~val_cf_mask).sum():,} "
         f"(Human={((~val_cf_mask) & (y_val == 0)).sum():,}, AI={((~val_cf_mask) & (y_val == 1)).sum():,}) | "
-        f"Counterfactual={val_cf_mask.sum():,}"
+        f"Counterfactual={val_cf_mask.sum():,} | Families={fam_dist}"
     )
 
     # Nạp Test độc lập nếu có
@@ -863,14 +1242,27 @@ def main() -> None:
     if test_texts:
         text_splits["test"] = test_texts
 
-    # 2. Trích xuất (hoặc nạp từ cache) Dual-PLM logits + 15 Zero-Shot/XAI features tuần tự theo GPU
+    # Đọc trước Temperature để sliding-window chunking khớp 100% với evaluate_full_unseen_gate & inference.py
+    t_pho_init = load_temperature_from_json(os.path.join(models_dir, "phobert_temperature.json")) or 1.0
+    t_xlmr_init = load_temperature_from_json(os.path.join(models_dir, "xlmr_vi_temperature.json")) or 1.0
+    t_pho_v3_init = load_temperature_from_json(os.path.join(models_dir, "phobert_v3_anchor_temperature.json")) or 1.0
+
+    # 2. Trích xuất (hoặc nạp từ cache) PLM logits + Zero-Shot/XAI features tuần tự theo GPU
+    from zero_shot_features import ZeroShotFeatureExtractor
+    expected_zs_dim = len(ZeroShotFeatureExtractor.FEATURE_NAMES)
     cache_path = resolve_path(args.feature_cache, base_dir) if args.feature_cache else None
     loaded_from_cache = False
+
+    val_logit_pho_v3: Optional[np.ndarray] = None
+    test_logit_pho_v3: Optional[np.ndarray] = None
 
     if cache_path and os.path.exists(cache_path):
         print(f"\n[*] Nạp đặc trưng đã cache từ: {cache_path}")
         cached = np.load(cache_path, allow_pickle=True)
-        if len(cached["val_logit_phobert"]) == len(val_texts):
+        cache_zs_ok = ("val_zs" in cached and cached["val_zs"].shape[1] == expected_zs_dim)
+        cache_v3_ok = (not use_v3_anchor) or ("val_logit_phobert_v3" in cached)
+        cache_chunk_ok = bool(cached["chunked_aligned"].item()) if "chunked_aligned" in cached else False
+        if len(cached["val_logit_phobert"]) == len(val_texts) and cache_zs_ok and cache_v3_ok and cache_chunk_ok:
             val_logit_pho = cached["val_logit_phobert"]
             val_logit_xlmr = cached["val_logit_xlmr"]
             val_zs = cached["val_zs"]
@@ -878,11 +1270,16 @@ def main() -> None:
             test_logit_pho = cached["test_logit_phobert"] if "test_logit_phobert" in cached else None
             test_logit_xlmr = cached["test_logit_xlmr"] if "test_logit_xlmr" in cached else None
             test_zs = cached["test_zs"] if "test_zs" in cached else None
+            if use_v3_anchor:
+                val_logit_pho_v3 = cached["val_logit_phobert_v3"]
+                test_logit_pho_v3 = cached["test_logit_phobert_v3"] if "test_logit_phobert_v3" in cached else None
             loaded_from_cache = True
-            print(f"  [v] Đã nạp cache hợp lệ (Val={len(val_texts):,}, ZS dim={val_zs.shape[1]}).")
+            print(f"  [v] Đã nạp cache hợp lệ (Val={len(val_texts):,}, ZS dim={val_zs.shape[1]}, v3_anchor={use_v3_anchor}).")
+        else:
+            print(f"  [!] Cache cũ không khớp schema v4.1 (zs_ok={cache_zs_ok}, v3_ok={cache_v3_ok}, chunk_ok={cache_chunk_ok}) -> trích xuất mới.")
 
     if not loaded_from_cache:
-        # Giai đoạn A: PhoBERT base v2 (PyVi, 256 tokens)
+        # Giai đoạn A: PhoBERT base v2 (PyVi, 256 tokens, chunk_words=175 khớp eval/inference)
         pho_logits_map = extract_plm_logits_sequential(
             model_type="phobert",
             ckpt_path=phobert_ckpt,
@@ -894,11 +1291,36 @@ def main() -> None:
             batch_size=args.plm_batch_size,
             device=device,
             use_fp16=use_fp16,
+            temperature=t_pho_init,
+            chunk_words=175,
+            overlap_words=30,
+            max_chunks=24,
         )
         val_logit_pho = pho_logits_map["val"]
         test_logit_pho = pho_logits_map.get("test")
 
-        # Giai đoạn B: XLM-RoBERTa / ViSoBERT (SentencePiece, 512 tokens, KHÔNG PyVi)
+        # Giai đoạn A2 (tùy chọn): PhoBERT v3 Anchor (bảo toàn 98.58% Base VI Acc)
+        if use_v3_anchor and phobert_v3_ckpt:
+            pho_v3_map = extract_plm_logits_sequential(
+                model_type="phobert",
+                ckpt_path=phobert_v3_ckpt,
+                hf_name="vinai/phobert-base-v2",
+                local_tokenizer_dir=os.path.join(models_dir, "tokenizer_phobert"),
+                text_splits=text_splits,
+                max_length=256,
+                use_pyvi=True,
+                batch_size=args.plm_batch_size,
+                device=device,
+                use_fp16=use_fp16,
+                temperature=t_pho_v3_init,
+                chunk_words=175,
+                overlap_words=30,
+                max_chunks=24,
+            )
+            val_logit_pho_v3 = pho_v3_map["val"]
+            test_logit_pho_v3 = pho_v3_map.get("test")
+
+        # Giai đoạn B: XLM-RoBERTa / ViSoBERT (SentencePiece, 512 tokens, chunk_words=320 khớp eval/inference)
         xlmr_hf_name = "xlm-roberta-base"
         xlmr_meta_json = os.path.join(models_dir, "xlmr_vi_v4_test_results.json")
         if os.path.exists(xlmr_meta_json):
@@ -918,11 +1340,15 @@ def main() -> None:
             batch_size=max(4, args.plm_batch_size // 2),
             device=device,
             use_fp16=use_fp16,
+            temperature=t_xlmr_init,
+            chunk_words=320,
+            overlap_words=45,
+            max_chunks=16,
         )
         val_logit_xlmr = xlmr_logits_map["val"]
         test_logit_xlmr = xlmr_logits_map.get("test")
 
-        # Giai đoạn C: ZeroShotFeatureExtractor(lang='vi') (15 đặc trưng Zero-Shot GPT-2 VI + XAI)
+        # Giai đoạn C: ZeroShotFeatureExtractor(lang='vi') (21 đặc trưng Zero-Shot GPT-2 VI + XAI)
         zs_map, zs_feature_names = extract_zero_shot_sequential(
             text_splits=text_splits,
             batch_size=args.zs_batch_size,
@@ -939,17 +1365,23 @@ def main() -> None:
                 "val_logit_xlmr": val_logit_xlmr,
                 "val_zs": val_zs,
                 "zs_feature_names": np.array(zs_feature_names, dtype=object),
+                "chunked_aligned": np.array(True),
             }
+            if val_logit_pho_v3 is not None:
+                save_dict["val_logit_phobert_v3"] = val_logit_pho_v3
             if test_logit_pho is not None and test_logit_xlmr is not None and test_zs is not None:
                 save_dict["test_logit_phobert"] = test_logit_pho
                 save_dict["test_logit_xlmr"] = test_logit_xlmr
                 save_dict["test_zs"] = test_zs
+                if test_logit_pho_v3 is not None:
+                    save_dict["test_logit_phobert_v3"] = test_logit_pho_v3
             np.savez_compressed(cache_path, **save_dict)
-            print(f"[v] Đã lưu feature cache tại: {cache_path}")
+            print(f"[v] Đã lưu feature cache v4.1 tại: {cache_path}")
 
     # 3. Temperature Scaling & Dual-PLM Weights
     t_pho = None if args.refit_temperature else load_temperature_from_json(os.path.join(models_dir, "phobert_temperature.json"))
     t_xlmr = None if args.refit_temperature else load_temperature_from_json(os.path.join(models_dir, "xlmr_vi_temperature.json"))
+    t_pho_v3 = load_temperature_from_json(os.path.join(models_dir, "phobert_v3_anchor_temperature.json")) or 1.0
 
     temp_details: Dict[str, Any] = {}
     if t_pho is None:
@@ -967,33 +1399,51 @@ def main() -> None:
         temp_details["xlmr"] = {"temperature": t_xlmr, "source": "xlmr_vi_temperature.json"}
 
     vi_temperatures = {"phobert": round(float(t_pho), 4), "xlmr": round(float(t_xlmr), 4)}
-    print(f"\n[*] VI Temperatures: PhoBERT T*={vi_temperatures['phobert']:.4f} | XLM-R T*={vi_temperatures['xlmr']:.4f}")
+    if use_v3_anchor:
+        vi_temperatures["phobert_v3"] = round(float(t_pho_v3), 4)
+    print(f"\n[*] VI Temperatures: {vi_temperatures}")
 
     val_p_pho = sigmoid_np(val_logit_pho / vi_temperatures["phobert"])
     val_p_xlmr = sigmoid_np(val_logit_xlmr / vi_temperatures["xlmr"])
     plm_weights = fit_dual_plm_weights(val_p_pho, val_p_xlmr, y_val)
     print(f"[*] Dual-PLM Weighted Soft Voting: PhoBERT={plm_weights['phobert']:.4f}, XLM-R={plm_weights['xlmr']:.4f}")
 
-    # 4. Xây dựng ma trận đặc trưng 22 chiều (7 Dual-PLM + 15 Zero-Shot/XAI)
-    feature_names = PLM_FEATURE_NAMES + zs_feature_names
-    X_val = build_vi_hybrid_features(
+    # 4. Xây dựng ma trận đặc trưng lõi (PLM + Optional PhoBERT v3 Anchor + Zero-Shot/XAI)
+    plm_names_used = list(PLM_FEATURE_NAMES) + (list(PLM_V3_ANCHOR_EXTRA_NAMES) if use_v3_anchor else [])
+    base_feature_names = plm_names_used + zs_feature_names
+    X_val_base = build_vi_hybrid_features(
         val_logit_pho,
         val_logit_xlmr,
         val_zs,
         t_phobert=vi_temperatures["phobert"],
         t_xlmr=vi_temperatures["xlmr"],
+        raw_logit_phobert_v3=val_logit_pho_v3 if use_v3_anchor else None,
+        t_phobert_v3=vi_temperatures.get("phobert_v3", 1.0),
     )
-    print(f"[*] Ma trận đặc trưng VI Hybrid Stacking Val: shape={X_val.shape} ({len(feature_names)} chiều)")
-    if X_val.shape[1] != len(feature_names):
-        raise ValueError(f"Số chiều ma trận ({X_val.shape[1]}) không khớp số tên đặc trưng ({len(feature_names)})!")
+    print(f"[*] Ma trận đặc trưng lõi VI Val: shape={X_val_base.shape} (+{len(HUMAN_NORM_FEATURE_NAMES) if not args.no_human_norm else 0} HumanNorm)")
+    if X_val_base.shape[1] != len(base_feature_names):
+        raise ValueError(f"Số chiều ma trận ({X_val_base.shape[1]}) không khớp số tên đặc trưng ({len(base_feature_names)})!")
 
-    # 5. Stratified 5-Fold CV chọn Meta-Learner & Optimal Threshold (ràng buộc FPR <= 4.0%)
-    best_name, final_pipeline, best_info, cv_summary = select_and_train_meta_learner(
-        X_val=X_val,
+    # 5. Stratified 5-Fold CV chọn Meta-Learner & Optimal Threshold (tối ưu Min-Family CF Recall)
+    use_human_norm = not args.no_human_norm
+    (
+        best_name,
+        final_pipeline,
+        best_info,
+        cv_summary,
+        feature_names,
+        human_norm_stats,
+    ) = select_and_train_meta_learner(
+        X_base=X_val_base,
+        val_zs=val_zs,
+        zs_feature_names=zs_feature_names,
         y_val=y_val,
         cf_mask=val_cf_mask,
-        feature_names=feature_names,
+        family_tags=val_family_tags,
+        base_feature_names=base_feature_names,
+        use_human_norm=use_human_norm,
         max_fpr=args.max_fpr,
+        min_seen_acc=args.min_seen_acc,
         n_splits=args.n_splits,
         seed=args.seed,
     )
@@ -1014,12 +1464,20 @@ def main() -> None:
         test_p_xlmr = sigmoid_np(test_logit_xlmr / vi_temperatures["xlmr"])
         test_p_weighted = plm_weights["phobert"] * test_p_pho + plm_weights["xlmr"] * test_p_xlmr
 
+        test_hn = (
+            compute_human_normality_features(test_zs, zs_feature_names, human_norm_stats)
+            if human_norm_stats is not None
+            else None
+        )
         X_test = build_vi_hybrid_features(
             test_logit_pho,
             test_logit_xlmr,
             test_zs,
             t_phobert=vi_temperatures["phobert"],
             t_xlmr=vi_temperatures["xlmr"],
+            raw_logit_phobert_v3=test_logit_pho_v3 if use_v3_anchor else None,
+            t_phobert_v3=vi_temperatures.get("phobert_v3", 1.0),
+            human_norm_features=test_hn,
         )
         test_p_hybrid = final_pipeline.predict_proba(X_test)[:, 1]
 
@@ -1029,6 +1487,10 @@ def main() -> None:
             ("VI Dual-PLM Weighted Voting", test_p_weighted, 0.5),
             (f"VI Hybrid Stacking ({best_name})", test_p_hybrid, optimal_threshold),
         ]
+        if use_v3_anchor and test_logit_pho_v3 is not None:
+            test_p_pho_v3 = sigmoid_np(test_logit_pho_v3 / vi_temperatures.get("phobert_v3", 1.0))
+            eval_rows.insert(0, ("PhoBERT v3 Anchor (Single)", test_p_pho_v3, 0.5))
+
         test_comparison = {}
         print(f"{'MÔ HÌNH':<36} | {'ACC':<8} | {'PREC':<8} | {'REC':<8} | {'F1':<8} | {'AUC':<8} | {'FPR':<8}")
         print("-" * 95)
@@ -1048,24 +1510,30 @@ def main() -> None:
         "pipeline": final_pipeline,
         "model_name": best_name,
         "feature_names": feature_names,
-        "plm_feature_names": list(PLM_FEATURE_NAMES),
+        "plm_feature_names": plm_names_used,
         "zero_shot_feature_names": list(zs_feature_names),
+        "human_norm_feature_names": list(HUMAN_NORM_FEATURE_NAMES) if human_norm_stats is not None else [],
+        "human_norm_stats": human_norm_stats,
+        "has_phobert_v3_anchor": use_v3_anchor,
         "vi_temperatures": vi_temperatures,
+        "temperatures": vi_temperatures,
         "optimal_threshold": optimal_threshold,
         "plm_weights": plm_weights,
         "max_fpr_constraint": float(args.max_fpr),
-        "version": "v4_vi_hybrid",
+        "version": "v4_1_vi_hybrid",
     }
     bundle_path = os.path.join(output_dir, "vi_hybrid_stacking_v4.joblib")
     joblib.dump(bundle, bundle_path)
     print(f"\n[v] Đã lưu VI Hybrid Stacking Bundle : {bundle_path}")
 
     weights_payload = {
-        "version": "v4_vi_hybrid",
+        "version": "v4_1_vi_hybrid",
         "plm_weights": plm_weights,
         "vi_temperatures": vi_temperatures,
         "optimal_threshold": optimal_threshold,
         "selected_meta_learner": best_name,
+        "has_phobert_v3_anchor": use_v3_anchor,
+        "has_human_norm": human_norm_stats is not None,
         "num_features": len(feature_names),
     }
     weights_path = os.path.join(output_dir, "vi_ensemble_weights.json")
@@ -1074,13 +1542,17 @@ def main() -> None:
     print(f"[v] Đã lưu VI Ensemble Weights JSON  : {weights_path}")
 
     report_payload = {
-        "version": "v4_vi_hybrid",
+        "version": "v4_1_vi_hybrid",
         "val_file": val_file,
         "test_file": test_file if test_comparison is not None else None,
         "val_samples": int(len(y_val)),
         "val_seen_samples": int((~val_cf_mask).sum()),
         "val_cf_samples": int(val_cf_mask.sum()),
+        "val_family_counts": fam_dist,
         "max_fpr_constraint": float(args.max_fpr),
+        "min_seen_acc_target": float(args.min_seen_acc),
+        "has_phobert_v3_anchor": use_v3_anchor,
+        "has_human_norm": human_norm_stats is not None,
         "n_splits": int(args.n_splits),
         "feature_names": feature_names,
         "num_features": len(feature_names),

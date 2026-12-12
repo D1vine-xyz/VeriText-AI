@@ -9,17 +9,18 @@ Cơ sở khoa học:
    - Sử dụng Causal LM tham chiếu gọn nhẹ (~250 MB VRAM FP16):
        + Tuyến Tiếng Anh ('en'): `gpt2` (124M tham số)
        + Tuyến Tiếng Việt ('vi'): `NlpHUST/gpt2-vietnamese` (124M tham số)
-   - 11 đặc trưng thống kê bất biến theo họ LLM:
-       `curvature`, `token_z_mean`, `ll_mean`, `ll_std`, `ll_q10`,
-       `rank_mean`, `log_rank_mean`, `entropy_mean`, `entropy_std`,
-       `top10_ratio`, `top100_ratio`.
+   - 14 đặc trưng thống kê bất biến theo họ LLM:
+       `curvature`, `token_z_mean`, `ll_mean`, `ll_std`, `ll_q10`, `ll_q05`,
+       `surprisal_spike_ratio`, `rank_mean`, `log_rank_mean`, `log_rank_q90`,
+       `entropy_mean`, `entropy_std`, `top10_ratio`, `top100_ratio`.
 2. Đặc trưng Pháp y Ngôn ngữ học (Linguistic XAI từ `text_forensics.py`):
    - 5 đặc trưng cấu trúc & nhịp điệu câu không phụ thuộc họ LLM:
        `burstiness_score`, `mattr_score`, `avg_sentence_len`,
        `punct_density`, `word_len_std`.
 
-Tổng hợp: 16 đặc trưng cố định (`ZeroShotFeatureExtractor.FEATURE_NAMES`), an toàn tuyệt đối với
-văn bản rỗng / cực ngắn (không sinh NaN/Inf) và tối ưu VRAM trên RTX 3050 4 GB & Kaggle Tesla T4.
+Tổng hợp: 19 đặc trưng cố định (`ZeroShotFeatureExtractor.FEATURE_NAMES`), kèm nhóm 5 đặc trưng
+khoảng cách dị thường thuần phân phối Human (`HUMAN_NORM_FEATURE_NAMES`, 0% Data Leakage),
+an toàn tuyệt đối với văn bản rỗng / cực ngắn (không sinh NaN/Inf) và tối ưu VRAM trên RTX 3050 4 GB & Kaggle Tesla T4.
 """
 
 from contextlib import nullcontext
@@ -29,7 +30,7 @@ import os
 import sys
 import threading
 import unicodedata
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -62,12 +63,17 @@ LM_FEATURE_NAMES: List[str] = [
     "ll_mean",
     "ll_std",
     "ll_q10",
+    "ll_q05",
+    "ll_tail_gap",
+    "surprisal_spike_ratio",
     "rank_mean",
     "log_rank_mean",
+    "log_rank_q90",
     "entropy_mean",
     "entropy_std",
     "top10_ratio",
     "top100_ratio",
+    "tokens_per_word",
 ]
 
 XAI_FEATURE_NAMES: List[str] = [
@@ -176,15 +182,21 @@ def compute_lm_stats_from_logits(
         # Analytical Fast-DetectGPT Curvature (Bao et al., ICLR 2024) & Length-Invariant Token Z-Mean
         ll_mean_t = token_ll.mean()
         ll_std_t = token_ll.std(unbiased=False) if n_valid > 1 else torch.zeros((), device=token_ll.device)
+        ll_median_t = torch.quantile(token_ll, 0.50)
         ll_q10_t = torch.quantile(token_ll, 0.10)
+        ll_q05_t = torch.quantile(token_ll, 0.05)
+        ll_tail_gap_t = ll_q05_t - ll_median_t
+        surprisal_spike_ratio_t = (token_ll < -8.0).float().mean()
 
         curvature_t = (ll_mean_t - mu_tilde.mean()) / torch.sqrt(var_tilde.mean() / float(n_valid) + 1e-6)
         token_z_mean_t = ((token_ll - mu_tilde) / torch.sqrt(var_tilde + 1e-6)).mean()
 
         # Thứ hạng 0-indexed (0 = token có xác suất cao nhất -> rank < 10 là Top-10, rank < 100 là Top-100)
         ranks = (log_probs > token_ll.unsqueeze(-1)).sum(dim=-1).float()            # (N,)
+        log_ranks = torch.log1p(ranks)
         rank_mean_t = ranks.mean()
-        log_rank_mean_t = torch.log1p(ranks).mean()
+        log_rank_mean_t = log_ranks.mean()
+        log_rank_q90_t = torch.quantile(log_ranks, 0.90)
         top10_ratio_t = (ranks < 10.0).float().mean()
         top100_ratio_t = (ranks < 100.0).float().mean()
 
@@ -199,16 +211,21 @@ def compute_lm_stats_from_logits(
             "ll_mean": _safe_float(ll_mean_t),
             "ll_std": _safe_float(ll_std_t),
             "ll_q10": _safe_float(ll_q10_t),
+            "ll_q05": _safe_float(ll_q05_t),
+            "ll_tail_gap": _safe_float(ll_tail_gap_t),
+            "surprisal_spike_ratio": _safe_float(surprisal_spike_ratio_t),
             "rank_mean": _safe_float(rank_mean_t),
             "log_rank_mean": _safe_float(log_rank_mean_t),
+            "log_rank_q90": _safe_float(log_rank_q90_t),
             "entropy_mean": _safe_float(entropy_mean_t),
             "entropy_std": _safe_float(entropy_std_t),
             "top10_ratio": _safe_float(top10_ratio_t),
             "top100_ratio": _safe_float(top100_ratio_t),
+            "tokens_per_word": 0.0,
         })
 
         # Giải phóng ngay tensor trung gian kích thước (N, V)
-        del shift_logits, log_probs, probs, diff, token_ll, mu_tilde, var_tilde, ranks, entropies
+        del shift_logits, log_probs, probs, diff, token_ll, mu_tilde, var_tilde, ranks, log_ranks, entropies
 
     return results
 
@@ -420,7 +437,17 @@ class ZeroShotFeatureExtractor:
                 del input_ids, attention_mask, outputs, logits
 
         for pos, orig_idx in enumerate(non_empty_indices):
-            lm_dicts[orig_idx] = chunk_stats[pos]
+            d_stat = chunk_stats[pos]
+            n_tok = int(attn_mask_cpu[pos].sum().item())
+            # Tính tỉ lệ BPE fertility (tokens / words) trên đúng đoạn đã cắt theo max_length
+            n_words = max(1, len(non_empty_texts[pos].split()))
+            # Nếu văn bản bị truncate tại max_length, chuẩn hóa theo số từ thực tế đã được mã hóa
+            if n_tok >= self.max_length:
+                decoded_len_words = max(1, len(self.tokenizer.decode(input_ids_cpu[pos][:n_tok], skip_special_tokens=True).split()))
+                d_stat["tokens_per_word"] = _safe_float(n_tok / decoded_len_words)
+            else:
+                d_stat["tokens_per_word"] = _safe_float(n_tok / n_words)
+            lm_dicts[orig_idx] = d_stat
 
         for idx in range(n):
             if lm_dicts[idx] is None:
@@ -508,3 +535,85 @@ class ZeroShotFeatureExtractor:
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.unload()
+
+
+# ==============================================================================
+# 5. ĐẶC TRƯNG KHOẢNG CÁCH DỊ THƯỜNG SO VỚI PHÂN PHỐI HUMAN (UNSUPERVISED 0-LEAK)
+# ==============================================================================
+
+HUMAN_NORM_FEATURE_NAMES: List[str] = [
+    "zs_human_mahalanobis",
+    "zs_ll_abs_z",
+    "zs_low_ll_tail_z",
+    "zs_high_rank_tail_z",
+    "zs_spike_tail_z",
+    "zs_bpe_fertility_z",
+]
+
+
+def fit_human_normality_stats(
+    zs_human_matrix: np.ndarray,
+    zs_names: List[str],
+) -> Dict[str, Any]:
+    """
+    Học phân phối chuẩn hóa THUẦN TÚY TỪ VĂN BẢN NGƯỜI THẬT (label==0 trong Validation).
+    Tuyệt đối không dùng dữ liệu AI hay Hold-Out LLM -> 0% Data Leakage.
+    """
+    arr = np.asarray(zs_human_matrix, dtype=np.float64)
+    lm_cols = [i for i, n in enumerate(zs_names) if n in LM_FEATURE_NAMES]
+    if not lm_cols:
+        lm_cols = list(range(min(len(LM_FEATURE_NAMES), arr.shape[1])))
+    sub = np.nan_to_num(arr[:, lm_cols], nan=0.0, posinf=0.0, neginf=0.0)
+    mu = np.mean(sub, axis=0)
+    sd = np.std(sub, axis=0) + 1e-5
+    z = (sub - mu) / sd
+    cov = np.cov(z, rowvar=False) if z.shape[0] > len(lm_cols) + 5 else np.eye(len(lm_cols))
+    cov_reg = cov + 0.20 * np.eye(len(lm_cols))
+    inv_cov = np.linalg.pinv(cov_reg)
+    return {
+        "lm_col_names": [zs_names[i] for i in lm_cols],
+        "mu": mu.tolist(),
+        "sd": sd.tolist(),
+        "inv_cov": inv_cov.tolist(),
+    }
+
+
+def compute_human_normality_features(
+    zs_matrix: np.ndarray,
+    zs_names: List[str],
+    stats: Dict[str, Any],
+) -> np.ndarray:
+    """
+    Tính 5 đặc trưng khoảng cách dị thường 2 phía so với phân phối Người thật:
+    - Bắt đối xứng cả AI quá mượt (ll_mean quá cao) lẫn AI dịch chuyển phân phối / ngoại lai (ll_q05 quá thấp, spike cao).
+    """
+    arr = np.asarray(zs_matrix, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    name_to_idx = {n: i for i, n in enumerate(zs_names)}
+    lm_names = list(stats["lm_col_names"])
+    cols = [arr[:, name_to_idx[n]] if n in name_to_idx else np.zeros(arr.shape[0]) for n in lm_names]
+    sub = np.nan_to_num(np.column_stack(cols), nan=0.0, posinf=0.0, neginf=0.0)
+
+    mu = np.asarray(stats["mu"], dtype=np.float64)
+    sd = np.asarray(stats["sd"], dtype=np.float64)
+    inv_cov = np.asarray(stats["inv_cov"], dtype=np.float64)
+
+    z = np.clip((sub - mu) / sd, -15.0, 15.0)
+    # Regularized Mahalanobis distance
+    maha_sq = np.einsum("ij,jk,ik->i", z, inv_cov, z)
+    maha = np.sqrt(np.maximum(maha_sq, 0.0) / max(len(lm_names), 1))
+
+    def _col_z(col_name: str) -> np.ndarray:
+        if col_name in lm_names:
+            return z[:, lm_names.index(col_name)]
+        return np.zeros(arr.shape[0], dtype=np.float64)
+
+    ll_abs = np.abs(_col_z("ll_mean"))
+    low_ll_tail = np.maximum(0.0, -_col_z("ll_q05")) if "ll_q05" in lm_names else np.maximum(0.0, -_col_z("ll_q10"))
+    high_rank_tail = np.maximum(0.0, _col_z("log_rank_q90")) if "log_rank_q90" in lm_names else np.maximum(0.0, _col_z("log_rank_mean"))
+    spike_tail = np.maximum(0.0, _col_z("surprisal_spike_ratio")) if "surprisal_spike_ratio" in lm_names else np.maximum(0.0, _col_z("entropy_mean"))
+    bpe_fert = np.maximum(0.0, _col_z("tokens_per_word")) if "tokens_per_word" in lm_names else np.zeros(arr.shape[0], dtype=np.float64)
+
+    out = np.column_stack([maha, ll_abs, low_ll_tail, high_rank_tail, spike_tail, bpe_fert])
+    return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
