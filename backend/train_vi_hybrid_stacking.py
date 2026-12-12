@@ -69,12 +69,12 @@ from hybrid_meta import (
     remap_prob_to_half,
 )
 from models import build_model
+from evaluate_full_unseen_gate import _split_into_sliding_chunks, build_hybrid_feature_matrix
+from train_vi_features import ChunkLogits, feature_manifest, load_features, save_features, validate_features
 from train_vi_safety import assert_split_isolation, get_counterfactual_mask, source_groups
-import text_forensics as tfx
 from zero_shot_features import (
     CROSS_LM_ALL_FEATURE_NAMES,
     HUMAN_NORM_FEATURE_NAMES,
-    compute_cross_lm_features,
     compute_human_normality_features,
     fit_human_normality_stats,
 )
@@ -96,9 +96,6 @@ PLM_V3_ANCHOR_EXTRA_NAMES: List[str] = [
     "min_p",
     "diff_v4_v3",
 ]
-
-def sigmoid_np(x: np.ndarray) -> np.ndarray:
-    return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(x, dtype=np.float64), -30.0, 30.0)))
 
 
 def release_gpu_memory() -> None:
@@ -180,151 +177,22 @@ def compute_family_balanced_weights(
     return w
 
 
-def _split_into_sliding_chunks(
-    text: str,
-    chunk_words: int = 175,
-    overlap_words: int = 30,
-    max_chunks: int = 24,
-) -> Tuple[List[str], List[int]]:
-    """Chia văn bản dài thành cửa sổ trượt chồng lấp khớp 100% với `evaluate_full_unseen_gate.py` & `inference.py`."""
-    raw_sents = tfx.split_sentences_smart(text)
-    if not raw_sents:
-        clean = text.strip()
-        return [clean], [max(1, len(clean.split()))]
-
-    norm_sents: List[str] = []
-    for s in raw_sents:
-        sw = s.split()
-        if len(sw) <= chunk_words:
-            norm_sents.append(s)
-        else:
-            step = max(40, chunk_words - overlap_words)
-            for i in range(0, len(sw), step):
-                part = " ".join(sw[i : i + chunk_words]).strip()
-                if part:
-                    norm_sents.append(part)
-
-    chunks: List[str] = []
-    weights: List[int] = []
-    cur_sents: List[str] = []
-    cur_words = 0
-
-    for s in norm_sents:
-        sw_len = len(s.split())
-        if cur_words + sw_len > chunk_words and cur_sents:
-            chunks.append(" ".join(cur_sents).strip())
-            weights.append(max(1, cur_words))
-            if len(chunks) >= max_chunks:
-                break
-            overlap_buf: List[str] = []
-            ov_cnt = 0
-            for prev_s in reversed(cur_sents):
-                pw = len(prev_s.split())
-                if ov_cnt + pw > overlap_words and overlap_buf:
-                    break
-                overlap_buf.insert(0, prev_s)
-                ov_cnt += pw
-                if ov_cnt >= overlap_words:
-                    break
-            cur_sents = overlap_buf + [s]
-            cur_words = ov_cnt + sw_len
-        else:
-            cur_sents.append(s)
-            cur_words += sw_len
-
-    if cur_sents and len(chunks) < max_chunks:
-        chunk_str = " ".join(cur_sents).strip()
-        if not chunks or chunk_str != chunks[-1]:
-            chunks.append(chunk_str)
-            weights.append(max(1, cur_words))
-
-    if not chunks:
-        clean = text.strip()
-        return [clean], [max(1, len(clean.split()))]
-
-    return chunks, weights
-
-
-def _aggregate_chunk_probs(probs: np.ndarray, weights: List[int]) -> float:
-    """Hợp nhất xác suất đa đoạn giống hệt `evaluate_full_unseen_gate.py` & `inference.py`."""
-    if len(probs) == 0:
-        return 0.5
-    if len(probs) == 1:
-        return float(probs[0])
-    w_arr = np.array(weights[: len(probs)], dtype=np.float64)
-    w_arr = w_arr / max(float(w_arr.sum()), 1.0)
-    p_mean = float(np.sum(probs * w_arr))
-    p_peak = float(np.max(probs))
-    if p_peak >= 0.80 and p_mean >= 0.22:
-        return float(0.65 * p_mean + 0.35 * p_peak)
-    return float(p_mean)
-
-
-def build_vi_hybrid_features(
-    raw_logit_phobert: np.ndarray,
-    raw_logit_xlmr: np.ndarray,
-    zs_features: np.ndarray,
-    t_phobert: float = 1.0,
-    t_xlmr: float = 1.0,
-    raw_logit_phobert_v3: Optional[np.ndarray] = None,
-    t_phobert_v3: float = 1.0,
-    human_norm_features: Optional[np.ndarray] = None,
-) -> np.ndarray:
-    """
-    Xây dựng ma trận đặc trưng cho VI Hybrid Stacking Meta-Learner v4.1:
-      - 7 đặc trưng Dual-PLM lõi: [p_phobert, p_xlmr, logit_phobert, logit_xlmr, mean_p, max_p, abs_diff]
-      - +4 đặc trưng tùy chọn khi có PhoBERT v3 Anchor: [p_phobert_v3, logit_phobert_v3, min_p, diff_v4_v3]
-      - +K đặc trưng Zero-Shot + XAI từ ZeroShotFeatureExtractor(lang='vi')
-      - +6 đặc trưng khoảng cách dị thường thuần Human (HUMAN_NORM_FEATURE_NAMES, 0% leakage) nếu cung cấp.
-    """
-    logit_pho = np.clip(
-        np.asarray(raw_logit_phobert, dtype=np.float64) / max(float(t_phobert), 0.2),
-        -15.0,
-        15.0,
+def build_vi_hybrid_features(plm, zs, temperatures, feature_names, zs_names, human_norm_stats=None):
+    """Dùng cùng thứ tự và cùng phép ghép đặc trưng với trình kiểm định."""
+    outputs = {model: chunks.predictions(temperatures[model]) for model, chunks in plm.items()}
+    matrix, status = build_hybrid_feature_matrix(
+        lang="vi",
+        plm_outputs=outputs,
+        zs_matrix=zs["vi"],
+        zs_names=zs_names,
+        bundle_feature_names=feature_names,
+        human_norm_stats=human_norm_stats,
+        en_zs_matrix=zs.get("en"),
+        en_zs_names=zs_names if "en" in zs else None,
     )
-    logit_xlmr = np.clip(
-        np.asarray(raw_logit_xlmr, dtype=np.float64) / max(float(t_xlmr), 0.2),
-        -15.0,
-        15.0,
-    )
-    p_pho = sigmoid_np(logit_pho)
-    p_xlmr = sigmoid_np(logit_xlmr)
-    mean_p = 0.5 * (p_pho + p_xlmr)
-    max_p = np.maximum(p_pho, p_xlmr)
-    abs_diff = np.abs(p_pho - p_xlmr)
-
-    zs_arr = np.asarray(zs_features, dtype=np.float64)
-    if zs_arr.ndim == 1:
-        zs_arr = zs_arr.reshape(1, -1)
-    zs_arr = np.nan_to_num(zs_arr, nan=0.0, posinf=0.0, neginf=0.0)
-
-    if len(logit_pho) != zs_arr.shape[0]:
-        raise ValueError(
-            f"Không khớp số mẫu giữa Dual-PLM ({len(logit_pho)}) và Zero-Shot features ({zs_arr.shape[0]})."
-        )
-
-    blocks = [np.column_stack([p_pho, p_xlmr, logit_pho, logit_xlmr, mean_p, max_p, abs_diff])]
-
-    if raw_logit_phobert_v3 is not None:
-        logit_v3 = np.clip(
-            np.asarray(raw_logit_phobert_v3, dtype=np.float64) / max(float(t_phobert_v3), 0.2),
-            -15.0,
-            15.0,
-        )
-        p_v3 = sigmoid_np(logit_v3)
-        min_p = np.minimum(p_pho, p_xlmr)
-        diff_v4_v3 = p_pho - p_v3
-        blocks.append(np.column_stack([p_v3, logit_v3, min_p, diff_v4_v3]))
-
-    blocks.append(zs_arr)
-
-    if human_norm_features is not None:
-        hn_arr = np.asarray(human_norm_features, dtype=np.float64)
-        if hn_arr.ndim == 1:
-            hn_arr = hn_arr.reshape(1, -1)
-        blocks.append(np.nan_to_num(hn_arr, nan=0.0, posinf=0.0, neginf=0.0))
-
-    return np.hstack(blocks)
+    if matrix is None:
+        raise ValueError(f"Không ghép được đặc trưng stacking VI: {status}")
+    return matrix, outputs
 
 
 def compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> float:
@@ -345,20 +213,22 @@ def compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> floa
     return float(ece)
 
 
-def fit_temperature_from_logits(logits: np.ndarray, labels: np.ndarray) -> Dict[str, float]:
-    logits_arr = np.asarray(logits, dtype=np.float64)
-    labels_arr = np.asarray(labels, dtype=np.float64)
+def fit_temperature_from_logits(chunks: ChunkLogits, labels: np.ndarray, indices: np.ndarray) -> Dict[str, float]:
+    labels_arr = np.asarray(labels, dtype=np.float64)[indices]
+
+    def probabilities(temp):
+        return chunks.predictions(temp)[0][indices]
 
     def _nll(temp: float) -> float:
-        p = np.clip(sigmoid_np(logits_arr / temp), 1e-7, 1.0 - 1e-7)
+        p = np.clip(probabilities(temp), 1e-7, 1.0 - 1e-7)
         return float(-np.mean(labels_arr * np.log(p) + (1.0 - labels_arr) * np.log(1.0 - p)))
 
     nll_before = _nll(1.0)
-    ece_before = compute_ece(sigmoid_np(logits_arr), labels_arr)
+    ece_before = compute_ece(probabilities(1.0), labels_arr)
     opt = minimize_scalar(_nll, bounds=(0.5, 5.0), method="bounded")
-    best_t = float(opt.x)
+    best_t = min((1.0, round(float(opt.x), 4)), key=_nll)
     nll_after = _nll(best_t)
-    ece_after = compute_ece(sigmoid_np(logits_arr / best_t), labels_arr)
+    ece_after = compute_ece(probabilities(best_t), labels_arr)
     return {
         "temperature": round(best_t, 4),
         "val_nll_before": round(nll_before, 5),
@@ -485,11 +355,10 @@ def extract_plm_logits_sequential(
     batch_size: int,
     device: torch.device,
     use_fp16: bool,
-    temperature: float = 1.0,
     chunk_words: int = 0,
     overlap_words: int = 30,
     max_chunks: int = 24,
-) -> Dict[str, np.ndarray]:
+) -> Dict[str, ChunkLogits]:
     """
     Nạp ĐÚNG 1 mô hình PLM lên GPU, trích xuất logits cho toàn bộ các split
     (hỗ trợ sliding-window chunking khớp 100% với `evaluate_full_unseen_gate.py` & `inference.py`),
@@ -498,8 +367,7 @@ def extract_plm_logits_sequential(
     if not os.path.exists(ckpt_path):
         raise FileNotFoundError(f"Không tìm thấy checkpoint {model_type}: {ckpt_path}")
 
-    safe_temp = max(float(temperature), 0.2)
-    print(f"\n[*] [Sequential GPU] Đang nạp {model_type} từ: {ckpt_path} (chunk_words={chunk_words}, T={safe_temp:.4f})")
+    print(f"\n[*] Đang nạp {model_type} từ: {ckpt_path} (chunk_words={chunk_words})")
     t0 = time.time()
     tokenizer = None
     model = None
@@ -507,10 +375,7 @@ def extract_plm_logits_sequential(
     try:
         tokenizer = _load_tokenizer_safe(local_tokenizer_dir, hf_name)
         model = build_model(model_type, pretrained_name=hf_name, init_pretrained=False)
-        try:
-            ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-        except Exception:
-            ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
         state_dict = ckpt["model_state_dict"] if (isinstance(ckpt, dict) and "model_state_dict" in ckpt) else ckpt
         model.load_state_dict(state_dict)
         del ckpt, state_dict
@@ -524,13 +389,12 @@ def extract_plm_logits_sequential(
             from pyvi import ViTokenizer as _ViTokenizer
             vi_tokenizer = _ViTokenizer
 
-        outputs: Dict[str, np.ndarray] = {}
+        outputs: Dict[str, ChunkLogits] = {}
         autocast_ctx = (lambda: torch.amp.autocast("cuda", enabled=True)) if (use_fp16 and device.type == "cuda") else nullcontext
 
         for split_name, raw_texts in text_splits.items():
             if not raw_texts:
-                outputs[split_name] = np.array([], dtype=np.float64)
-                continue
+                raise ValueError(f"Tập {split_name} không có văn bản.")
 
             flat_chunks: List[str] = []
             doc_slices: List[Tuple[int, int, List[int]]] = []
@@ -593,21 +457,13 @@ def extract_plm_logits_sequential(
                         logits = model(input_ids=input_ids, attention_mask=attention_mask)
                     chunks_logits.append(logits.float().cpu().numpy())
 
-            ordered_logits = np.concatenate(chunks_logits).astype(np.float64)
-            chunk_raw_logits = np.empty(n_chunks, dtype=np.float64)
-            for pos, orig_idx in enumerate(order):
-                chunk_raw_logits[orig_idx] = ordered_logits[pos]
-
-            doc_raw_logits = np.empty(len(raw_texts), dtype=np.float64)
-            for d_idx, (s_i, e_i, c_weights) in enumerate(doc_slices):
-                if e_i - s_i == 1:
-                    doc_raw_logits[d_idx] = chunk_raw_logits[s_i]
-                else:
-                    c_probs = sigmoid_np(chunk_raw_logits[s_i:e_i] / safe_temp)
-                    p_doc = np.clip(_aggregate_chunk_probs(c_probs, c_weights), 1e-6, 1.0 - 1e-6)
-                    doc_raw_logits[d_idx] = float(np.log(p_doc / (1.0 - p_doc)) * safe_temp)
-
-            outputs[split_name] = doc_raw_logits
+            chunk_raw_logits = np.empty(n_chunks, dtype=np.float32)
+            chunk_raw_logits[order] = np.concatenate(chunks_logits).reshape(-1)
+            outputs[split_name] = ChunkLogits(
+                chunk_raw_logits,
+                np.asarray([0] + [end for _, end, _ in doc_slices]),
+                np.asarray([w for _, _, weights in doc_slices for w in weights]),
+            )
             print(f"    -> [{split_name}] Trích xuất {len(raw_texts):,} docs / {n_chunks:,} chunks ({model_type}) xong.")
 
         print(f"  [v] Hoàn tất {model_type} trong {time.time() - t0:.1f}s. Đang giải phóng VRAM...")
@@ -650,8 +506,8 @@ def extract_zero_shot_sequential(
                 outputs[split_name] = np.empty((0, expected_dim), dtype=np.float64)
                 continue
             feats = extractor.extract_batch(raw_texts, batch_size=batch_size)
-            feats_np = np.nan_to_num(np.asarray(feats, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-            if feats_np.ndim != 2 or feats_np.shape[0] != len(raw_texts):
+            feats_np = np.asarray(feats, dtype=np.float64)
+            if feats_np.shape != (len(raw_texts), expected_dim) or not np.isfinite(feats_np).all():
                 raise ValueError(
                     f"ZeroShotFeatureExtractor.extract_batch trả về shape không hợp lệ: "
                     f"{feats_np.shape} (kỳ vọng ({len(raw_texts)}, {expected_dim}))."
@@ -1006,7 +862,8 @@ def grouped_validation_splits(
 
 def select_and_train_meta_learner(
     X_base: np.ndarray,
-    val_zs: np.ndarray,
+    val_plm: Dict[str, ChunkLogits],
+    val_zero_shot: Dict[str, np.ndarray],
     zs_feature_names: List[str],
     y_val: np.ndarray,
     cf_mask: np.ndarray,
@@ -1027,21 +884,26 @@ def select_and_train_meta_learner(
     """
     y_int = np.asarray(y_val, dtype=np.int64)
     cf_bool = np.asarray(cf_mask, dtype=bool)
+    val_zs = val_zero_shot["vi"]
     full_feature_names = list(base_feature_names) + (list(HUMAN_NORM_FEATURE_NAMES) if use_human_norm else [])
 
     splits, cv_audit = grouped_validation_splits(y_int, cf_bool, family_tags, groups, n_splits, seed)
 
-    # Dựng sẵn ma trận từng fold (an toàn 0% rò rỉ Human Normality giữa fold train và val)
+    # Nhiệt độ và Human Normality của mỗi fold chỉ được fit từ phần train của chính fold đó.
     fold_matrices: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
-    for tr_idx, va_idx in splits:
+    for fold, (tr_idx, va_idx) in enumerate(splits):
+        temps = {}
+        for name, chunks in val_plm.items():
+            indices = tr_idx[~cf_bool[tr_idx]] if name == "phobert_v3" else tr_idx
+            temps[name] = fit_temperature_from_logits(chunks, y_int, indices)["temperature"]
+        cv_audit["folds"][fold]["temperatures"] = temps
+        X_fold, _ = build_vi_hybrid_features(val_plm, val_zero_shot, temps, base_feature_names, zs_feature_names)
+        X_tr, X_va = X_fold[tr_idx], X_fold[va_idx]
         if use_human_norm:
             tr_human_zs = val_zs[tr_idx][y_int[tr_idx] == 0]
             hn_stats = fit_human_normality_stats(tr_human_zs, zs_feature_names)
-            X_tr = np.hstack([X_base[tr_idx], compute_human_normality_features(val_zs[tr_idx], zs_feature_names, hn_stats)])
-            X_va = np.hstack([X_base[va_idx], compute_human_normality_features(val_zs[va_idx], zs_feature_names, hn_stats)])
-        else:
-            X_tr = X_base[tr_idx]
-            X_va = X_base[va_idx]
+            X_tr = np.hstack([X_tr, compute_human_normality_features(val_zs[tr_idx], zs_feature_names, hn_stats)])
+            X_va = np.hstack([X_va, compute_human_normality_features(val_zs[va_idx], zs_feature_names, hn_stats)])
         sw_tr = compute_family_balanced_weights(y_int[tr_idx], family_tags[tr_idx], human_weight_multiplier=1.15)
         fold_matrices.append((tr_idx, va_idx, X_tr, X_va, sw_tr))
 
@@ -1659,6 +1521,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--refit_temperature", action="store_true", help="Fit lại Temperature Scaling trên val_file thay vì đọc JSON")
     parser.add_argument("--feature_cache", type=str, default=None, help="File .npz cache logits & zero-shot features để tái sử dụng nhanh")
+    parser.add_argument("--cache_only", action="store_true", help="Chỉ dùng CPU với cache FP16 hợp lệ (thêm --no_fp16 nếu cache FP32)")
     parser.add_argument("--no_fp16", action="store_true", help="Tắt FP16 (mặc định bật FP16 khi có CUDA)")
     parser.add_argument("--skip_test", action="store_true", help="Bỏ qua đánh giá trên test_file")
     parser.add_argument("--force_candidate", type=str, default=None, help="Chỉ định ứng viên cụ thể (ví dụ tri_branch_specialist) sau khi chạy 5-fold CV")
@@ -1682,8 +1545,10 @@ def main() -> None:
     use_v3_anchor = bool(phobert_v3_ckpt and os.path.exists(phobert_v3_ckpt))
     use_cross_lm = bool(args.use_cross_lm)
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    use_fp16 = (not args.no_fp16) and (device.type == "cuda")
+    if args.cache_only and not args.feature_cache:
+        raise ValueError("--cache_only yêu cầu --feature_cache.")
+    device = torch.device("cuda" if not args.cache_only and torch.cuda.is_available() else "cpu")
+    use_fp16 = (not args.no_fp16) and (device.type == "cuda" or args.cache_only)
 
     print("=" * 85)
     print("  HUẤN LUYỆN VI HYBRID STACKING META-LEARNER v4.1 (PLM ENSEMBLE + ZERO-SHOT + HUMAN NORM)")
@@ -1732,216 +1597,103 @@ def main() -> None:
     if test_texts:
         text_splits["test"] = test_texts
 
-    # Đọc trước Temperature để sliding-window chunking khớp 100% với evaluate_full_unseen_gate & inference.py
-    t_pho_init = load_temperature_from_json(os.path.join(models_dir, "phobert_temperature.json")) or 1.0
-    t_xlmr_init = load_temperature_from_json(os.path.join(models_dir, "xlmr_vi_temperature.json")) or 1.0
-    t_pho_v3_init = load_temperature_from_json(os.path.join(models_dir, "phobert_v3_anchor_temperature.json")) or 1.0
-
-    # 2. Trích xuất (hoặc nạp từ cache) PLM logits + Zero-Shot/XAI features tuần tự theo GPU
+    # 2. Ràng buộc cache với dữ liệu, trọng số và mã trích xuất.
     from zero_shot_features import ZeroShotFeatureExtractor
-    expected_zs_dim = len(ZeroShotFeatureExtractor.FEATURE_NAMES)
+    zs_feature_names = list(ZeroShotFeatureExtractor.FEATURE_NAMES)
     cache_path = resolve_path(args.feature_cache, base_dir) if args.feature_cache else None
-    loaded_from_cache = False
-
-    val_logit_pho_v3: Optional[np.ndarray] = None
-    test_logit_pho_v3: Optional[np.ndarray] = None
-    val_en_zs: Optional[np.ndarray] = None
-    test_en_zs: Optional[np.ndarray] = None
-    en_zs_feature_names: List[str] = []
-
-    if cache_path and os.path.exists(cache_path):
-        print(f"\n[*] Nạp đặc trưng đã cache từ: {cache_path}")
-        cached = np.load(cache_path, allow_pickle=True)
-        cache_zs_ok = ("val_zs" in cached and cached["val_zs"].shape[1] == expected_zs_dim)
-        cache_v3_ok = (not use_v3_anchor) or ("val_logit_phobert_v3" in cached)
-        cache_cross_ok = (not use_cross_lm) or ("val_en_zs" in cached and cached["val_en_zs"].shape[1] == expected_zs_dim)
-        cache_chunk_ok = bool(cached["chunked_aligned"].item()) if "chunked_aligned" in cached else False
-        if len(cached["val_logit_phobert"]) == len(val_texts) and cache_zs_ok and cache_v3_ok and cache_cross_ok and cache_chunk_ok:
-            val_logit_pho = cached["val_logit_phobert"]
-            val_logit_xlmr = cached["val_logit_xlmr"]
-            val_zs = cached["val_zs"]
-            zs_feature_names = [str(x) for x in cached["zs_feature_names"].tolist()]
-            test_logit_pho = cached["test_logit_phobert"] if "test_logit_phobert" in cached else None
-            test_logit_xlmr = cached["test_logit_xlmr"] if "test_logit_xlmr" in cached else None
-            test_zs = cached["test_zs"] if "test_zs" in cached else None
-            if use_v3_anchor:
-                val_logit_pho_v3 = cached["val_logit_phobert_v3"]
-                test_logit_pho_v3 = cached["test_logit_phobert_v3"] if "test_logit_phobert_v3" in cached else None
-            if use_cross_lm:
-                val_en_zs = cached["val_en_zs"]
-                test_en_zs = cached["test_en_zs"] if "test_en_zs" in cached else None
-                en_zs_feature_names = [str(x) for x in cached["en_zs_feature_names"].tolist()]
-            loaded_from_cache = True
-            print(f"  [v] Đã nạp cache hợp lệ (Val={len(val_texts):,}, ZS dim={val_zs.shape[1]}, v3_anchor={use_v3_anchor}, cross_lm={use_cross_lm}).")
-        else:
-            print(f"  [!] Cache cũ không khớp schema (zs_ok={cache_zs_ok}, v3_ok={cache_v3_ok}, cross_ok={cache_cross_ok}, chunk_ok={cache_chunk_ok}) -> trích xuất mới.")
-
-    if not loaded_from_cache:
-        # Giai đoạn A: PhoBERT base v2 (PyVi, 256 tokens, chunk_words=175 khớp eval/inference)
-        pho_logits_map = extract_plm_logits_sequential(
-            model_type="phobert",
-            ckpt_path=phobert_ckpt,
-            hf_name="vinai/phobert-base-v2",
-            local_tokenizer_dir=os.path.join(models_dir, "tokenizer_phobert"),
-            text_splits=text_splits,
-            max_length=256,
-            use_pyvi=True,
-            batch_size=args.plm_batch_size,
-            device=device,
-            use_fp16=use_fp16,
-            temperature=t_pho_init,
-            chunk_words=175,
-            overlap_words=30,
-            max_chunks=24,
-        )
-        val_logit_pho = pho_logits_map["val"]
-        test_logit_pho = pho_logits_map.get("test")
-
-        # Giai đoạn A2 (tùy chọn): PhoBERT v3 Anchor (bảo toàn 98.58% Base VI Acc)
-        if use_v3_anchor and phobert_v3_ckpt:
-            pho_v3_map = extract_plm_logits_sequential(
-                model_type="phobert",
-                ckpt_path=phobert_v3_ckpt,
-                hf_name="vinai/phobert-base-v2",
-                local_tokenizer_dir=os.path.join(models_dir, "tokenizer_phobert"),
-                text_splits=text_splits,
-                max_length=256,
-                use_pyvi=True,
-                batch_size=args.plm_batch_size,
-                device=device,
-                use_fp16=use_fp16,
-                temperature=t_pho_v3_init,
-                chunk_words=175,
-                overlap_words=30,
-                max_chunks=24,
-            )
-            val_logit_pho_v3 = pho_v3_map["val"]
-            test_logit_pho_v3 = pho_v3_map.get("test")
-
-        # Giai đoạn B: XLM-RoBERTa / ViSoBERT (SentencePiece, 512 tokens, chunk_words=320 khớp eval/inference)
-        xlmr_hf_name = "xlm-roberta-base"
-        xlmr_meta_json = os.path.join(models_dir, "xlmr_vi_v4_test_results.json")
-        if os.path.exists(xlmr_meta_json):
-            try:
-                with open(xlmr_meta_json, "r", encoding="utf-8") as mf:
-                    xlmr_hf_name = str(json.load(mf).get("pretrained_name") or xlmr_hf_name)
-            except Exception:
-                pass
-        xlmr_logits_map = extract_plm_logits_sequential(
-            model_type="xlmr",
-            ckpt_path=xlmr_ckpt,
-            hf_name=xlmr_hf_name,
-            local_tokenizer_dir=os.path.join(models_dir, "tokenizer_xlmr_vi"),
-            text_splits=text_splits,
-            max_length=512,
-            use_pyvi=False,
-            batch_size=max(4, args.plm_batch_size // 2),
-            device=device,
-            use_fp16=use_fp16,
-            temperature=t_xlmr_init,
-            chunk_words=320,
-            overlap_words=45,
-            max_chunks=16,
-        )
-        val_logit_xlmr = xlmr_logits_map["val"]
-        test_logit_xlmr = xlmr_logits_map.get("test")
-
-        # Giai đoạn C: ZeroShotFeatureExtractor(lang='vi') (21 đặc trưng Zero-Shot GPT-2 VI + XAI)
-        zs_map, zs_feature_names = extract_zero_shot_sequential(
-            text_splits=text_splits,
-            batch_size=args.zs_batch_size,
-            device=device,
-            use_fp16=use_fp16,
-            lang="vi",
-        )
-        val_zs = zs_map["val"]
-        test_zs = zs_map.get("test")
-
-        # Giai đoạn D (tùy chọn): Cross-LM ZeroShotFeatureExtractor(lang='en') (`gpt2` — 0 MB extra VRAM trong production)
-        if use_cross_lm:
-            en_zs_map, en_zs_feature_names = extract_zero_shot_sequential(
-                text_splits=text_splits,
-                batch_size=min(args.zs_batch_size, 8),
-                device=device,
-                use_fp16=use_fp16,
-                lang="en",
-            )
-            val_en_zs = en_zs_map["val"]
-            test_en_zs = en_zs_map.get("test")
-
-        if cache_path:
-            os.makedirs(os.path.dirname(os.path.abspath(cache_path)), exist_ok=True)
-            save_dict: Dict[str, Any] = {
-                "val_logit_phobert": val_logit_pho,
-                "val_logit_xlmr": val_logit_xlmr,
-                "val_zs": val_zs,
-                "zs_feature_names": np.array(zs_feature_names, dtype=object),
-                "chunked_aligned": np.array(True),
-            }
-            if val_logit_pho_v3 is not None:
-                save_dict["val_logit_phobert_v3"] = val_logit_pho_v3
-            if val_en_zs is not None:
-                save_dict["val_en_zs"] = val_en_zs
-                save_dict["en_zs_feature_names"] = np.array(en_zs_feature_names, dtype=object)
-            if test_logit_pho is not None and test_logit_xlmr is not None and test_zs is not None:
-                save_dict["test_logit_phobert"] = test_logit_pho
-                save_dict["test_logit_xlmr"] = test_logit_xlmr
-                save_dict["test_zs"] = test_zs
-                if test_logit_pho_v3 is not None:
-                    save_dict["test_logit_phobert_v3"] = test_logit_pho_v3
-                if test_en_zs is not None:
-                    save_dict["test_en_zs"] = test_en_zs
-            np.savez_compressed(cache_path, **save_dict)
-            print(f"[v] Đã lưu feature cache tại: {cache_path}")
-
-    # 3. Temperature Scaling & Dual-PLM Weights
-    t_pho = None if args.refit_temperature else load_temperature_from_json(os.path.join(models_dir, "phobert_temperature.json"))
-    t_xlmr = None if args.refit_temperature else load_temperature_from_json(os.path.join(models_dir, "xlmr_vi_temperature.json"))
-    t_pho_v3 = load_temperature_from_json(os.path.join(models_dir, "phobert_v3_anchor_temperature.json")) or 1.0
-
-    temp_details: Dict[str, Any] = {}
-    if t_pho is None:
-        calib_pho = fit_temperature_from_logits(val_logit_pho, y_val)
-        t_pho = calib_pho["temperature"]
-        temp_details["phobert"] = calib_pho
-    else:
-        temp_details["phobert"] = {"temperature": t_pho, "source": "phobert_temperature.json"}
-
-    if t_xlmr is None:
-        calib_xlmr = fit_temperature_from_logits(val_logit_xlmr, y_val)
-        t_xlmr = calib_xlmr["temperature"]
-        temp_details["xlmr"] = calib_xlmr
-    else:
-        temp_details["xlmr"] = {"temperature": t_xlmr, "source": "xlmr_vi_temperature.json"}
-
-    vi_temperatures = {"phobert": round(float(t_pho), 4), "xlmr": round(float(t_xlmr), 4)}
+    checkpoints = {"phobert": phobert_ckpt, "xlmr": xlmr_ckpt}
     if use_v3_anchor:
-        vi_temperatures["phobert_v3"] = round(float(t_pho_v3), 4)
+        checkpoints["phobert_v3"] = phobert_v3_ckpt
+    tokenizer_dirs = {
+        "phobert": os.path.join(models_dir, "tokenizer_phobert"),
+        "xlmr": os.path.join(models_dir, "tokenizer_xlmr_vi"),
+    }
+    files = {**checkpoints, "val_csv": val_file}
+    if test_texts:
+        files["test_csv"] = test_file
+    for name in ("zero_shot_features.py", "text_forensics.py", "models.py", "evaluate_full_unseen_gate.py"):
+        files[name] = os.path.join(base_dir, name)
+    xlmr_hf_name = "xlm-roberta-base"
+    for report_name in ("xlmr_vi_v4_val_results.json", "xlmr_vi_v4_test_results.json"):
+        meta = os.path.join(models_dir, report_name)
+        if os.path.isfile(meta):
+            with open(meta, encoding="utf-8") as stream:
+                xlmr_hf_name = json.load(stream).get("pretrained_name") or xlmr_hf_name
+            break
+    manifest = feature_manifest(
+        files, tokenizer_dirs, {s: len(t) for s, t in text_splits.items()}, checkpoints,
+        zs_feature_names, use_cross_lm, use_fp16,
+    )
+    manifest["xlmr_backbone"] = xlmr_hf_name
+    cached = load_features(cache_path, manifest) if cache_path else None
+    if cached is not None:
+        plm, zero_shot = cached
+        print(f"  [v] Cache khớp SHA-256 và schema: {cache_path}")
+    else:
+        if args.cache_only:
+            raise ValueError("Cache không có, hỏng hoặc không khớp dữ liệu, mô hình hay schema.")
+        plm = {s: {} for s in text_splits}
+        zero_shot = {s: {} for s in text_splits}
+        for name, checkpoint in checkpoints.items():
+            is_pho = name.startswith("phobert")
+            model_type = "phobert" if is_pho else "xlmr"
+            logits = extract_plm_logits_sequential(
+                model_type=model_type,
+                ckpt_path=checkpoint,
+                hf_name="vinai/phobert-base-v2" if is_pho else xlmr_hf_name,
+                local_tokenizer_dir=tokenizer_dirs[model_type],
+                text_splits=text_splits,
+                max_length=256 if is_pho else 512,
+                use_pyvi=is_pho,
+                batch_size=args.plm_batch_size if is_pho else max(1, args.plm_batch_size // 2),
+                device=device,
+                use_fp16=use_fp16,
+                chunk_words=175 if is_pho else 320,
+                overlap_words=30 if is_pho else 45,
+                max_chunks=24 if is_pho else 16,
+            )
+            for split in text_splits:
+                plm[split][name] = logits[split]
+        for lang in (("vi", "en") if use_cross_lm else ("vi",)):
+            values, names = extract_zero_shot_sequential(
+                text_splits=text_splits, batch_size=min(args.zs_batch_size, 8),
+                device=device, use_fp16=use_fp16, lang=lang,
+            )
+            if names != zs_feature_names:
+                raise ValueError(f"Schema Zero-Shot {lang} không khớp.")
+            for split in text_splits:
+                zero_shot[split][lang] = values[split]
+        validate_features(manifest, plm, zero_shot)
+        if cache_path:
+            save_features(cache_path, manifest, plm, zero_shot)
+            print(f"[v] Đã lưu cache logits từng đoạn tại: {cache_path}")
+
+    # 3. Nhiệt độ và trọng số cuối cùng chỉ dùng khi fit lại trên toàn bộ Validation.
+    temp_files = {
+        "phobert": "phobert_temperature.json",
+        "xlmr": "xlmr_vi_temperature.json",
+        "phobert_v3": "phobert_v3_anchor_temperature.json",
+    }
+    temp_details = {}
+    for name, chunks in plm["val"].items():
+        path = os.path.join(models_dir, temp_files[name])
+        temp = None if args.refit_temperature else load_temperature_from_json(path)
+        if temp is None:
+            indices = np.flatnonzero(~val_cf_mask) if name == "phobert_v3" else np.arange(len(y_val))
+            temp_details[name] = fit_temperature_from_logits(chunks, y_val, indices)
+        else:
+            temp_details[name] = {"temperature": temp, "source": temp_files[name]}
+    vi_temperatures = {k: round(v["temperature"], 4) for k, v in temp_details.items()}
     print(f"\n[*] VI Temperatures: {vi_temperatures}")
 
-    val_p_pho = sigmoid_np(val_logit_pho / vi_temperatures["phobert"])
-    val_p_xlmr = sigmoid_np(val_logit_xlmr / vi_temperatures["xlmr"])
-    plm_weights = fit_dual_plm_weights(val_p_pho, val_p_xlmr, y_val)
-    print(f"[*] Dual-PLM Weighted Soft Voting: PhoBERT={plm_weights['phobert']:.4f}, XLM-R={plm_weights['xlmr']:.4f}")
-
-    # 4. Xây dựng ma trận đặc trưng lõi (PLM + Optional PhoBERT v3 Anchor + Zero-Shot/XAI + Optional Cross-LM)
+    # 4. Dùng chung hàm ghép đặc trưng với bộ kiểm định.
     plm_names_used = list(PLM_FEATURE_NAMES) + (list(PLM_V3_ANCHOR_EXTRA_NAMES) if use_v3_anchor else [])
     base_feature_names = plm_names_used + zs_feature_names + (list(CROSS_LM_ALL_FEATURE_NAMES) if use_cross_lm else [])
-    X_val_base = build_vi_hybrid_features(
-        val_logit_pho,
-        val_logit_xlmr,
-        val_zs,
-        t_phobert=vi_temperatures["phobert"],
-        t_xlmr=vi_temperatures["xlmr"],
-        raw_logit_phobert_v3=val_logit_pho_v3 if use_v3_anchor else None,
-        t_phobert_v3=vi_temperatures.get("phobert_v3", 1.0),
+    X_val_base, val_outputs = build_vi_hybrid_features(
+        plm["val"], zero_shot["val"], vi_temperatures, base_feature_names, zs_feature_names,
     )
-    if use_cross_lm and val_en_zs is not None:
-        val_cross = compute_cross_lm_features(val_zs, zs_feature_names, val_en_zs, en_zs_feature_names)
-        X_val_base = np.hstack([X_val_base, val_cross])
-    print(f"[*] Ma trận đặc trưng lõi VI Val: shape={X_val_base.shape} (+{len(HUMAN_NORM_FEATURE_NAMES) if not args.no_human_norm else 0} HumanNorm)")
-    if X_val_base.shape[1] != len(base_feature_names):
-        raise ValueError(f"Số chiều ma trận ({X_val_base.shape[1]}) không khớp số tên đặc trưng ({len(base_feature_names)})!")
+    plm_weights = fit_dual_plm_weights(val_outputs["phobert"][0], val_outputs["xlmr"][0], y_val)
+    print(f"[*] Ma trận đặc trưng lõi VI Val: shape={X_val_base.shape}")
 
     # 5. Stratified 5-Fold CV chọn Meta-Learner & Optimal Threshold (tối ưu Min-Family CF Recall)
     use_human_norm = not args.no_human_norm
@@ -1955,7 +1707,8 @@ def main() -> None:
         cv_audit,
     ) = select_and_train_meta_learner(
         X_base=X_val_base,
-        val_zs=val_zs,
+        val_plm=plm["val"],
+        val_zero_shot=zero_shot["val"],
         zs_feature_names=zs_feature_names,
         y_val=y_val,
         cf_mask=val_cf_mask,
@@ -1973,38 +1726,17 @@ def main() -> None:
 
     # 6. Đánh giá kiểm chứng trên tập Test độc lập (vietnamese_v3_test.csv — 2.250 mẫu)
     test_comparison: Optional[Dict[str, Any]] = None
-    if (
-        y_test is not None
-        and test_logit_pho is not None
-        and test_logit_xlmr is not None
-        and test_zs is not None
-    ):
+    if y_test is not None:
         print("\n" + "=" * 95)
         print(f"  ĐÁNH GIÁ ĐỐI CHIẾU TRÊN TẬP TEST ĐỘC LẬP ({os.path.basename(test_file)} — n={len(y_test):,})")
         print("=" * 95)
-        test_p_pho = sigmoid_np(test_logit_pho / vi_temperatures["phobert"])
-        test_p_xlmr = sigmoid_np(test_logit_xlmr / vi_temperatures["xlmr"])
+        X_test, test_outputs = build_vi_hybrid_features(
+            plm["test"], zero_shot["test"], vi_temperatures, feature_names,
+            zs_feature_names, human_norm_stats=human_norm_stats,
+        )
+        test_p_pho = test_outputs["phobert"][0]
+        test_p_xlmr = test_outputs["xlmr"][0]
         test_p_weighted = plm_weights["phobert"] * test_p_pho + plm_weights["xlmr"] * test_p_xlmr
-
-        test_hn = (
-            compute_human_normality_features(test_zs, zs_feature_names, human_norm_stats)
-            if human_norm_stats is not None
-            else None
-        )
-        X_test_core = build_vi_hybrid_features(
-            test_logit_pho,
-            test_logit_xlmr,
-            test_zs,
-            t_phobert=vi_temperatures["phobert"],
-            t_xlmr=vi_temperatures["xlmr"],
-            raw_logit_phobert_v3=test_logit_pho_v3 if use_v3_anchor else None,
-            t_phobert_v3=vi_temperatures.get("phobert_v3", 1.0),
-            human_norm_features=None,
-        )
-        if use_cross_lm and test_en_zs is not None:
-            test_cross = compute_cross_lm_features(test_zs, zs_feature_names, test_en_zs, en_zs_feature_names)
-            X_test_core = np.hstack([X_test_core, test_cross])
-        X_test = np.hstack([X_test_core, test_hn]) if test_hn is not None else X_test_core
         test_p_hybrid = final_pipeline.predict_proba(X_test)[:, 1]
 
         eval_rows = [
@@ -2013,8 +1745,8 @@ def main() -> None:
             ("VI Dual-PLM Weighted Voting", test_p_weighted, 0.5),
             (f"VI Hybrid Stacking ({best_name})", test_p_hybrid, optimal_threshold),
         ]
-        if use_v3_anchor and test_logit_pho_v3 is not None:
-            test_p_pho_v3 = sigmoid_np(test_logit_pho_v3 / vi_temperatures.get("phobert_v3", 1.0))
+        if use_v3_anchor:
+            test_p_pho_v3 = test_outputs["phobert_v3"][0]
             eval_rows.insert(0, ("PhoBERT v3 Anchor (Single)", test_p_pho_v3, 0.5))
 
         test_comparison = {}
@@ -2082,6 +1814,7 @@ def main() -> None:
         "has_human_norm": human_norm_stats is not None,
         "n_splits": int(args.n_splits),
         "grouped_cv": cv_audit,
+        "feature_manifest": manifest,
         "forced_candidate": args.force_candidate,
         "feature_names": feature_names,
         "num_features": len(feature_names),
