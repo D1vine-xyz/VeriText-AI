@@ -171,6 +171,12 @@ def extract_family_tags(df: pd.DataFrame, y_true: np.ndarray, cf_mask: np.ndarra
     for y_i, is_cf, src in zip(y_true, cf_mask, sources):
         if not is_cf:
             tags.append("seen_human" if int(y_i) == 0 else "seen_ai")
+        elif "gemma3_4b" in src or "gemma3" in src:
+            tags.append("gemma3_4b")
+        elif "gemma2_9b" in src or "gemma9b" in src:
+            tags.append("gemma2_9b")
+        elif "llama31_8b" in src or "llama8b" in src:
+            tags.append("llama31_8b")
         elif "gemma" in src:
             tags.append("gemma2")
         elif "llama1b" in src:
@@ -1237,7 +1243,7 @@ def select_and_train_meta_learner(
         if nh == 0:
             return w
         w[y_sub == 0] = 1.15
-        fluent_fams = ["gemma2", "llama32"]
+        fluent_fams = ["gemma3_4b", "gemma2_9b", "llama31_8b", "gemma2", "llama32"]
         accented_fams = ["falcon3", "granite31", "smollm2", "llama1b", "falcon1b", "yi15", "cf_other"]
         f_present = [f for f in fluent_fams if np.any((y_sub == 1) & (fam_sub == f))]
         a_present = [f for f in accented_fams if np.any((y_sub == 1) & (fam_sub == f))]
@@ -1393,7 +1399,7 @@ def select_and_train_meta_learner(
     ]
 
     def _build_tri_masks_and_weights(y_sub: np.ndarray, fam_sub: np.ndarray, cf_sub: np.ndarray):
-        fluent_set = {"gemma2", "llama32"}
+        fluent_set = {"gemma3_4b", "gemma2_9b", "llama31_8b", "gemma2", "llama32"}
         accent_set = {"falcon3", "granite31", "smollm2", "llama1b", "falcon1b", "yi15", "cf_other"}
         m_fl = (y_sub == 0) | np.isin(fam_sub, list(fluent_set))
         m_ac = (y_sub == 0) | np.isin(fam_sub, list(accent_set))
