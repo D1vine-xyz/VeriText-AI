@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-13T03:54:18.3644611+07:00",
+  "checkpoint_rows": 1400,
+  "original_rows": 146,
+  "preserved": 146,
+  "train": 1150,
+  "val": 250,
+  "distinct_generated": 1400,
+  "genres": 7
+}
