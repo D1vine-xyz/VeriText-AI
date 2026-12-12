@@ -10,9 +10,10 @@ Tính năng cốt lõi v4:
 - Mixed Precision FP16 (CUDA AMP), AdamW (no-decay bias/LayerNorm), Cosine LR Warmup,
   Gradient Accumulation & Gradient Clipping (1.0).
 - Đánh giá tách bạch `val_seen` (Val gốc) và `val_counterfactual` (Cross-Family Counterfactual Val
-  theo cột `aug_type`), chọn best checkpoint theo `0.5 * val_seen_f1 + 0.5 * val_cf_f1`.
+  theo cột `aug_type`), chọn checkpoint theo `0.4 * Seen_AUC + 0.6 * CF_vs_Human_AUC`.
+  Với anchor chỉ có dữ liệu gốc, chọn theo Seen AUC.
 - Hiệu chuẩn xác suất hậu kiểm Post-hoc Temperature Scaling trên Validation.
-- Báo cáo kiểm định độc lập trên `vietnamese_v3_test.csv` (2.250 mẫu) kèm breakdown đầy đủ từng `genre`.
+- Dùng `--skip_test` để chỉ hiệu chuẩn và xuất báo cáo Validation trước khi chạy cổng độc lập.
 """
 
 import os
@@ -22,6 +23,7 @@ import time
 import json
 import random
 import argparse
+import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -325,6 +327,7 @@ def collect_logits(
     dataloader: DataLoader,
     device: torch.device,
     use_fp16: bool = False,
+    amp_dtype: torch.dtype = torch.float16,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Chạy inference trả về (logits, labels) dạng numpy float64."""
     model.eval()
@@ -335,7 +338,7 @@ def collect_logits(
         for batch in dataloader:
             input_ids = batch["input_ids"].to(device, non_blocking=(device.type == "cuda"))
             attention_mask = batch["attention_mask"].to(device, non_blocking=(device.type == "cuda"))
-            with torch.amp.autocast("cuda", enabled=use_fp16):
+            with torch.amp.autocast("cuda", enabled=use_fp16, dtype=amp_dtype):
                 logits = model(input_ids=input_ids, attention_mask=attention_mask)
             all_logits.append(logits.float().cpu().numpy())
             all_labels.append(batch["labels"].numpy())
@@ -396,9 +399,11 @@ def parse_args() -> argparse.Namespace:
         help="Chọn backbone Tiếng Việt: 'phobert' (PyVi, 256) hoặc 'xlmr' (SentencePiece, 512)",
     )
     parser.add_argument("--pretrained_name", type=str, default=None, help="Override HuggingFace checkpoint name")
+    parser.add_argument("--tokenizer_name", help="Đường dẫn tokenizer riêng nếu snapshot chỉ có trọng số và config")
     parser.add_argument("--train_file", type=str, default="data/vietnamese_v4_train.csv", help="File CSV huấn luyện v4")
     parser.add_argument("--val_file", type=str, default="data/vietnamese_v4_val_ext.csv", help="File CSV Validation mở rộng (Seen + CF)")
     parser.add_argument("--test_file", type=str, default="data/vietnamese_v3_test.csv", help="File CSV Test độc lập (2.250 mẫu)")
+    parser.add_argument("--skip_test", action="store_true", help="Chỉ kiểm tra SHA-256 của Test, không chấm Test")
     parser.add_argument("--output_dir", type=str, default="output/v4_candidate", help="Thư mục lưu checkpoint & kết quả v4")
     parser.add_argument("--epochs", type=int, default=4, help="Số epoch huấn luyện")
     parser.add_argument("--batch_size", type=int, default=16, help="Micro batch size")
@@ -423,6 +428,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max_train_samples", type=int, default=None, help="Giới hạn mẫu train (debug/smoke test)")
     parser.add_argument("--max_val_samples", type=int, default=None, help="Giới hạn mẫu val (debug/smoke test)")
     parser.add_argument("--max_test_samples", type=int, default=None, help="Giới hạn mẫu test (debug/smoke test)")
+    parser.add_argument("--train_last_layers", type=int, help="Chỉ tinh chỉnh N lớp encoder cuối và đầu phân loại")
     parser.add_argument(
         "--freeze_word_embeddings",
         action="store_true",
@@ -447,6 +453,21 @@ def resolve_path(path_arg: str, base_dir: str) -> str:
     return os.path.join(base_dir, path_arg)
 
 
+def restrict_encoder_training(backbone: nn.Module, count: int) -> None:
+    """Giữ nguyên cấu trúc state_dict cho suy luận, giảm lượng gradient và trạng thái AdamW."""
+    layers = backbone.encoder.layer
+    if not 1 <= count <= len(layers):
+        raise ValueError(f"--train_last_layers phải nằm trong khoảng 1..{len(layers)}")
+    backbone.requires_grad_(False)
+    for layer in layers[-count:]:
+        layer.requires_grad_(True)
+
+
+def sha256_file(path: str) -> str:
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def main() -> None:
     args = parse_args()
     canonical_type = normalize_model_type(args.model_type)
@@ -468,6 +489,9 @@ def main() -> None:
     train_file = resolve_path(args.train_file, base_dir)
     val_file = resolve_path(args.val_file, base_dir)
     test_file = resolve_path(args.test_file, base_dir)
+    tokenizer_name = args.tokenizer_name or pretrained_name
+    if args.tokenizer_name and os.path.isdir(resolve_path(args.tokenizer_name, base_dir)):
+        tokenizer_name = resolve_path(args.tokenizer_name, base_dir)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_fp16 = bool(args.fp16) and (device.type == "cuda")
@@ -490,14 +514,12 @@ def main() -> None:
     df_train = pd.read_csv(train_file)
     df_val = pd.read_csv(val_file)
     assert_split_isolation(df_val, test_file, train=df_train)
-    df_test = pd.read_csv(test_file)
+    train_sha256, val_sha256 = sha256_file(train_file), sha256_file(val_file)
 
     if args.max_train_samples:
         df_train = df_train.iloc[: args.max_train_samples].reset_index(drop=True)
     if args.max_val_samples:
         df_val = df_val.iloc[: args.max_val_samples].reset_index(drop=True)
-    if args.max_test_samples:
-        df_test = df_test.iloc[: args.max_test_samples].reset_index(drop=True)
 
     val_cf_mask = get_counterfactual_mask(df_val)
     n_val_cf = int(val_cf_mask.sum())
@@ -506,16 +528,16 @@ def main() -> None:
 
     print(
         f"  [v] Train: {len(df_train):,} mẫu | Val: {len(df_val):,} mẫu "
-        f"(Seen={n_val_seen:,}, Counterfactual={n_val_cf:,}) | Test: {len(df_test):,} mẫu"
+        f"(Seen={n_val_seen:,}, Counterfactual={n_val_cf:,})"
     )
 
     # 2. Khởi tạo Tokenizer (ưu tiên cache cục bộ offline-first) & Pre-tokenize Datasets
-    print(f"[*] Đang nạp Tokenizer: {pretrained_name} ...")
+    print(f"[*] Đang nạp Tokenizer: {tokenizer_name} ...")
     try:
-        tokenizer = AutoTokenizer.from_pretrained(pretrained_name, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(tokenizer_name, local_files_only=True)
         print("  [v] Đã nạp Tokenizer từ cache cục bộ (offline-first).")
     except Exception:
-        tokenizer = AutoTokenizer.from_pretrained(pretrained_name)
+        tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1
 
     train_ds = VietnameseV4Dataset(
@@ -524,16 +546,12 @@ def main() -> None:
     val_ds = VietnameseV4Dataset(
         df_val, tokenizer, max_length=max_length, use_pyvi=use_pyvi, use_sample_weights=False, split_label="Val"
     )
-    test_ds = VietnameseV4Dataset(
-        df_test, tokenizer, max_length=max_length, use_pyvi=use_pyvi, use_sample_weights=False, split_label="Test"
-    )
     print(f"  [*] Sample weight stats (Train): {train_ds.weight_stats}")
 
     collate = lambda b: dynamic_collate_fn(b, pad_token_id=pad_id)
     pin_mem = device.type == "cuda"
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, collate_fn=collate, pin_memory=pin_mem)
     val_loader = DataLoader(val_ds, batch_size=eval_batch_size, shuffle=False, collate_fn=collate, pin_memory=pin_mem)
-    test_loader = DataLoader(test_ds, batch_size=eval_batch_size, shuffle=False, collate_fn=collate, pin_memory=pin_mem)
 
     # 3. Khởi tạo mô hình
     print(f"[*] Đang nạp backbone {canonical_type} ({pretrained_name})...")
@@ -550,13 +568,13 @@ def main() -> None:
                 param.requires_grad = False
                 frozen_cnt += param.numel()
         print(f"  [*] Đã đóng băng word_embeddings: {frozen_cnt:,} tham số (giảm mạnh VRAM AdamW).")
+    backbone = getattr(model, canonical_type)
+    if args.train_last_layers is not None:
+        restrict_encoder_training(backbone, args.train_last_layers)
+        print(f"  [*] Chỉ tinh chỉnh {args.train_last_layers} lớp cuối và đầu phân loại.")
     if args.gradient_checkpointing:
-        backbone = getattr(model, "phobert", None) or getattr(model, "xlmr", None)
-        if backbone is not None and hasattr(backbone, "gradient_checkpointing_enable"):
-            backbone.gradient_checkpointing_enable()
-            if hasattr(backbone, "enable_input_require_grads"):
-                backbone.enable_input_require_grads()
-            print("  [*] Đã bật gradient_checkpointing + enable_input_require_grads() trên backbone Transformer.")
+        backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        print("  [*] Đã bật gradient_checkpointing trên backbone Transformer.")
     model.to(device)
 
     # 4. Optimizer (AdamW no-decay bias/LayerNorm, phân tách head_lr cho XLM-R ổn định hội tụ)
@@ -586,7 +604,7 @@ def main() -> None:
         },
     ]
     optimizer_grouped_parameters = [g for g in optimizer_grouped_parameters if g["params"]]
-    optimizer = torch.optim.AdamW(optimizer_grouped_parameters, lr=args.lr)
+    optimizer = torch.optim.AdamW(optimizer_grouped_parameters, lr=args.lr, foreach=False)
     print(f"  [*] Optimizer LR: backbone={args.lr:.2e}, head={head_lr:.2e}")
 
     steps_per_epoch = math.ceil(len(train_loader) / grad_accum)
@@ -604,8 +622,7 @@ def main() -> None:
 
     best_selection_score = -1.0
     best_epoch = -1
-    best_val_seen_metrics: Dict[str, Any] = {}
-    best_val_cf_metrics: Dict[str, Any] = {}
+    best_val_logits = best_val_labels = None
     best_checkpoint_path = os.path.join(output_dir, spec["ckpt_name"])
     history: List[Dict[str, Any]] = []
 
@@ -662,7 +679,9 @@ def main() -> None:
         epoch_time = time.time() - t_epoch_start
 
         # Đánh giá tách bạch val_seen & val_counterfactual trong 1 pass duy nhất
-        val_logits, val_labels = collect_logits(model, val_loader, device, use_fp16=use_fp16)
+        val_logits, val_labels = collect_logits(model, val_loader, device, use_fp16=use_fp16, amp_dtype=amp_dtype)
+        if not np.isfinite(val_logits).all():
+            raise FloatingPointError("Logits Validation chứa NaN hoặc Inf, dừng trước khi ghi checkpoint.")
         val_all_m = compute_metrics_from_logits(val_logits, val_labels, temperature=1.0)
         val_seen_m = compute_metrics_from_logits(val_logits[~val_cf_mask], val_labels[~val_cf_mask], temperature=1.0)
         val_cf_m = (
@@ -684,10 +703,16 @@ def main() -> None:
 
         if has_val_cf and val_cf_vs_human_auc is not None and val_seen_m.get("auc") is not None:
             selection_score = 0.40 * float(val_seen_m["auc"]) + 0.60 * float(val_cf_vs_human_auc)
+            selection_metric = "0.4*Seen_AUC + 0.6*CF_vs_Human_AUC"
         elif has_val_cf:
             selection_score = 0.5 * val_seen_m["f1"] + 0.5 * val_cf_m["f1"]
+            selection_metric = "0.5*Seen_F1 + 0.5*CF_F1"
+        elif val_seen_m.get("auc") is not None:
+            selection_score = val_seen_m["auc"]
+            selection_metric = "Seen_AUC"
         else:
             selection_score = val_seen_m["f1"]
+            selection_metric = "Seen_F1"
 
         print(f"\n>> [EPOCH {epoch}/{args.epochs} KẾT QUẢ] ({epoch_time:.1f}s)")
         print(f"   Train Loss        : {avg_train_loss:.4f} | Val All Loss: {val_all_m['loss']:.4f}")
@@ -703,7 +728,7 @@ def main() -> None:
                 f"   Val CF   (n={val_cf_m['count']:>4}) : Acc={val_cf_m['accuracy']*100:.2f}% | "
                 f"Rec={val_cf_m['recall']*100:.2f}% | F1={val_cf_m['f1']*100:.2f}% | AUC_vs_Human={cf_auc_str}"
             )
-        print(f"   Selection Score   : {selection_score*100:.2f}% (0.4*Seen_AUC + 0.6*CF_vs_Human_AUC)")
+        print(f"   Selection Score   : {selection_score*100:.2f}% ({selection_metric})")
 
         history.append(
             {
@@ -721,6 +746,8 @@ def main() -> None:
                 "val_cf_accuracy": round(val_cf_m["accuracy"], 5) if has_val_cf else None,
                 "val_cf_recall": round(val_cf_m["recall"], 5) if has_val_cf else None,
                 "val_cf_f1": round(val_cf_m["f1"], 5) if has_val_cf else None,
+                "val_cf_vs_human_auc": val_cf_vs_human_auc,
+                "selection_metric": selection_metric,
                 "selection_score": round(selection_score, 5),
                 "duration_sec": round(epoch_time, 2),
             }
@@ -729,12 +756,15 @@ def main() -> None:
         if selection_score > best_selection_score:
             best_selection_score = selection_score
             best_epoch = epoch
-            best_val_seen_metrics = val_seen_m
-            best_val_cf_metrics = val_cf_m
+            best_val_logits, best_val_labels = val_logits, val_labels
             torch.save(model.state_dict(), best_checkpoint_path)
             print(f"   [*] Checkpoint tối ưu mới (Epoch {epoch}) -> {best_checkpoint_path}")
 
         print("-" * 80)
+
+    if best_val_logits is None or best_val_labels is None:
+        raise RuntimeError("Không có checkpoint hợp lệ để hiệu chuẩn.")
+    del optimizer, scheduler, scaler
 
     # 5. Lưu training log & tokenizer
     log_path = os.path.join(output_dir, spec["log_name"])
@@ -745,15 +775,11 @@ def main() -> None:
     tokenizer.save_pretrained(tokenizer_dir)
     print(f"[v] Đã lưu Tokenizer: {tokenizer_dir}")
 
-    # 6. Post-hoc Temperature Scaling trên Validation + Đánh giá tập Test độc lập (2.250 mẫu)
+    # 6. Dùng đúng logits Validation ở epoch tốt nhất, tránh nạp thêm một bản model vào VRAM.
     print("\n" + "=" * 80)
-    print(f"  TEMPERATURE SCALING & ĐÁNH GIÁ TEST ĐỘC LẬP ({os.path.basename(test_file)})")
+    print("  TEMPERATURE SCALING TRÊN VALIDATION")
     print("=" * 80)
 
-    state_dict = torch.load(best_checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(state_dict)
-
-    best_val_logits, best_val_labels = collect_logits(model, val_loader, device, use_fp16=use_fp16)
     calib = fit_temperature_scaling_from_logits(
         best_val_logits, best_val_labels, cf_mask=val_cf_mask, model_type=canonical_type
     )
@@ -767,16 +793,6 @@ def main() -> None:
         json.dump(calib, f, indent=2, ensure_ascii=False)
     print(f"  [v] Đã lưu Temperature Scaling: {temp_path}")
 
-    # Đánh giá trên toàn bộ Test set (2.250 mẫu) với Temperature T*
-    test_logits, test_labels = collect_logits(model, test_loader, device, use_fp16=use_fp16)
-    test_metrics = compute_metrics_from_logits(
-        test_logits,
-        test_labels,
-        temperature=best_temp,
-        threshold=0.5,
-        genres=test_ds.genres,
-    )
-
     # Đính kèm metadata & validation metrics sau hiệu chuẩn
     val_seen_cal = compute_metrics_from_logits(best_val_logits[~val_cf_mask], best_val_labels[~val_cf_mask], temperature=best_temp)
     val_cf_cal = (
@@ -785,9 +801,13 @@ def main() -> None:
         else None
     )
 
-    test_report: Dict[str, Any] = {
+    val_report: Dict[str, Any] = {
         "model_type": canonical_type,
         "pretrained_name": pretrained_name,
+        "train_sha256": train_sha256,
+        "val_sha256": val_sha256,
+        "training_args": vars(args),
+        "selection_metric": history[best_epoch - 1]["selection_metric"],
         "max_length": max_length,
         "use_pyvi": use_pyvi,
         "best_epoch": best_epoch,
@@ -795,12 +815,31 @@ def main() -> None:
         "train_samples": len(df_train),
         "val_seen_samples": n_val_seen,
         "val_cf_samples": n_val_cf,
-        "test_samples": len(df_test),
         "calibration": calib,
         "val_seen_metrics": val_seen_cal,
         "val_cf_metrics": val_cf_cal,
-        **test_metrics,
     }
+    val_path = os.path.join(output_dir, spec["test_result_name"].replace("_test_", "_val_"))
+    with open(val_path, "w", encoding="utf-8") as f:
+        json.dump(val_report, f, indent=2, ensure_ascii=False)
+    print(f"[v] Đã lưu báo cáo Validation: {val_path}")
+    if args.skip_test:
+        return
+
+    # 7. Chỉ đánh giá Test sau khi cố định checkpoint và hiệu chuẩn.
+    df_test = pd.read_csv(test_file)
+    if args.max_test_samples:
+        df_test = df_test.iloc[: args.max_test_samples].reset_index(drop=True)
+    test_ds = VietnameseV4Dataset(
+        df_test, tokenizer, max_length=max_length, use_pyvi=use_pyvi, use_sample_weights=False, split_label="Test"
+    )
+    test_loader = DataLoader(test_ds, batch_size=eval_batch_size, shuffle=False, collate_fn=collate, pin_memory=pin_mem)
+    model.load_state_dict(torch.load(best_checkpoint_path, map_location="cpu", weights_only=True))
+    test_logits, test_labels = collect_logits(model, test_loader, device, use_fp16=use_fp16, amp_dtype=amp_dtype)
+    test_metrics = compute_metrics_from_logits(
+        test_logits, test_labels, temperature=best_temp, threshold=0.5, genres=test_ds.genres
+    )
+    test_report = {**val_report, "test_samples": len(df_test), **test_metrics}
 
     fpr_str = f"{test_metrics['fpr']*100:.2f}%" if test_metrics["fpr"] is not None else "N/A"
     auc_str = f"{test_metrics['auc']:.4f}" if test_metrics["auc"] is not None else "N/A"
