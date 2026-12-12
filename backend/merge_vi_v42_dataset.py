@@ -38,7 +38,7 @@ def tag_ai_family(source: str, aug_type: str, label: int) -> str:
     if a in ("", "original", "none", "nan"):
         return "seen_ai"
     s = str(source or "").lower()
-    for key in ("gemma", "llama", "falcon", "granite", "smollm", "yi15", "yi_"):
+    for key in ("gemma", "llama1b", "llama", "falcon1b", "falcon", "granite", "smollm", "yi15", "yi_"):
         if key in s:
             return "yi15" if key.startswith("yi") else key
     return "cf_other"

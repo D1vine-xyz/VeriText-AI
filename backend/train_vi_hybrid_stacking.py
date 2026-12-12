@@ -62,6 +62,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from transformers import AutoTokenizer
 
+from hybrid_meta import DualBranchUnionClassifier, remap_prob_to_half
 from models import build_model
 import text_forensics as tfx
 from zero_shot_features import (
@@ -167,8 +168,12 @@ def extract_family_tags(df: pd.DataFrame, y_true: np.ndarray, cf_mask: np.ndarra
             tags.append("seen_human" if int(y_i) == 0 else "seen_ai")
         elif "gemma" in src:
             tags.append("gemma2")
+        elif "llama1b" in src:
+            tags.append("llama1b")
         elif "llama" in src:
             tags.append("llama32")
+        elif "falcon1b" in src:
+            tags.append("falcon1b")
         elif "falcon" in src:
             tags.append("falcon3")
         elif "granite" in src:
@@ -983,8 +988,10 @@ def optimize_threshold_under_fpr_constraint(
     return best_fallback[1]
 
 
-def extract_model_importance(pipeline: Pipeline, feature_names: List[str]) -> Dict[str, float]:
+def extract_model_importance(pipeline: Any, feature_names: List[str]) -> Dict[str, float]:
     """Trích xuất trọng số/hệ số đặc trưng nếu là LogisticRegression để phục vụ phân tích XAI."""
+    if not hasattr(pipeline, "named_steps"):
+        return {}
     clf = pipeline.named_steps.get("clf")
     if isinstance(clf, LogisticRegression) and hasattr(clf, "coef_"):
         coefs = clf.coef_[0]
@@ -1129,6 +1136,83 @@ def select_and_train_meta_learner(
             best_name = name
             best_info = entry
 
+    # Ứng viên đặc biệt: DualBranchUnionClassifier (Nhánh A Seen Anchor @1% FPR + Nhánh B Unseen CF không chứa phobert_v3)
+    branch_b_indices = [i for i, fn in enumerate(full_feature_names) if ("phobert_v3" not in fn and "v4_v3" not in fn)]
+    dual_branch_params: Dict[str, float] = {}
+    if np.any(cf_bool) and len(branch_b_indices) >= 5:
+        oof_a = np.zeros(len(y_int), dtype=np.float64)
+        oof_b = np.zeros(len(y_int), dtype=np.float64)
+        for tr_idx, va_idx, X_tr, X_va, sw_tr in fold_matrices:
+            m_cf_tr = (y_int[tr_idx] == 0) | cf_bool[tr_idx]
+            sw_cf_full = np.ones(len(tr_idx), dtype=np.float64)
+            sw_cf_full[m_cf_tr] = compute_family_balanced_weights(
+                y_int[tr_idx][m_cf_tr], family_tags[tr_idx][m_cf_tr], human_weight_multiplier=1.10
+            )
+            db_fold = DualBranchUnionClassifier(branch_b_indices=branch_b_indices, seed=seed)
+            db_fold.fit_branches(X_tr, y_int[tr_idx], seen_mask=~cf_bool[tr_idx], cf_mask=cf_bool[tr_idx], cf_sample_weight=sw_cf_full)
+            pa, pb = db_fold.predict_branch_probs(X_va)
+            oof_a[va_idx] = pa
+            oof_b[va_idx] = pb
+
+        hum_seen = (~cf_bool) & (y_int == 0)
+        fpr_a_target = min(0.010, max(0.005, max_fpr * 0.25))
+        fpr_b_target = max(0.020, max_fpr - fpr_a_target + 0.003)
+        th_a = float(np.quantile(oof_a[hum_seen], 1.0 - fpr_a_target))
+        th_b = float(np.quantile(oof_b[hum_seen], 1.0 - fpr_b_target))
+        dual_branch_params = {"th_a": th_a, "th_b": th_b}
+        oof_union = np.maximum(remap_prob_to_half(oof_a, th_a), remap_prob_to_half(oof_b, th_b))
+
+        th_res = optimize_threshold_under_fpr_constraint(
+            oof_union, y_int, cf_bool, family_tags=family_tags, max_fpr=max_fpr, min_seen_acc=min_seen_acc
+        )
+        all_auc = float(roc_auc_score(y_int, oof_union)) if len(np.unique(y_int)) >= 2 else 0.5
+        seen_metrics = compute_binary_metrics(y_int[~cf_bool], oof_union[~cf_bool], threshold=th_res["threshold"])
+        cf_metrics = compute_binary_metrics(y_int[cf_bool], oof_union[cf_bool], threshold=th_res["threshold"])
+        db_name = "dual_branch_union_fb"
+        entry = {
+            "optimal_threshold": th_res["threshold"],
+            "branch_th_a": round(th_a, 5),
+            "branch_th_b": round(th_b, 5),
+            "satisfies_fpr_constraint": th_res["satisfies_fpr"],
+            "satisfies_seen_acc_constraint": th_res["satisfies_seen_acc"],
+            "oof_all_auc": round(all_auc, 5),
+            "oof_seen_fpr": th_res["seen_fpr"],
+            "oof_seen_accuracy": th_res["seen_accuracy"],
+            "oof_seen_f1": th_res["seen_f1"],
+            "oof_cf_recall": th_res["cf_recall"],
+            "oof_min_family_cf_recall": th_res["min_family_cf_recall"],
+            "oof_mean_family_cf_recall": th_res["mean_family_cf_recall"],
+            "oof_per_family_cf_recall": th_res["per_family_cf_recall"],
+            "oof_cf_f1": th_res["cf_f1"],
+            "oof_composite_score": th_res["composite_score"],
+            "oof_seen_metrics": seen_metrics,
+            "oof_cf_metrics": cf_metrics,
+        }
+        cv_summary[db_name] = entry
+        pf = th_res["per_family_cf_recall"]
+        f_rec = pf.get("falcon3", th_res["cf_recall"]) * 100
+        l_rec = pf.get("llama32", th_res["cf_recall"]) * 100
+        g_rec = pf.get("gemma2", th_res["cf_recall"]) * 100
+        ok_s = "PASS*" if (th_res["satisfies_fpr"] and th_res["satisfies_seen_acc"]) else ("PASS" if th_res["satisfies_fpr"] else "FAIL")
+        print(
+            f"{db_name:<24} | {th_res['threshold']:<6.3f} | {th_res['seen_fpr']*100:>5.2f}% | "
+            f"{th_res['seen_accuracy']*100:>5.2f}% | {th_res['cf_recall']*100:>5.2f}% | "
+            f"{th_res['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
+            f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
+        )
+        rank_key = (
+            1 if th_res["satisfies_fpr"] else 0,
+            1 if th_res["satisfies_seen_acc"] else 0,
+            round(th_res["composite_score"], 5),
+            round(th_res["min_family_cf_recall"], 5),
+            round(all_auc, 5),
+            -round(th_res["seen_fpr"], 5),
+        )
+        if best_rank_key is None or rank_key > best_rank_key:
+            best_rank_key = rank_key
+            best_name = db_name
+            best_info = entry
+
     print("=" * 116)
     assert best_name is not None
     print(
@@ -1148,12 +1232,26 @@ def select_and_train_meta_learner(
     else:
         X_full = X_base
 
-    final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
-    final_pipeline, supports_sw = build_candidate_pipelines(seed=seed)[best_name]
-    if supports_sw:
-        final_pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
+    if best_name == "dual_branch_union_fb":
+        m_cf_all = (y_int == 0) | cf_bool
+        sw_cf_all = np.ones(len(y_int), dtype=np.float64)
+        sw_cf_all[m_cf_all] = compute_family_balanced_weights(
+            y_int[m_cf_all], family_tags[m_cf_all], human_weight_multiplier=1.10
+        )
+        final_pipeline: Any = DualBranchUnionClassifier(
+            branch_b_indices=branch_b_indices,
+            th_a=dual_branch_params["th_a"],
+            th_b=dual_branch_params["th_b"],
+            seed=seed,
+        )
+        final_pipeline.fit_branches(X_full, y_int, seen_mask=~cf_bool, cf_mask=cf_bool, cf_sample_weight=sw_cf_all)
     else:
-        final_pipeline.fit(X_full, y_int)
+        final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
+        final_pipeline, supports_sw = build_candidate_pipelines(seed=seed)[best_name]
+        if supports_sw:
+            final_pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
+        else:
+            final_pipeline.fit(X_full, y_int)
 
     best_info["feature_importance"] = extract_model_importance(final_pipeline, full_feature_names)
     return best_name, final_pipeline, best_info, cv_summary, full_feature_names, final_human_norm_stats
