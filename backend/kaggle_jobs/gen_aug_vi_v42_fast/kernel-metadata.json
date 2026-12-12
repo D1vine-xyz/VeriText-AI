@@ -1,0 +1,14 @@
+{
+  "id": "quannguyenxx/veritext-aug-vi-v42-fast",
+  "title": "VeriText Aug VI v42 Fast",
+  "code_file": "run_job.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": []
+}
