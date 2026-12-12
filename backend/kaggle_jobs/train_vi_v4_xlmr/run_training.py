@@ -90,17 +90,18 @@ train_cmd = [
     sys.executable,
     "train_vi_v4.py",
     "--model_type", "xlmr",
+    "--pretrained_name", "xlm-roberta-base",
     "--train_file", TRAIN_CSV,
     "--val_file", VAL_CSV,
     "--test_file", TEST_CSV,
     "--output_dir", OUTPUT_DIR,
     "--epochs", "4",
     "--batch_size", "8",
-    "--grad_accum", "2",
-    "--lr", "1.5e-5",
+    "--grad_accum", "4",
+    "--lr", "2e-5",
     "--max_length", "512",
     "--label_smoothing", "0.05",
-    "--fp16",
+    "--gradient_checkpointing",
 ]
 
 print("\n[*] Chạy lệnh huấn luyện:")
