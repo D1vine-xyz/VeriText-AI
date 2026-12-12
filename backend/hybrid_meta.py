@@ -16,7 +16,9 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import ExtraTreesClassifier, HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 
 def remap_prob_to_half(probs: np.ndarray, threshold: float) -> np.ndarray:
@@ -160,6 +162,224 @@ class DualBranchUnionClassifier(BaseEstimator, ClassifierMixin):
         s_a = remap_prob_to_half(p_a, self.th_a)
         s_b = remap_prob_to_half(p_b, self.th_b)
         p_pos = np.maximum(s_a, s_b)
+        return np.column_stack([1.0 - p_pos, p_pos])
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(np.int64)
+
+
+class CleanDualBranchHybridClassifier(BaseEstimator, ClassifierMixin):
+    """
+    Meta-Learner 2 nhánh tối giản chống overfitting cho tuyến Tiếng Việt (VeriText AI v4.2+):
+      - Nhánh A (Seen Anchor): dùng trực tiếp xác suất `PhoBERT v3 Anchor` (1 chiều, 0 tham số dư,
+        bảo vệ VI Base AUC=99.87% và FPR cực thấp ~0.8%-1.2%).
+      - Nhánh B (Unseen Specialist, KHÔNG dùng `PhoBERT v3`):
+        + Đầu chính Dual-PLM (`LogisticRegression` L2 trên `[p_phobert, p_xlmr, logit_phobert, logit_xlmr]`).
+        + Đầu phụ Zero-Shot + XAI tùy chọn (`zs_weight` nhỏ, L2 mạnh `C=0.02`, tránh lấn át tín hiệu PLM).
+      - Hợp nhất Union: ánh xạ đơn điệu `(th_a -> 0.50, th_b -> 0.50)` rồi lấy `max(s_a, s_b)`
+        để điểm vận hành chuẩn luôn nằm đúng `threshold = 0.50`.
+    """
+
+    def __init__(
+        self,
+        anchor_index: int,
+        branch_b_plm_indices: Sequence[int],
+        branch_b_zs_indices: Optional[Sequence[int]] = None,
+        th_a: float = 0.90,
+        th_b: float = 0.65,
+        zs_weight: float = 0.0,
+        c_plm: float = 0.5,
+        c_zs: float = 0.02,
+        seed: int = 42,
+    ):
+        self.anchor_index = int(anchor_index)
+        self.branch_b_plm_indices = list(branch_b_plm_indices)
+        self.branch_b_zs_indices = list(branch_b_zs_indices) if branch_b_zs_indices is not None else []
+        self.th_a = float(th_a)
+        self.th_b = float(th_b)
+        self.zs_weight = float(zs_weight)
+        self.c_plm = float(c_plm)
+        self.c_zs = float(c_zs)
+        self.seed = int(seed)
+        self.classes_ = np.array([0, 1], dtype=np.int64)
+        self.n_features_in_: Optional[int] = None
+        self.plm_head_: Optional[Pipeline] = None
+        self.zs_head_: Optional[Pipeline] = None
+
+    def fit_branches(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        cf_mask: np.ndarray,
+        cf_sample_weight: Optional[np.ndarray] = None,
+    ) -> "CleanDualBranchHybridClassifier":
+        X_arr = np.asarray(X, dtype=np.float64)
+        y_arr = np.asarray(y, dtype=np.int64)
+        self.n_features_in_ = int(X_arr.shape[1])
+        self.classes_ = np.array([0, 1], dtype=np.int64)
+
+        m_b = (y_arr == 0) | np.asarray(cf_mask, dtype=bool)
+        y_b = y_arr[m_b]
+        sw_b = np.asarray(cf_sample_weight, dtype=np.float64)[m_b] if cf_sample_weight is not None else None
+
+        self.plm_head_ = Pipeline([
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+            ("clf", LogisticRegression(C=self.c_plm, max_iter=2000, random_state=self.seed)),
+        ])
+        X_plm = X_arr[m_b][:, self.branch_b_plm_indices]
+        if sw_b is not None:
+            self.plm_head_.fit(X_plm, y_b, clf__sample_weight=sw_b)
+        else:
+            self.plm_head_.fit(X_plm, y_b)
+
+        if self.zs_weight > 0.0 and len(self.branch_b_zs_indices) > 0:
+            self.zs_head_ = Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("scaler", StandardScaler()),
+                ("clf", LogisticRegression(C=self.c_zs, max_iter=2000, random_state=self.seed)),
+            ])
+            X_zs = X_arr[m_b][:, self.branch_b_zs_indices]
+            if sw_b is not None:
+                self.zs_head_.fit(X_zs, y_b, clf__sample_weight=sw_b)
+            else:
+                self.zs_head_.fit(X_zs, y_b)
+        else:
+            self.zs_head_ = None
+        return self
+
+    def predict_branch_probs(self, X: np.ndarray):
+        X_arr = np.asarray(X, dtype=np.float64)
+        assert self.plm_head_ is not None
+        p_a = np.clip(X_arr[:, self.anchor_index], 0.0, 1.0)
+        p_plm = self.plm_head_.predict_proba(X_arr[:, self.branch_b_plm_indices])[:, 1]
+        if self.zs_head_ is not None and self.zs_weight > 0.0:
+            p_zs = self.zs_head_.predict_proba(X_arr[:, self.branch_b_zs_indices])[:, 1]
+            p_b = (1.0 - self.zs_weight) * p_plm + self.zs_weight * p_zs
+        else:
+            p_b = p_plm
+        return p_a, p_b
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        p_a, p_b = self.predict_branch_probs(X)
+        s_a = remap_prob_to_half(p_a, self.th_a)
+        s_b = remap_prob_to_half(p_b, self.th_b)
+        p_pos = np.maximum(s_a, s_b)
+        return np.column_stack([1.0 - p_pos, p_pos])
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(np.int64)
+
+
+class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
+    """
+    Meta-Learner 3 nhánh chuyên biệt (Tri-Branch Specialist Union) cho tuyến Tiếng Việt (VeriText AI v4.2+):
+      - Nhánh A (`Seen Anchor`): xác suất trực tiếp từ `PhoBERT v3 Anchor` -> bảo vệ VI Base >= 98.0% & FPR thấp.
+      - Nhánh B1 (`Fluent Cross-Arch Specialist`): `LogisticRegression` L2 kết hợp `PhoBERT v4.2` (256 PyVi)
+        và `XLM-RoBERTa-base` (512 SentencePiece), huấn luyện tập trung trên các họ LLM tiếng Việt mượt
+        (KHÔNG dùng `PhoBERT v3`).
+      - Nhánh B2 (`Zero-Shot + Anomaly Specialist`): `Calibrated HistGradientBoosting` kết hợp `PhoBERT v4.2`
+        với 21 đặc trưng Zero-Shot (`NlpHUST/gpt2-vietnamese`) + XAI + 6 đặc trưng dị thường Human-Only
+        (KHÔNG dùng `PhoBERT v3` và KHÔNG dùng `XLM-RoBERTa` để không bị veto trên văn bản ngoại lai).
+      - Hợp nhất Union: ánh xạ đơn điệu `(th_a, th_b1, th_b2) -> 0.50` rồi lấy `max(s_a, s_b1, s_b2)`.
+    """
+
+    def __init__(
+        self,
+        anchor_index: int,
+        branch_b1_indices: Sequence[int],
+        branch_b2_indices: Sequence[int],
+        th_a: float = 0.94,
+        th_b1: float = 0.72,
+        th_b2: float = 0.70,
+        c_b1: float = 0.5,
+        seed: int = 42,
+    ):
+        self.anchor_index = int(anchor_index)
+        self.branch_b1_indices = list(branch_b1_indices)
+        self.branch_b2_indices = list(branch_b2_indices)
+        self.th_a = float(th_a)
+        self.th_b1 = float(th_b1)
+        self.th_b2 = float(th_b2)
+        self.c_b1 = float(c_b1)
+        self.seed = int(seed)
+        self.classes_ = np.array([0, 1], dtype=np.int64)
+        self.n_features_in_: Optional[int] = None
+        self.branch_b1_: Optional[Pipeline] = None
+        self.branch_b2_: Optional[Pipeline] = None
+
+    def fit_branches(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        b1_mask: np.ndarray,
+        b2_mask: np.ndarray,
+        b1_sample_weight: Optional[np.ndarray] = None,
+        b2_sample_weight: Optional[np.ndarray] = None,
+    ) -> "TriBranchSpecialistClassifier":
+        X_arr = np.asarray(X, dtype=np.float64)
+        y_arr = np.asarray(y, dtype=np.int64)
+        self.n_features_in_ = int(X_arr.shape[1])
+        self.classes_ = np.array([0, 1], dtype=np.int64)
+
+        m1 = np.asarray(b1_mask, dtype=bool)
+        self.branch_b1_ = Pipeline([
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+            ("clf", LogisticRegression(C=self.c_b1, max_iter=2000, random_state=self.seed)),
+        ])
+        if b1_sample_weight is not None:
+            self.branch_b1_.fit(
+                X_arr[m1][:, self.branch_b1_indices],
+                y_arr[m1],
+                clf__sample_weight=np.asarray(b1_sample_weight, dtype=np.float64)[m1],
+            )
+        else:
+            self.branch_b1_.fit(X_arr[m1][:, self.branch_b1_indices], y_arr[m1])
+
+        m2 = np.asarray(b2_mask, dtype=bool)
+        self.branch_b2_ = Pipeline([
+            ("imputer", SimpleImputer(strategy="median")),
+            (
+                "clf",
+                CalibratedClassifierCV(
+                    estimator=HistGradientBoostingClassifier(
+                        max_iter=160,
+                        max_depth=3,
+                        learning_rate=0.04,
+                        l2_regularization=2.0,
+                        min_samples_leaf=20,
+                        random_state=self.seed,
+                    ),
+                    method="sigmoid",
+                    cv=3,
+                ),
+            ),
+        ])
+        if b2_sample_weight is not None:
+            self.branch_b2_.fit(
+                X_arr[m2][:, self.branch_b2_indices],
+                y_arr[m2],
+                clf__sample_weight=np.asarray(b2_sample_weight, dtype=np.float64)[m2],
+            )
+        else:
+            self.branch_b2_.fit(X_arr[m2][:, self.branch_b2_indices], y_arr[m2])
+        return self
+
+    def predict_branch_probs(self, X: np.ndarray):
+        X_arr = np.asarray(X, dtype=np.float64)
+        assert self.branch_b1_ is not None and self.branch_b2_ is not None
+        p_a = np.clip(X_arr[:, self.anchor_index], 0.0, 1.0)
+        p_b1 = self.branch_b1_.predict_proba(X_arr[:, self.branch_b1_indices])[:, 1]
+        p_b2 = self.branch_b2_.predict_proba(X_arr[:, self.branch_b2_indices])[:, 1]
+        return p_a, p_b1, p_b2
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        p_a, p_b1, p_b2 = self.predict_branch_probs(X)
+        s_a = remap_prob_to_half(p_a, self.th_a)
+        s_b1 = remap_prob_to_half(p_b1, self.th_b1)
+        s_b2 = remap_prob_to_half(p_b2, self.th_b2)
+        p_pos = np.maximum(np.maximum(s_a, s_b1), s_b2)
         return np.column_stack([1.0 - p_pos, p_pos])
 
     def predict(self, X: np.ndarray) -> np.ndarray:

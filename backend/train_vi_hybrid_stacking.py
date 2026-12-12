@@ -62,7 +62,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from transformers import AutoTokenizer
 
-from hybrid_meta import DualBranchUnionClassifier, remap_prob_to_half
+from hybrid_meta import (
+    CleanDualBranchHybridClassifier,
+    DualBranchUnionClassifier,
+    TriBranchSpecialistClassifier,
+    remap_prob_to_half,
+)
 from models import build_model
 import text_forensics as tfx
 from zero_shot_features import (
@@ -1013,6 +1018,7 @@ def select_and_train_meta_learner(
     min_seen_acc: float = 0.98,
     n_splits: int = 5,
     seed: int = 42,
+    force_candidate: Optional[str] = None,
 ) -> Tuple[str, Pipeline, Dict[str, Any], Dict[str, Any], List[str], Optional[Dict[str, Any]]]:
     """
     Chạy Stratified 5-Fold CV (có fold-safe `fit_human_normality_stats` chỉ fit trên Human `y_tr==0`
@@ -1213,7 +1219,336 @@ def select_and_train_meta_learner(
             best_name = db_name
             best_info = entry
 
+    # Ứng viên tối giản chống overfitting: CleanDualBranchHybridClassifier (Branch A = PhoBERT v3 Anchor 1D, Branch B = Dual-PLM L2 + tùy chọn Zero-Shot residual nhẹ)
+    clean_candidates_params: Dict[str, Dict[str, Any]] = {}
+    anchor_idx = full_feature_names.index("p_phobert_v3") if "p_phobert_v3" in full_feature_names else -1
+    plm_b_indices = [
+        i for i, fn in enumerate(full_feature_names)
+        if fn in ("p_phobert", "p_xlmr", "logit_phobert", "logit_xlmr")
+    ]
+    zs_b_indices = [
+        i for i, fn in enumerate(full_feature_names)
+        if fn not in PLM_FEATURE_NAMES and fn not in PLM_V3_ANCHOR_EXTRA_NAMES
+    ]
+
+    def _compute_fluent_accented_weights(y_sub: np.ndarray, fam_sub: np.ndarray) -> np.ndarray:
+        w = np.ones(len(y_sub), dtype=np.float64)
+        nh = int(np.sum(y_sub == 0))
+        if nh == 0:
+            return w
+        w[y_sub == 0] = 1.15
+        fluent_fams = ["gemma2", "llama32"]
+        accented_fams = ["falcon3", "granite31", "smollm2", "llama1b", "falcon1b", "yi15", "cf_other"]
+        f_present = [f for f in fluent_fams if np.any((y_sub == 1) & (fam_sub == f))]
+        a_present = [f for f in accented_fams if np.any((y_sub == 1) & (fam_sub == f))]
+        if f_present and a_present:
+            for grp, share in [(f_present, 0.55), (a_present, 0.45)]:
+                for f in grp:
+                    m = (y_sub == 1) & (fam_sub == f)
+                    w[m] = (float(nh) * share / float(len(grp))) / float(np.sum(m))
+            return w
+        return compute_family_balanced_weights(y_sub, fam_sub, human_weight_multiplier=1.15)
+
+    if np.any(cf_bool) and anchor_idx >= 0 and len(plm_b_indices) >= 2:
+        hum_seen = (~cf_bool) & (y_int == 0)
+        cf_ai_mask = cf_bool & (y_int == 1)
+        cf_fams_list = sorted(set(str(t) for t in family_tags[cf_ai_mask]))
+
+        for cname, zs_w in [("clean_dual_branch_plm", 0.0), ("clean_dual_branch_hybrid", 0.08)]:
+            oof_a = np.zeros(len(y_int), dtype=np.float64)
+            oof_b = np.zeros(len(y_int), dtype=np.float64)
+            for tr_idx, va_idx, X_tr, X_va, _ in fold_matrices:
+                m_cf_tr = (y_int[tr_idx] == 0) | cf_bool[tr_idx]
+                sw_cf_full = np.ones(len(tr_idx), dtype=np.float64)
+                sw_cf_full[m_cf_tr] = _compute_fluent_accented_weights(
+                    y_int[tr_idx][m_cf_tr], family_tags[tr_idx][m_cf_tr]
+                )
+                clf_fold = CleanDualBranchHybridClassifier(
+                    anchor_index=anchor_idx,
+                    branch_b_plm_indices=plm_b_indices,
+                    branch_b_zs_indices=zs_b_indices,
+                    zs_weight=zs_w,
+                    c_plm=0.5,
+                    c_zs=0.02,
+                    seed=seed,
+                )
+                clf_fold.fit_branches(X_tr, y_int[tr_idx], cf_mask=cf_bool[tr_idx], cf_sample_weight=sw_cf_full)
+                pa, pb = clf_fold.predict_branch_probs(X_va)
+                oof_a[va_idx] = pa
+                oof_b[va_idx] = pb
+
+            # Tìm cặp (fpr_a, fpr_b) trực tiếp trên OOF Val Ext thỏa seen_fpr <= max_fpr & seen_acc >= min_seen_acc
+            best_pair: Optional[Tuple[Tuple[float, ...], float, float, Dict[str, Any]]] = None
+            for fa in (0.008, 0.010, 0.012, 0.014, 0.016):
+                th_a_c = float(np.quantile(oof_a[hum_seen], 1.0 - fa))
+                for fb in (0.018, 0.020, 0.022, 0.024, 0.026, 0.028):
+                    th_b_c = float(np.quantile(oof_b[hum_seen], 1.0 - fb))
+                    u_probs = np.maximum(remap_prob_to_half(oof_a, th_a_c), remap_prob_to_half(oof_b, th_b_c))
+                    preds_c = (u_probs >= 0.5).astype(np.int64)
+                    s_fpr = float(np.mean(preds_c[hum_seen] == 1))
+                    s_acc = float(accuracy_score(y_int[~cf_bool], preds_c[~cf_bool]))
+                    _, _, s_f1, _ = precision_recall_fscore_support(
+                        y_int[~cf_bool], preds_c[~cf_bool], average="binary", zero_division=0
+                    )
+                    cf_rec = float(np.mean(preds_c[cf_ai_mask] == 1))
+                    fam_recs = {
+                        fam: float(np.mean(preds_c[cf_ai_mask & (family_tags == fam)] == 1))
+                        for fam in cf_fams_list
+                    }
+                    min_fr = float(min(fam_recs.values())) if fam_recs else cf_rec
+                    mean_fr = float(np.mean(list(fam_recs.values()))) if fam_recs else cf_rec
+                    comp = 0.45 * min_fr + 0.30 * mean_fr + 0.25 * float(s_f1)
+                    sat_fpr = bool(s_fpr <= max_fpr + 1e-12)
+                    sat_acc = bool(s_acc >= min_seen_acc - 1e-12)
+                    key = (
+                        1 if sat_fpr else 0,
+                        1 if sat_acc else 0,
+                        round(comp, 6),
+                        round(min_fr, 6),
+                        -round(s_fpr, 6),
+                    )
+                    if best_pair is None or key > best_pair[0]:
+                        best_pair = (
+                            key,
+                            th_a_c,
+                            th_b_c,
+                            {
+                                "threshold": 0.5,
+                                "fpr_a_target": fa,
+                                "fpr_b_target": fb,
+                                "satisfies_fpr": sat_fpr,
+                                "satisfies_seen_acc": sat_acc,
+                                "seen_fpr": round(s_fpr, 5),
+                                "seen_accuracy": round(s_acc, 5),
+                                "seen_f1": round(float(s_f1), 5),
+                                "cf_recall": round(cf_rec, 5),
+                                "min_family_cf_recall": round(min_fr, 5),
+                                "mean_family_cf_recall": round(mean_fr, 5),
+                                "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recs.items()},
+                                "cf_f1": round(float(precision_recall_fscore_support(y_int[cf_bool], preds_c[cf_bool], average="binary", zero_division=0)[2]), 5),
+                                "composite_score": round(comp, 5),
+                                "oof_union": u_probs,
+                            },
+                        )
+
+            assert best_pair is not None
+            _, th_a_opt, th_b_opt, st_opt = best_pair
+            u_best = st_opt.pop("oof_union")
+            clean_candidates_params[cname] = {"th_a": th_a_opt, "th_b": th_b_opt, "zs_weight": zs_w}
+            all_auc = float(roc_auc_score(y_int, u_best)) if len(np.unique(y_int)) >= 2 else 0.5
+            seen_metrics = compute_binary_metrics(y_int[~cf_bool], u_best[~cf_bool], threshold=0.5)
+            cf_metrics = compute_binary_metrics(y_int[cf_bool], u_best[cf_bool], threshold=0.5)
+            entry = {
+                "optimal_threshold": 0.5,
+                "branch_th_a": round(th_a_opt, 5),
+                "branch_th_b": round(th_b_opt, 5),
+                "fpr_a_target": st_opt["fpr_a_target"],
+                "fpr_b_target": st_opt["fpr_b_target"],
+                "zs_weight": zs_w,
+                "satisfies_fpr_constraint": st_opt["satisfies_fpr"],
+                "satisfies_seen_acc_constraint": st_opt["satisfies_seen_acc"],
+                "oof_all_auc": round(all_auc, 5),
+                "oof_seen_fpr": st_opt["seen_fpr"],
+                "oof_seen_accuracy": st_opt["seen_accuracy"],
+                "oof_seen_f1": st_opt["seen_f1"],
+                "oof_cf_recall": st_opt["cf_recall"],
+                "oof_min_family_cf_recall": st_opt["min_family_cf_recall"],
+                "oof_mean_family_cf_recall": st_opt["mean_family_cf_recall"],
+                "oof_per_family_cf_recall": st_opt["per_family_cf_recall"],
+                "oof_cf_f1": st_opt["cf_f1"],
+                "oof_composite_score": st_opt["composite_score"],
+                "oof_seen_metrics": seen_metrics,
+                "oof_cf_metrics": cf_metrics,
+            }
+            cv_summary[cname] = entry
+            pf = st_opt["per_family_cf_recall"]
+            f_rec = pf.get("falcon3", st_opt["cf_recall"]) * 100
+            l_rec = pf.get("llama32", st_opt["cf_recall"]) * 100
+            g_rec = pf.get("gemma2", st_opt["cf_recall"]) * 100
+            ok_s = "PASS*" if (st_opt["satisfies_fpr"] and st_opt["satisfies_seen_acc"]) else ("PASS" if st_opt["satisfies_fpr"] else "FAIL")
+            print(
+                f"{cname:<24} | {0.5:<6.3f} | {st_opt['seen_fpr']*100:>5.2f}% | "
+                f"{st_opt['seen_accuracy']*100:>5.2f}% | {st_opt['cf_recall']*100:>5.2f}% | "
+                f"{st_opt['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
+                f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
+            )
+            rank_key = (
+                1 if st_opt["satisfies_fpr"] else 0,
+                1 if st_opt["satisfies_seen_acc"] else 0,
+                round(st_opt["composite_score"], 5),
+                round(st_opt["min_family_cf_recall"], 5),
+                round(all_auc, 5),
+                -round(st_opt["seen_fpr"], 5),
+            )
+            if best_rank_key is None or rank_key > best_rank_key:
+                best_rank_key = rank_key
+                best_name = cname
+                best_info = entry
+
+    # Ứng viên Tri-Branch Specialist Union: tách riêng Fluent Cross-Arch (PhoBERT+XLM-R) và Zero-Shot+Accented (PhoBERT+ZS+HN, không XLM-R)
+    tri_branch_params: Dict[str, Any] = {}
+    b2_zs_indices = [
+        i for i, fn in enumerate(full_feature_names)
+        if fn in ("p_phobert", "logit_phobert") or (fn not in PLM_FEATURE_NAMES and fn not in PLM_V3_ANCHOR_EXTRA_NAMES)
+    ]
+
+    def _build_tri_masks_and_weights(y_sub: np.ndarray, fam_sub: np.ndarray, cf_sub: np.ndarray):
+        fluent_set = {"gemma2", "llama32"}
+        accent_set = {"falcon3", "granite31", "smollm2", "llama1b", "falcon1b", "yi15", "cf_other"}
+        m_fl = (y_sub == 0) | np.isin(fam_sub, list(fluent_set))
+        m_ac = (y_sub == 0) | np.isin(fam_sub, list(accent_set))
+        if not np.any(m_fl & (y_sub == 1)):
+            m_fl = (y_sub == 0) | cf_sub
+        if not np.any(m_ac & (y_sub == 1)):
+            m_ac = (y_sub == 0) | cf_sub
+        sw_fl = np.ones(len(y_sub), dtype=np.float64)
+        sw_fl[m_fl] = compute_family_balanced_weights(y_sub[m_fl], fam_sub[m_fl], human_weight_multiplier=1.15)
+        sw_ac = np.ones(len(y_sub), dtype=np.float64)
+        sw_ac[m_ac] = compute_family_balanced_weights(y_sub[m_ac], fam_sub[m_ac], human_weight_multiplier=1.15)
+        return m_fl, m_ac, sw_fl, sw_ac
+
+    if np.any(cf_bool) and anchor_idx >= 0 and len(plm_b_indices) >= 2 and len(b2_zs_indices) >= 4:
+        hum_seen = (~cf_bool) & (y_int == 0)
+        cf_ai_mask = cf_bool & (y_int == 1)
+        cf_fams_list = sorted(set(str(t) for t in family_tags[cf_ai_mask]))
+        oof_ta = np.zeros(len(y_int), dtype=np.float64)
+        oof_tb1 = np.zeros(len(y_int), dtype=np.float64)
+        oof_tb2 = np.zeros(len(y_int), dtype=np.float64)
+        for tr_idx, va_idx, X_tr, X_va, _ in fold_matrices:
+            m1_tr, m2_tr, sw1_tr, sw2_tr = _build_tri_masks_and_weights(
+                y_int[tr_idx], family_tags[tr_idx], cf_bool[tr_idx]
+            )
+            tri_fold = TriBranchSpecialistClassifier(
+                anchor_index=anchor_idx,
+                branch_b1_indices=plm_b_indices,
+                branch_b2_indices=b2_zs_indices,
+                c_b1=0.5,
+                seed=seed,
+            )
+            tri_fold.fit_branches(X_tr, y_int[tr_idx], m1_tr, m2_tr, sw1_tr, sw2_tr)
+            pa, pb1, pb2 = tri_fold.predict_branch_probs(X_va)
+            oof_ta[va_idx] = pa
+            oof_tb1[va_idx] = pb1
+            oof_tb2[va_idx] = pb2
+
+        best_tri: Optional[Tuple[Tuple[float, ...], float, float, float, Dict[str, Any]]] = None
+        for fa in (0.008, 0.010, 0.012):
+            th_a_c = float(np.quantile(oof_ta[hum_seen], 1.0 - fa))
+            for fb1 in (0.018, 0.020, 0.022, 0.024, 0.026):
+                th_b1_c = float(np.quantile(oof_tb1[hum_seen], 1.0 - fb1))
+                for fb2 in (0.014, 0.016, 0.018, 0.020):
+                    th_b2_c = float(np.quantile(oof_tb2[hum_seen], 1.0 - fb2))
+                    u_probs = np.maximum(
+                        np.maximum(remap_prob_to_half(oof_ta, th_a_c), remap_prob_to_half(oof_tb1, th_b1_c)),
+                        remap_prob_to_half(oof_tb2, th_b2_c),
+                    )
+                    preds_c = (u_probs >= 0.5).astype(np.int64)
+                    s_fpr = float(np.mean(preds_c[hum_seen] == 1))
+                    s_acc = float(accuracy_score(y_int[~cf_bool], preds_c[~cf_bool]))
+                    _, _, s_f1, _ = precision_recall_fscore_support(
+                        y_int[~cf_bool], preds_c[~cf_bool], average="binary", zero_division=0
+                    )
+                    cf_rec = float(np.mean(preds_c[cf_ai_mask] == 1))
+                    fam_recs = {
+                        fam: float(np.mean(preds_c[cf_ai_mask & (family_tags == fam)] == 1))
+                        for fam in cf_fams_list
+                    }
+                    min_fr = float(min(fam_recs.values())) if fam_recs else cf_rec
+                    mean_fr = float(np.mean(list(fam_recs.values()))) if fam_recs else cf_rec
+                    comp = 0.45 * min_fr + 0.30 * mean_fr + 0.25 * float(s_f1)
+                    sat_fpr = bool(s_fpr <= max_fpr + 1e-12)
+                    sat_acc = bool(s_acc >= min_seen_acc - 1e-12)
+                    key = (
+                        1 if sat_fpr else 0,
+                        1 if sat_acc else 0,
+                        round(comp, 6),
+                        round(min_fr, 6),
+                        -round(s_fpr, 6),
+                    )
+                    if best_tri is None or key > best_tri[0]:
+                        best_tri = (
+                            key,
+                            th_a_c,
+                            th_b1_c,
+                            th_b2_c,
+                            {
+                                "threshold": 0.5,
+                                "fpr_a_target": fa,
+                                "fpr_b1_target": fb1,
+                                "fpr_b2_target": fb2,
+                                "satisfies_fpr": sat_fpr,
+                                "satisfies_seen_acc": sat_acc,
+                                "seen_fpr": round(s_fpr, 5),
+                                "seen_accuracy": round(s_acc, 5),
+                                "seen_f1": round(float(s_f1), 5),
+                                "cf_recall": round(cf_rec, 5),
+                                "min_family_cf_recall": round(min_fr, 5),
+                                "mean_family_cf_recall": round(mean_fr, 5),
+                                "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recs.items()},
+                                "cf_f1": round(float(precision_recall_fscore_support(y_int[cf_bool], preds_c[cf_bool], average="binary", zero_division=0)[2]), 5),
+                                "composite_score": round(comp, 5),
+                                "oof_union": u_probs,
+                            },
+                        )
+        assert best_tri is not None
+        _, th_a_t, th_b1_t, th_b2_t, st_t = best_tri
+        u_t = st_t.pop("oof_union")
+        tri_branch_params = {"th_a": th_a_t, "th_b1": th_b1_t, "th_b2": th_b2_t}
+        all_auc_t = float(roc_auc_score(y_int, u_t)) if len(np.unique(y_int)) >= 2 else 0.5
+        tname = "tri_branch_specialist"
+        entry_t = {
+            "optimal_threshold": 0.5,
+            "branch_th_a": round(th_a_t, 5),
+            "branch_th_b1": round(th_b1_t, 5),
+            "branch_th_b2": round(th_b2_t, 5),
+            "fpr_a_target": st_t["fpr_a_target"],
+            "fpr_b1_target": st_t["fpr_b1_target"],
+            "fpr_b2_target": st_t["fpr_b2_target"],
+            "satisfies_fpr_constraint": st_t["satisfies_fpr"],
+            "satisfies_seen_acc_constraint": st_t["satisfies_seen_acc"],
+            "oof_all_auc": round(all_auc_t, 5),
+            "oof_seen_fpr": st_t["seen_fpr"],
+            "oof_seen_accuracy": st_t["seen_accuracy"],
+            "oof_seen_f1": st_t["seen_f1"],
+            "oof_cf_recall": st_t["cf_recall"],
+            "oof_min_family_cf_recall": st_t["min_family_cf_recall"],
+            "oof_mean_family_cf_recall": st_t["mean_family_cf_recall"],
+            "oof_per_family_cf_recall": st_t["per_family_cf_recall"],
+            "oof_cf_f1": st_t["cf_f1"],
+            "oof_composite_score": st_t["composite_score"],
+            "oof_seen_metrics": compute_binary_metrics(y_int[~cf_bool], u_t[~cf_bool], threshold=0.5),
+            "oof_cf_metrics": compute_binary_metrics(y_int[cf_bool], u_t[cf_bool], threshold=0.5),
+        }
+        cv_summary[tname] = entry_t
+        pf = st_t["per_family_cf_recall"]
+        f_rec = pf.get("falcon3", st_t["cf_recall"]) * 100
+        l_rec = pf.get("llama32", st_t["cf_recall"]) * 100
+        g_rec = pf.get("gemma2", st_t["cf_recall"]) * 100
+        ok_s = "PASS*" if (st_t["satisfies_fpr"] and st_t["satisfies_seen_acc"]) else ("PASS" if st_t["satisfies_fpr"] else "FAIL")
+        print(
+            f"{tname:<24} | {0.5:<6.3f} | {st_t['seen_fpr']*100:>5.2f}% | "
+            f"{st_t['seen_accuracy']*100:>5.2f}% | {st_t['cf_recall']*100:>5.2f}% | "
+            f"{st_t['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
+            f"{g_rec:>5.1f}% | {all_auc_t*100:>5.2f}% | {ok_s}"
+        )
+        rank_key_t = (
+            1 if st_t["satisfies_fpr"] else 0,
+            1 if st_t["satisfies_seen_acc"] else 0,
+            round(st_t["composite_score"], 5),
+            round(st_t["min_family_cf_recall"], 5),
+            round(all_auc_t, 5),
+            -round(st_t["seen_fpr"], 5),
+        )
+        if best_rank_key is None or rank_key_t > best_rank_key:
+            best_rank_key = rank_key_t
+            best_name = tname
+            best_info = entry_t
+
     print("=" * 116)
+    if force_candidate and force_candidate in cv_summary:
+        best_name = force_candidate
+        best_info = cv_summary[force_candidate]
+        print(f"[*] Chọn ứng viên theo --force_candidate: {best_name}")
     assert best_name is not None
     print(
         f"[v] Ứng viên Meta-Learner chiến thắng: {best_name} | "
@@ -1232,7 +1567,37 @@ def select_and_train_meta_learner(
     else:
         X_full = X_base
 
-    if best_name == "dual_branch_union_fb":
+    if best_name == "tri_branch_specialist" and tri_branch_params:
+        m1_all, m2_all, sw1_all, sw2_all = _build_tri_masks_and_weights(y_int, family_tags, cf_bool)
+        final_pipeline = TriBranchSpecialistClassifier(
+            anchor_index=anchor_idx,
+            branch_b1_indices=plm_b_indices,
+            branch_b2_indices=b2_zs_indices,
+            th_a=tri_branch_params["th_a"],
+            th_b1=tri_branch_params["th_b1"],
+            th_b2=tri_branch_params["th_b2"],
+            c_b1=0.5,
+            seed=seed,
+        )
+        final_pipeline.fit_branches(X_full, y_int, m1_all, m2_all, sw1_all, sw2_all)
+    elif best_name in clean_candidates_params:
+        cp = clean_candidates_params[best_name]
+        m_cf_all = (y_int == 0) | cf_bool
+        sw_cf_all = np.ones(len(y_int), dtype=np.float64)
+        sw_cf_all[m_cf_all] = _compute_fluent_accented_weights(y_int[m_cf_all], family_tags[m_cf_all])
+        final_pipeline = CleanDualBranchHybridClassifier(
+            anchor_index=anchor_idx,
+            branch_b_plm_indices=plm_b_indices,
+            branch_b_zs_indices=zs_b_indices,
+            th_a=cp["th_a"],
+            th_b=cp["th_b"],
+            zs_weight=cp["zs_weight"],
+            c_plm=0.5,
+            c_zs=0.02,
+            seed=seed,
+        )
+        final_pipeline.fit_branches(X_full, y_int, cf_mask=cf_bool, cf_sample_weight=sw_cf_all)
+    elif best_name == "dual_branch_union_fb":
         m_cf_all = (y_int == 0) | cf_bool
         sw_cf_all = np.ones(len(y_int), dtype=np.float64)
         sw_cf_all[m_cf_all] = compute_family_balanced_weights(
@@ -1298,6 +1663,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--feature_cache", type=str, default=None, help="File .npz cache logits & zero-shot features để tái sử dụng nhanh")
     parser.add_argument("--no_fp16", action="store_true", help="Tắt FP16 (mặc định bật FP16 khi có CUDA)")
     parser.add_argument("--skip_test", action="store_true", help="Bỏ qua đánh giá trên test_file")
+    parser.add_argument("--force_candidate", type=str, default=None, help="Chỉ định ứng viên cụ thể (ví dụ tri_branch_specialist) sau khi chạy 5-fold CV")
     return parser.parse_args()
 
 
@@ -1600,6 +1966,7 @@ def main() -> None:
         min_seen_acc=args.min_seen_acc,
         n_splits=args.n_splits,
         seed=args.seed,
+        force_candidate=args.force_candidate,
     )
     optimal_threshold = float(best_info["optimal_threshold"])
 
