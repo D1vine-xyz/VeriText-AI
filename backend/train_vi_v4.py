@@ -608,7 +608,9 @@ def main() -> None:
         backbone = getattr(model, "phobert", None) or getattr(model, "xlmr", None)
         if backbone is not None and hasattr(backbone, "gradient_checkpointing_enable"):
             backbone.gradient_checkpointing_enable()
-            print("  [*] Đã bật gradient_checkpointing trên backbone Transformer.")
+            if hasattr(backbone, "enable_input_require_grads"):
+                backbone.enable_input_require_grads()
+            print("  [*] Đã bật gradient_checkpointing + enable_input_require_grads() trên backbone Transformer.")
     model.to(device)
 
     # 4. Optimizer (AdamW no-decay bias/LayerNorm), Cosine LR Schedule, Weighted BCE Loss
@@ -632,7 +634,11 @@ def main() -> None:
         optimizer, num_warmup_steps=warmup_steps, num_training_steps=total_steps
     )
     criterion_none = nn.BCEWithLogitsLoss(reduction="none")
-    scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
+    use_bf16 = use_fp16 and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=(use_fp16 and not use_bf16))
+    if use_fp16:
+        print(f"  [*] AMP Dtype: {'bfloat16 (Ampere native, zero overflow)' if use_bf16 else 'float16 + GradScaler'}")
 
     best_selection_score = -1.0
     best_epoch = -1
@@ -662,7 +668,7 @@ def main() -> None:
             sample_weights = batch["sample_weights"].to(device, non_blocking=pin_mem)
             smooth_labels = raw_labels * (1.0 - eps) + 0.5 * eps
 
-            with torch.amp.autocast("cuda", enabled=use_fp16):
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_fp16):
                 logits = model(input_ids=input_ids, attention_mask=attention_mask)
                 per_sample_loss = criterion_none(logits, smooth_labels)
                 raw_loss = (per_sample_loss * sample_weights).mean()

@@ -688,7 +688,9 @@ def train_en_v4(args: argparse.Namespace) -> None:
         backbone = getattr(model, model_type, None)
         if backbone is not None and hasattr(backbone, "gradient_checkpointing_enable"):
             backbone.gradient_checkpointing_enable()
-            print(f"  [*] Đã bật gradient_checkpointing cho {model_type}.")
+            if hasattr(backbone, "enable_input_require_grads"):
+                backbone.enable_input_require_grads()
+            print(f"  [*] Đã bật gradient_checkpointing + enable_input_require_grads() cho {model_type}.")
     model.to(device)
     total_params = sum(p.numel() for p in model.parameters())
     print(f"  [v] Tổng số tham số: {total_params:,}")
