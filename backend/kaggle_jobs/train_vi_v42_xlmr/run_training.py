@@ -88,7 +88,6 @@ train_cmd = [
     "--max_length", "512",
     "--label_smoothing", "0.05",
     "--gradient_checkpointing",
-    "--fp16",
 ]
 print("[*] Huấn luyện XLM-RoBERTa-base v4.2:", " ".join(train_cmd), flush=True)
 res = subprocess.run(train_cmd)
