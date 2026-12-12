@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -38,6 +39,25 @@ OUTPUT_COLUMNS = BASE_COLUMNS + [
 ]
 MIN_SHARED_GRAMS = 10
 MIN_CONTAINMENT = 0.85
+REWRITE_PREAMBLE = re.compile(
+    r"^[ \t#>*_\ufeff]*(?:(?:vâng|dạ|chắc chắn rồi)[!,.]\s*)?"
+    r"(?:(?:dưới đây|sau đây|đây)\s+là\s+)?"
+    r"(?:(?:đoạn văn|văn bản|đoạn trích|nội dung|bài viết|phiên bản|bản)"
+    r"(?:\s+(?:đã|sau khi))?(?:\s+được)?\s+"
+    r"(?:viết lại|diễn đạt lại|chỉnh sửa|biên tập lại)"
+    r"|(?:here(?:'s| is) (?:the )?)?(?:rewritten|paraphrased) (?:text|passage|paragraph))"
+    r"[^:：\r\n.!?]{0,100}?(?:[:：][*_]*|\r?\n)\s*",
+    re.IGNORECASE,
+)
+
+
+def clean_rewrite_preamble(text: str) -> str:
+    """Chỉ bỏ tiêu đề biên tập ở đầu đoạn, giữ nguyên nội dung trích dẫn bên trong."""
+    candidate = unicodedata.normalize("NFC", text)
+    while match := REWRITE_PREAMBLE.match(candidate):
+        candidate = candidate[match.end():].strip()
+        text = candidate
+    return text
 
 
 def sha256_norm(text: str) -> str:
@@ -347,6 +367,7 @@ def merge_files(base_csv, extra_csvs, raw_csv, split, reference):
     unique = set()
     retained_ids = set()
     kept = []
+    cleaned_preambles = 0
     # Xét bản gốc trước để một bản chép y nguyên của AI không thay thế mẫu Human.
     generated = safety.get_counterfactual_mask(df)
     records = df.to_dict("records")
@@ -375,6 +396,12 @@ def merge_files(base_csv, extra_csvs, raw_csv, split, reference):
         if origin in forbidden_ids or (generated[idx] and origin not in retained_ids):
             dropped["excluded_origin"] += 1
             continue
+        if family in NEW_MODELS:
+            # Checkpoint dùng mã băm đầu ra thô. Chỉ làm sạch sau khi xác minh
+            # nguồn và trước khi đếm từ, kiểm tra trùng lặp.
+            cleaned = clean_rewrite_preamble(text)
+            cleaned_preambles += int(cleaned != text)
+            text = cleaned
         words = text.split()
         normalized = safety.normalize_vi_text(text)
         if not normalized or (family in NEW_MODELS and len(words) < 18):
@@ -405,7 +432,9 @@ def merge_files(base_csv, extra_csvs, raw_csv, split, reference):
         out = assign_v43_weights(out)
     # Giữ thứ tự và các cột v3 để huấn luyện lại mô hình neo với dữ liệu gốc.
     anchor = originals.loc[originals.text.map(sha256_norm).isin(retained_ids)].copy()
-    return out, anchor, {"dropped": dict(dropped), "legacy_gemma2": legacy}
+    return out, anchor, {
+        "dropped": dict(dropped), "legacy_gemma2": legacy, "cleaned_preambles": cleaned_preambles,
+    }
 
 
 def build_dataset(args):

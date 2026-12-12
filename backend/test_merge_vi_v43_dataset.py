@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unicodedata
 
 import pandas as pd
 
@@ -147,6 +148,52 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(summary["train_families"]["llama31_8b"], 1)
         self.assertEqual(summary["train_audit"]["dropped"]["unverified_origin"], 1)
         self.assertEqual(summary["val_families"]["llama31_8b"], 1)
+
+    def test_preamble_cleanup_follows_raw_checkpoint_match_and_precedes_dedup(self):
+        origin = self.human["train"]
+        records, extras = [], []
+        for content in (paragraph("giữ"), origin["text"], paragraph("qwen25"), "quá ngắn"):
+            raw = "Đoạn văn đã được viết lại:\n\n" + content
+            records.append(dict(checkpoint("train", origin, "unused"), gen_text=raw))
+            row = rewrite(origin, "unused", "gemma3_4b")
+            del row["orig_sha256"]
+            extras.append(dict(row, text=raw))
+        records.append(checkpoint("val", self.human["val"], "gemma_val"))
+        pd.DataFrame(records).to_csv(self.gemma, index=False)
+        self.extra["train"] = self.root / "vi_v43_gemma3_4b_train.csv"
+        pd.DataFrame(extras).to_csv(self.extra["train"], index=False)
+        # Chỉ áp dụng bộ lọc lời dẫn với bản viết lại mới của v4.3.
+        base = pd.read_csv(self.base["train"], keep_default_na=False)
+        old = "Bản viết lại: " + paragraph("cũ")
+        base.loc[0, "text"] = old
+        base.to_csv(self.base["train"], index=False)
+        report = self.execute()
+        train = pd.read_csv(self.root / "out_train.csv")
+        self.assertIn(old, train.text.tolist())
+        gemma = train[train.source.str.startswith("cf_gemma3_4b_")]
+        self.assertEqual(gemma.text.tolist(), [paragraph("giữ")])
+        self.assertEqual(gemma.word_count.tolist(), [25])
+        self.assertEqual(report["train_audit"]["cleaned_preambles"], 4)
+        self.assertEqual(report["train_audit"]["dropped"]["invalid_text"], 1)
+        self.assertEqual(report["train_audit"]["dropped"]["duplicate"], 2)
+        self.assertEqual(report["train_audit"]["dropped"]["exact_overlap"], 3)
+
+    def test_only_explicit_editorial_headings_are_removed(self):
+        for marker in (
+            "**Đoạn văn đã được viết lại:**\n\n",
+            "Dưới đây là phiên bản được diễn đạt lại theo phong cách học thuật: ",
+            "## Văn bản sau khi chỉnh sửa\n",
+            "Bản viết lại: Rewritten paragraph: ",
+            unicodedata.normalize("NFD", "ĐOẠN VĂN VIẾT LẠI： "),
+        ):
+            with self.subTest(marker=marker):
+                self.assertEqual(merge.clean_rewrite_preamble(marker + "Nội dung."), "Nội dung.")
+        for text in (
+            "Nội dung đi kèm theo Nghị định này là Quy chế khu đô thị mới.",
+            "Đoạn văn đã được viết lại nhiều lần kể từ năm 1980.",
+            "Tác giả ghi ‘Đoạn văn đã được viết lại:’ vào lề trang.",
+        ):
+            self.assertEqual(merge.clean_rewrite_preamble(text), text)
 
     def test_wrong_split_and_fake_origin_fail_before_writes(self):
         for origin in [self.human["val"], self.test, original("ngoài")]:
