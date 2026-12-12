@@ -60,6 +60,29 @@ def text_digests(df: pd.DataFrame) -> set[str]:
     return {hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts if t}
 
 
+def source_groups(df: pd.DataFrame) -> np.ndarray:
+    """Gom bản viết lại với nguồn gốc theo quy ước SHA-256 của bộ sinh."""
+    cf_mask = get_counterfactual_mask(df)
+    origins = df.get("orig_sha256", pd.Series("", index=df.index)).fillna("").astype(str)
+    orig_texts = df.get("orig_text", pd.Series("", index=df.index)).fillna("").astype(str)
+    aliases = {}
+    groups = []
+    for row, (text, origin, original, is_cf) in enumerate(zip(df["text"], origins, orig_texts, cf_mask)):
+        key = origin.strip().lower()
+        raw = original.strip() if is_cf else str(text).strip()
+        if raw:
+            raw_key = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            norm_key = hashlib.sha256(normalize_vi_text(raw).encode("utf-8")).hexdigest()
+            if key and key not in (raw_key, norm_key):
+                raise ValueError(f"orig_sha256 không khớp văn bản gốc ở dòng {row}.")
+            aliases[raw_key] = norm_key
+            key = norm_key
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise ValueError(f"Thiếu orig_sha256 hợp lệ để chia nhóm ở dòng {row}.")
+        groups.append(key)
+    return np.asarray([aliases.get(key, key) for key in groups])
+
+
 def assert_split_isolation(
     val: pd.DataFrame,
     test_file: Optional[str],
@@ -79,16 +102,23 @@ def assert_split_isolation(
         digests = text_digests(frame)
         if not digests or len(digests) != len(frame):
             raise ValueError(f"[ANTI-LEAKAGE VIOLATION] {name} có văn bản rỗng hoặc trùng sau chuẩn hóa.")
+        if "orig_sha256" in frame:
+            digests.update(source_groups(frame))
+            digests.update(filter(None, frame["orig_sha256"].dropna().astype(str).str.strip().str.lower()))
         if digests & used:
-            raise ValueError("[ANTI-LEAKAGE VIOLATION] TRAIN và VAL có văn bản trùng nhau.")
+            raise ValueError("[ANTI-LEAKAGE VIOLATION] TRAIN và VAL có văn bản hoặc nguồn gốc trùng nhau.")
         used.update(digests)
 
     test_paths = {(data_dir / "vietnamese_v3_test.csv").resolve()}
     if test_file:
         test_paths.add(Path(test_file).resolve())
     for path in test_paths:
-        if path.is_file() and used & text_digests(pd.read_csv(path, usecols=["text"])):
-            raise ValueError(f"[ANTI-LEAKAGE VIOLATION] Trùng tập Test {path.name}.")
+        if path.is_file():
+            texts = pd.read_csv(path, usecols=["text"])
+            held_out = text_digests(texts)
+            held_out.update(hashlib.sha256(t.strip().encode("utf-8")).hexdigest() for t in texts["text"].dropna())
+            if used & held_out:
+                raise ValueError(f"[ANTI-LEAKAGE VIOLATION] Trùng tập Test {path.name}.")
     for path in (data_dir / "unseen_holdout").glob("vi_test_holdout_*.csv"):
         texts = pd.read_csv(path, usecols=["orig_text", "rewritten_text"])
         for col in texts:

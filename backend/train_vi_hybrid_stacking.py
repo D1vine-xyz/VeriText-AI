@@ -14,7 +14,7 @@ Kết hợp:
    - 15 đặc trưng Zero-Shot / XAI từ `ZeroShotFeatureExtractor(lang="vi")`.
 3. Chống rò rỉ dữ liệu nghiêm ngặt (ml-unseen-gate.md):
    - Cấm tuyệt đối Qwen/* hoặc Phi-* trong `vietnamese_v4_val_ext.csv`.
-4. Stratified 5-Fold Cross-Validation trên `vietnamese_v4_val_ext.csv` (Seen Val + Cross-Family Counterfactual Val):
+4. StratifiedGroupKFold trên Validation, giữ bản gốc và mọi bản viết lại trong cùng fold:
    - So sánh `LogisticRegression` (nhiều mức C / balanced) vs `Calibrated MLP` vs `Calibrated HGB`.
    - Tối ưu Recall Counterfactual dưới ràng buộc cứng `FPR <= 4.0%` trên Human gốc Val.
 5. Xuất artifacts chuẩn hóa vào `--output_dir` (mặc định `output/v4_candidate`):
@@ -25,6 +25,7 @@ Kết hợp:
 
 import os
 import gc
+import hashlib
 import sys
 import json
 import time
@@ -55,7 +56,7 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -68,7 +69,7 @@ from hybrid_meta import (
     remap_prob_to_half,
 )
 from models import build_model
-from train_vi_safety import assert_split_isolation, get_counterfactual_mask
+from train_vi_safety import assert_split_isolation, get_counterfactual_mask, source_groups
 import text_forensics as tfx
 from zero_shot_features import (
     CROSS_LM_ALL_FEATURE_NAMES,
@@ -960,6 +961,49 @@ def extract_model_importance(pipeline: Any, feature_names: List[str]) -> Dict[st
     return {}
 
 
+def grouped_validation_splits(
+    y_int: np.ndarray,
+    cf_bool: np.ndarray,
+    family_tags: np.ndarray,
+    groups: np.ndarray,
+    n_splits: int,
+    seed: int,
+) -> Tuple[List[Tuple[np.ndarray, np.ndarray]], Dict[str, Any]]:
+    """Chia theo nguồn văn bản gốc, phân tầng theo họ khi đủ nhóm."""
+    if len(np.unique(groups)) < n_splits:
+        raise ValueError("Không đủ nhóm văn bản gốc để chia fold.")
+    for level, strat_key in (
+        ("family", family_tags), ("label_and_cf", y_int * 2 + cf_bool.astype(np.int64)), ("label", y_int)
+    ):
+        if all(len(np.unique(groups[strat_key == k])) >= n_splits for k in np.unique(strat_key)):
+            break
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    splits = list(cv.split(y_int, strat_key, groups))
+    audit = {
+        "splitter": "StratifiedGroupKFold",
+        "seed": seed,
+        "stratification": level,
+        "source_groups": int(len(np.unique(groups))),
+        "folds": [],
+    }
+    for fold, (train, val) in enumerate(splits):
+        train_groups, val_groups = set(groups[train]), set(groups[val])
+        if train_groups & val_groups:
+            raise ValueError(f"Fold {fold} có nguồn văn bản ở cả hai phía.")
+        if len(np.unique(y_int[train])) != 2 or len(np.unique(y_int[val])) != 2:
+            raise ValueError(f"Fold {fold} thiếu nhãn Human hoặc AI, cần giảm --n_splits.")
+        audit["folds"].append({
+            "fold": fold,
+            "train_rows": len(train),
+            "validation_rows": len(val),
+            "train_groups": len(train_groups),
+            "validation_groups": len(val_groups),
+            "group_overlap": len(train_groups & val_groups),
+            "validation_groups_sha256": hashlib.sha256("".join(sorted(val_groups)).encode()).hexdigest(),
+        })
+    return splits, audit
+
+
 def select_and_train_meta_learner(
     X_base: np.ndarray,
     val_zs: np.ndarray,
@@ -968,13 +1012,14 @@ def select_and_train_meta_learner(
     cf_mask: np.ndarray,
     family_tags: np.ndarray,
     base_feature_names: List[str],
+    groups: np.ndarray,
     use_human_norm: bool = True,
     max_fpr: float = 0.04,
     min_seen_acc: float = 0.98,
     n_splits: int = 5,
     seed: int = 42,
     force_candidate: Optional[str] = None,
-) -> Tuple[str, Pipeline, Dict[str, Any], Dict[str, Any], List[str], Optional[Dict[str, Any]]]:
+) -> Tuple[str, Pipeline, Dict[str, Any], Dict[str, Any], List[str], Optional[Dict[str, Any]], Dict[str, Any]]:
     """
     Chạy Stratified 5-Fold CV (có fold-safe `fit_human_normality_stats` chỉ fit trên Human `y_tr==0`
     và Family-Balanced Sample Weighting), tối ưu `min_family_cf_recall` dưới ràng buộc
@@ -984,15 +1029,7 @@ def select_and_train_meta_learner(
     cf_bool = np.asarray(cf_mask, dtype=bool)
     full_feature_names = list(base_feature_names) + (list(HUMAN_NORM_FEATURE_NAMES) if use_human_norm else [])
 
-    # Phân tầng theo family_tags để giữ nguyên tỉ lệ từng họ AI (seen_human, seen_ai, gemma2, llama32, falcon3)
-    _, fam_counts = np.unique(family_tags, return_counts=True)
-    strat_key = family_tags if int(np.min(fam_counts)) >= n_splits else (y_int * 2 + cf_bool.astype(np.int64))
-    _, counts = np.unique(strat_key, return_counts=True)
-    if int(np.min(counts)) < n_splits:
-        strat_key = y_int
-
-    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
-    splits = list(skf.split(X_base, strat_key))
+    splits, cv_audit = grouped_validation_splits(y_int, cf_bool, family_tags, groups, n_splits, seed)
 
     # Dựng sẵn ma trận từng fold (an toàn 0% rò rỉ Human Normality giữa fold train và val)
     fold_matrices: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
@@ -1502,7 +1539,9 @@ def select_and_train_meta_learner(
             best_info = entry_t
 
     print("=" * 116)
-    if force_candidate and force_candidate in cv_summary:
+    if force_candidate:
+        if force_candidate not in cv_summary:
+            raise ValueError(f"--force_candidate không có trong kết quả CV: {force_candidate}")
         best_name = force_candidate
         best_info = cv_summary[force_candidate]
         print(f"[*] Chọn ứng viên theo --force_candidate: {best_name}")
@@ -1578,7 +1617,7 @@ def select_and_train_meta_learner(
             final_pipeline.fit(X_full, y_int)
 
     best_info["feature_importance"] = extract_model_importance(final_pipeline, full_feature_names)
-    return best_name, final_pipeline, best_info, cv_summary, full_feature_names, final_human_norm_stats
+    return best_name, final_pipeline, best_info, cv_summary, full_feature_names, final_human_norm_stats, cv_audit
 
 
 def load_temperature_from_json(path: str) -> Optional[float]:
@@ -1660,6 +1699,7 @@ def main() -> None:
     # 1. Nạp dữ liệu Validation mở rộng & kiểm tra chống Data Leakage
     df_val = pd.read_csv(val_file)
     assert_split_isolation(df_val, test_file)
+    val_groups = source_groups(df_val)
 
     val_texts = df_val["text"].fillna("").astype(str).tolist()
     y_val = pd.to_numeric(df_val["label"], errors="raise").astype(np.int64).to_numpy()
@@ -1912,6 +1952,7 @@ def main() -> None:
         cv_summary,
         feature_names,
         human_norm_stats,
+        cv_audit,
     ) = select_and_train_meta_learner(
         X_base=X_val_base,
         val_zs=val_zs,
@@ -1920,6 +1961,7 @@ def main() -> None:
         cf_mask=val_cf_mask,
         family_tags=val_family_tags,
         base_feature_names=base_feature_names,
+        groups=val_groups,
         use_human_norm=use_human_norm,
         max_fpr=args.max_fpr,
         min_seen_acc=args.min_seen_acc,
@@ -2039,6 +2081,8 @@ def main() -> None:
         "has_phobert_v3_anchor": use_v3_anchor,
         "has_human_norm": human_norm_stats is not None,
         "n_splits": int(args.n_splits),
+        "grouped_cv": cv_audit,
+        "forced_candidate": args.force_candidate,
         "feature_names": feature_names,
         "num_features": len(feature_names),
         "vi_temperatures": vi_temperatures,
