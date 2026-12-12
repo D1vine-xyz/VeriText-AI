@@ -201,9 +201,14 @@ class PipelineIntegrityTests(unittest.TestCase):
                 patch.object(gate, "score_english_corpus", side_effect=constant_predictions),
                 patch.object(gate, "score_vietnamese_corpus", side_effect=constant_predictions),
                 patch.object(gate, "_release_cuda_memory"),
+                patch.object(gate, "_v4_hashes", return_value={
+                    "artifact_sha256": {"fixture": "a" * 64},
+                    "reference_sha256": {"reference": "b" * 64},
+                }) as hash_files,
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(gate.main(), 1)
+                self.assertEqual(hash_files.call_count, 2)
             report = json.loads(out.read_text(encoding="utf-8"), parse_constant=self.fail)
             self.assertFalse(report["all_gates_passed"])
             self.assertEqual(len(report["gates"]), 11)
@@ -212,6 +217,80 @@ class PipelineIntegrityTests(unittest.TestCase):
             vi_phi = report["unseen_holdout"]["phi35"]["vi"]
             self.assertEqual(vi_phi["total_raw_rows"], 2250)
             self.assertEqual(vi_phi["generation_quality"]["gen_failed_count"], 70)
+            self.assertEqual(report["artifact_sha256"], {"fixture": "a" * 64})
+            self.assertEqual(report["reference_sha256"], {"reference": "b" * 64})
+
+
+class ArtifactIntegrityTests(unittest.TestCase):
+    @staticmethod
+    def candidate(folder):
+        for name in gate.V4_FILES:
+            (folder / name).write_bytes(b"fixture")
+        for model in gate.V4_BACKBONES:
+            directory = folder / f"tokenizer_{model}"
+            directory.mkdir()
+            names = ("vocab.txt", "bpe.codes") if model == "phobert" else ("tokenizer.json",)
+            for name in ("tokenizer_config.json", *names):
+                (directory / name).write_bytes(b"tokens\n")
+
+    def test_model_tokenizer_and_reference_bytes_are_locked(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as relocated:
+            original, copy = Path(tmp), Path(relocated)
+            self.candidate(original)
+            self.candidate(copy)
+            ref = original / "reference"
+            ref.write_bytes(b"cpu model")
+            with patch.object(gate, "_reference_files", return_value={"gpt2/model": ref}):
+                report = gate._v4_hashes(original)
+                self.assertIn("phobert_v3_anchor_temperature.json", report["artifact_sha256"])
+                self.assertNotIn("bert_temperature.json", report["artifact_sha256"])
+                (copy / "unrelated.log").write_bytes(b"unscored")
+                gate.verify_v4_artifacts(copy, report)
+                for name in ("bert_best.pt", "en_temperature.json", "vi_hybrid_stacking_v4.joblib",
+                             "tokenizer_phobert/bpe.codes", "tokenizer_xlmr_vi/tokenizer.json"):
+                    path = copy / name
+                    before = path.read_bytes()
+                    path.write_bytes(before + b"\r")
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, "artifact_sha256"):
+                        gate.verify_v4_artifacts(copy, report)
+                    path.write_bytes(before)
+                ref.write_bytes(b"new model")
+                with self.assertRaisesRegex(ValueError, "reference_sha256"):
+                    gate.verify_v4_artifacts(copy, report)
+
+    def test_reject_incomplete_manifest_and_new_tokenizer_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.candidate(folder)
+            with patch.object(gate, "_reference_files", return_value={"ref": folder / "en_temperature.json"}):
+                report = gate._v4_hashes(folder)
+                with self.assertRaisesRegex(ValueError, "artifact_sha256"):
+                    gate.verify_v4_artifacts(folder, {})
+                altered = dict(report, artifact_sha256={**report["artifact_sha256"], "extra": None})
+                with self.assertRaisesRegex(ValueError, "extra"):
+                    gate.verify_v4_artifacts(folder, altered)
+                (folder / "tokenizer_bert" / "added_tokens.json").write_bytes(b"{}")
+                with self.assertRaisesRegex(ValueError, "added_tokens"):
+                    gate.verify_v4_artifacts(folder, report)
+                (folder / "xlmr_vi_best.pt").write_bytes(b"")
+                with self.assertRaisesRegex(FileNotFoundError, "xlmr_vi_best"):
+                    gate._v4_hashes(folder)
+
+    def test_only_used_reference_files_are_hashed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for filename in ("config.json", "tokenizer.json", "model.safetensors", "pytorch_model.bin", "cache.npz"):
+                (root / filename).write_bytes(b"fixture")
+            with patch.object(gate, "try_to_load_from_cache", return_value=str(root / "config.json")):
+                files = gate._reference_files()
+            for model in gate.V4_BACKBONES.values():
+                self.assertIn(f"{model}/config.json", files)
+                self.assertNotIn(f"{model}/model.safetensors", files)
+            for model in gate.ZeroShotFeatureExtractor.DEFAULT_LM_BY_LANG.values():
+                self.assertIn(f"{model}/model.safetensors", files)
+                self.assertIn(f"{model}/tokenizer.json", files)
+                self.assertNotIn(f"{model}/pytorch_model.bin", files)
+                self.assertNotIn(f"{model}/cache.npz", files)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+from huggingface_hub import try_to_load_from_cache
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -54,7 +55,7 @@ OUTPUT_DIR = CURRENT_DIR / "output"
 if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
-from models import build_model  # noqa: E402
+from models import _find_local_hf_snapshot, build_model  # noqa: E402
 from zero_shot_features import ZeroShotFeatureExtractor  # noqa: E402
 import text_forensics as tfx  # noqa: E402
 
@@ -94,6 +95,92 @@ BENCHMARK_SHA256 = {
     "vi_test_holdout_qwen25": "ca282f2a61c3fad6d51cc875ab14c8a7a59778e66ee3f38a9c5121a02057c6a9",
     "vi_test_holdout_phi35": "11cc9d3c2bfe8ad17ad1bd5377f14c2cc8306755fcee2fbf330ea70267988637",
 }
+
+# Danh sách đóng gói v4. Nhiệt độ của ba PLM EN nằm trong en_temperature.json.
+V4_FILES = (
+    "bert_best.pt", "roberta_best.pt", "longformer_best.pt",
+    "phobert_best.pt", "phobert_v3_anchor.pt", "xlmr_vi_best.pt",
+    "en_hybrid_stacking_v4.joblib", "vi_hybrid_stacking_v4.joblib", "stacking_meta_learner.joblib",
+    "ensemble_weights.json", "vi_ensemble_weights.json", "en_temperature.json",
+    "phobert_temperature.json", "phobert_v3_anchor_temperature.json", "xlmr_vi_temperature.json",
+)
+V4_BACKBONES = {
+    "bert": "bert-base-uncased", "roberta": "roberta-base", "longformer": "allenai/longformer-base-4096",
+    "phobert": "vinai/phobert-base-v2", "xlmr_vi": "xlm-roberta-base",
+}
+
+
+def _sha256_file(path: Path) -> str:
+    """Băm nhị phân theo luồng, không giải tuần tự checkpoint hoặc nạp toàn bộ vào RAM."""
+    if not path.is_file() or path.stat().st_size == 0:
+        raise FileNotFoundError(f"Tệp mô hình thiếu hoặc rỗng: {path}")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _candidate_files(models_dir: Path) -> Dict[str, Path]:
+    files = {name: models_dir / name for name in V4_FILES}
+    for backbone in V4_BACKBONES:
+        directory = models_dir / f"tokenizer_{backbone}"
+        required = ("vocab.txt", "bpe.codes") if backbone == "phobert" else ("tokenizer.json",)
+        for name in ("tokenizer_config.json", *required):
+            if not (directory / name).is_file():
+                raise FileNotFoundError(directory / name)
+        for path in sorted(directory.rglob("*")):
+            if path.is_file():
+                files[path.relative_to(models_dir).as_posix()] = path
+    return files
+
+
+def _reference_files() -> Dict[str, Path]:
+    """Chỉ tra đúng config PLM và hai GPT-2 dùng để trích Zero-Shot, không quét cache."""
+    files = {}
+    for repo in (*V4_BACKBONES.values(), *ZeroShotFeatureExtractor.DEFAULT_LM_BY_LANG.values()):
+        cached = try_to_load_from_cache(repo, "config.json")
+        if Path(repo).is_dir():
+            directory = Path(repo)
+        elif isinstance(cached, str):
+            directory = Path(cached).parent
+        else:
+            # PhoBERT có thể còn snapshot cục bộ dù refs/main không trỏ đến nó.
+            snapshot = _find_local_hf_snapshot(repo) if repo in V4_BACKBONES.values() else None
+            if not snapshot:
+                raise FileNotFoundError(f"Thiếu config.json cục bộ của {repo}.")
+            directory = Path(snapshot)
+
+        files[f"{repo}/config.json"] = directory / "config.json"
+        if repo in V4_BACKBONES.values():
+            continue
+        weights = "model.safetensors" if (directory / "model.safetensors").is_file() else "pytorch_model.bin"
+        files[f"{repo}/{weights}"] = directory / weights
+        vocab = ("tokenizer.json",) if (directory / "tokenizer.json").is_file() else ("vocab.json", "merges.txt")
+        for name in vocab:
+            files[f"{repo}/{name}"] = directory / name
+        for name in ("tokenizer_config.json", "added_tokens.json", "special_tokens_map.json"):
+            if (directory / name).is_file():
+                files[f"{repo}/{name}"] = directory / name
+    return files
+
+
+def _v4_hashes(models_dir: Path) -> Dict[str, Dict[str, str]]:
+    return {
+        "artifact_sha256": {name: _sha256_file(path) for name, path in _candidate_files(models_dir).items()},
+        "reference_sha256": {name: _sha256_file(path) for name, path in _reference_files().items()},
+    }
+
+
+def verify_v4_artifacts(models_dir: Path, report: Dict[str, Any]) -> None:
+    """Đối chiếu tệp trước/sau kiểm định hoặc trước thăng hạng. Không đọc đường dẫn từ JSON."""
+    for section, actual in _v4_hashes(Path(models_dir)).items():
+        expected = report.get(section)
+        if not isinstance(expected, dict) or not expected:
+            raise ValueError(f"Báo cáo thiếu {section}.")
+        changed = sorted(
+            name for name in actual.keys() | expected.keys()
+            if name not in actual or name not in expected or actual[name] != expected[name]
+        )
+        if changed:
+            raise ValueError(f"SHA-256 không khớp ({section}): {', '.join(changed)}")
 
 
 # ==============================================================================
@@ -833,13 +920,13 @@ def score_english_corpus(
     if not weights:
         weights = json.loads((models_dir / "ensemble_weights.json").read_text(encoding="utf-8"))["weights"]
     plm_specs = [
-        ("bert", "bert-base-uncased", 512, batch_size),
-        ("roberta", "roberta-base", 512, batch_size),
-        ("longformer", "allenai/longformer-base-4096", 1024, longformer_batch_size),
+        ("bert", 512, batch_size),
+        ("roberta", 512, batch_size),
+        ("longformer", 1024, longformer_batch_size),
     ]
     outputs = {}
-    for name, hf_name, max_len, bs in plm_specs:
-        tokenizer = _load_tokenizer_safe(models_dir, f"tokenizer_{name}", hf_name, mode)
+    for name, max_len, bs in plm_specs:
+        tokenizer = _load_tokenizer_safe(models_dir, f"tokenizer_{name}", V4_BACKBONES[name], mode)
         model = _load_standard_plm(name, models_dir / f"{name}_best.pt", device, use_fp16)
         outputs[name] = run_single_model_on_texts(
             model=model, tokenizer=tokenizer, texts=unique_texts, device=device, use_fp16=use_fp16,
@@ -901,10 +988,8 @@ def score_vietnamese_corpus(
             continue
         is_xlmr = name == "xlmr"
         checkpoint = {"phobert": "phobert_best.pt", "phobert_v3": "phobert_v3_anchor.pt", "xlmr": "xlmr_vi_best.pt"}[name]
-        tokenizer = _load_tokenizer_safe(
-            models_dir, "tokenizer_xlmr_vi" if is_xlmr else "tokenizer_phobert",
-            "xlm-roberta-base" if is_xlmr else "vinai/phobert-base-v2", mode,
-        )
+        backbone = "xlmr_vi" if is_xlmr else "phobert"
+        tokenizer = _load_tokenizer_safe(models_dir, f"tokenizer_{backbone}", V4_BACKBONES[backbone], mode)
         model = _load_standard_plm("xlmr" if is_xlmr else "phobert", models_dir / checkpoint, device, use_fp16)
         outputs[name] = run_single_model_on_texts(
             model=model, tokenizer=tokenizer, texts=unique_texts, device=device, use_fp16=use_fp16,
@@ -1105,6 +1190,11 @@ def main() -> int:
         )
     ]
     vi_unique_texts = list(dict.fromkeys(vi_all_texts))
+
+    model_hashes = {}
+    if args.mode == "v4_candidate":
+        print("  [*] Tính SHA-256 cho bộ v4 và mô hình tham chiếu trước khi chấm.", flush=True)
+        model_hashes = _v4_hashes(models_dir)
 
     t_start = time.time()
 
@@ -1372,6 +1462,7 @@ def main() -> int:
     report = {
         "mode": args.mode,
         "models_dir": str(models_dir),
+        **model_hashes,
         "device": str(device),
         "use_fp16": use_fp16,
         "evaluation_time_sec": total_eval_sec,
@@ -1413,6 +1504,9 @@ def main() -> int:
         "error_csv_path": str(out_err_csv),
     }
 
+    if args.mode == "v4_candidate":
+        # Chặn công nhận báo cáo nếu tệp bị thay đổi trong lúc chấm.
+        verify_v4_artifacts(models_dir, report)
     out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
 
     # --------------------------------------------------------------------------
