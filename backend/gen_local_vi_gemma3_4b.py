@@ -37,27 +37,27 @@ MODEL_NAME = "unsloth/gemma-3-4b-it-bnb-4bit"
 SEED = 4309
 INIT_BATCH_SIZE = 4
 CHECKPOINT_EVERY = 60
-MAX_RETRIES = 1
+MAX_RETRIES = 3
 
 TRAIN_QUOTAS: Dict[str, int] = {
-    "HocThuat_BachKhoa": 210,
-    "CongNghe_KhoaHoc": 175,
-    "BaoChi_TruyenThong": 145,
-    "Sach_TriThuc": 140,
-    "GiaoDuc_HocThuat": 100,
-    "PhapLuat_ChinhThong": 90,
-    "VanHoc_KinhDien": 40,
-}  # Total = 900
+    "HocThuat_BachKhoa": 270,
+    "CongNghe_KhoaHoc": 220,
+    "BaoChi_TruyenThong": 190,
+    "Sach_TriThuc": 180,
+    "GiaoDuc_HocThuat": 130,
+    "PhapLuat_ChinhThong": 110,
+    "VanHoc_KinhDien": 50,
+}  # 1.150 train + 250 validation
 
 VAL_QUOTAS: Dict[str, int] = {
-    "HocThuat_BachKhoa": 45,
-    "CongNghe_KhoaHoc": 38,
-    "BaoChi_TruyenThong": 32,
-    "Sach_TriThuc": 30,
-    "GiaoDuc_HocThuat": 25,
-    "PhapLuat_ChinhThong": 20,
-    "VanHoc_KinhDien": 10,
-}  # Total = 200
+    "HocThuat_BachKhoa": 55,
+    "CongNghe_KhoaHoc": 48,
+    "BaoChi_TruyenThong": 40,
+    "Sach_TriThuc": 37,
+    "GiaoDuc_HocThuat": 30,
+    "PhapLuat_ChinhThong": 25,
+    "VanHoc_KinhDien": 15,
+}
 
 REWRITE_STYLES_FORMAL: List[Tuple[str, str]] = [
     (
@@ -135,8 +135,8 @@ def is_valid_vi(cleaned: str, orig_text: str) -> Tuple[bool, str]:
     ratio = vi_diacritic_ratio(cleaned)
     if ratio < 0.020:
         return False, f"low_diacritics({ratio:.4f})"
-    clipped_orig = " ".join((orig_text or "").split()[:200]).strip().lower()
-    if cleaned.strip().lower() == clipped_orig:
+    orig = (orig_text or "").casefold().split()
+    if cleaned.casefold().split() in (orig, orig[:190]):
         return False, "verbatim"
     return True, "ok"
 
@@ -146,10 +146,7 @@ def select_by_quotas(df: pd.DataFrame, quotas: Dict[str, int], seed: int) -> pd.
     parts = []
     for i, (g, q) in enumerate(quotas.items()):
         gdf = sub[sub["genre"] == g]
-        if len(gdf) == 0:
-            continue
-        take = min(q, len(gdf))
-        parts.append(gdf.sample(n=take, random_state=seed + i))
+        parts.append(gdf.sample(n=q, random_state=seed + i))
     return pd.concat(parts, axis=0).reset_index(drop=True)
 
 
@@ -204,6 +201,34 @@ def run_batch(model: Any, tok: Any, prompts: List[str], max_new: int, temp: floa
     return outs, cur_bs
 
 
+def save_progress(tasks, path):
+    rows = [t for t in tasks if t["valid"]]
+    if rows:
+        tmp = path.with_suffix(".csv.tmp")
+        pd.DataFrame(rows).to_csv(tmp, index=False, encoding="utf-8-sig")
+        os.replace(tmp, path)
+
+
+def restore_progress(tasks, path, test_hashes):
+    if not path.exists():
+        return 0
+    prev = pd.read_csv(path, keep_default_na=False)
+    by_source = {(t["split"], t["orig_text"]): t for t in tasks}
+    restored = 0
+    for row in prev.to_dict("records"):
+        t = by_source.get((row["split"], row["orig_text"]))
+        if t is None or t["valid"] or row["genre"] != t["genre"]:
+            raise ValueError("Checkpoint không khớp nguồn hoặc trùng lặp")
+        text = row["gen_text"].strip()
+        if (str(row["valid"]).lower() == "true"
+                and is_valid_vi(text, t["orig_text"])[0]
+                and sha256_norm(text) not in test_hashes):
+            t.update(gen_text=text, valid=True, reason="resumed",
+                     style_idx=int(row["style_idx"]), style_name=row["style_name"])
+            restored += 1
+    return restored
+
+
 def main() -> None:
     low = MODEL_NAME.lower()
     assert "qwen" not in low and "phi" not in low, f"FORBIDDEN MODEL: {MODEL_NAME}"
@@ -238,6 +263,13 @@ def main() -> None:
                 "reason": "",
             })
 
+    sources = {sha256_norm(t["orig_text"]) for t in tasks}
+    if len(sources) != len(tasks) or sources & test_hashes:
+        raise ValueError("Nguồn trùng giữa các tập dữ liệu")
+    ckpt_path = OUT_DIR / f"ckpt_{MODEL_KEY}.csv"
+    resumed_cnt = restore_progress(tasks, ckpt_path, test_hashes)
+    print(f"[*] Resumed {resumed_cnt}/{len(tasks)} mẫu hợp lệ từ {ckpt_path.name}!", flush=True)
+    torch.manual_seed(SEED)
     t_load = time.time()
     tok = AutoTokenizer.from_pretrained(MODEL_NAME)
     tok.padding_side = "left"
@@ -251,34 +283,6 @@ def main() -> None:
     )
     model.eval()
     print(f"[v] Loaded {MODEL_NAME} in {time.time()-t_load:.1f}s | VRAM={torch.cuda.memory_allocated(0)/(1024**3):.2f} GB", flush=True)
-
-    ckpt_path = OUT_DIR / f"ckpt_{MODEL_KEY}.csv"
-    resumed_map: Dict[str, Dict[str, Any]] = {}
-    if ckpt_path.exists():
-        try:
-            df_prev = pd.read_csv(ckpt_path)
-            for _, pr in df_prev.iterrows():
-                ot = str(pr.get("orig_text", ""))
-                gt = str(pr.get("gen_text", "")).strip()
-                if ot and gt and bool(pr.get("valid", True)):
-                    resumed_map[ot] = {
-                        "gen_text": gt,
-                        "style_name": str(pr.get("style_name", "resumed")),
-                        "reason": str(pr.get("reason", "resumed")),
-                    }
-        except Exception:
-            pass
-
-    resumed_cnt = 0
-    for t in tasks:
-        if t["orig_text"] in resumed_map:
-            prev = resumed_map[t["orig_text"]]
-            t["gen_text"] = prev["gen_text"]
-            t["valid"] = True
-            t["reason"] = "resumed"
-            resumed_cnt += 1
-    if resumed_cnt:
-        print(f"[*] Resumed {resumed_cnt}/{len(tasks)} mẫu hợp lệ từ {ckpt_path.name}!", flush=True)
 
     pending_order = sorted([i for i, t in enumerate(tasks) if not t["valid"]], key=lambda i: len(tasks[i]["orig_text"]))
     cur_bs = INIT_BATCH_SIZE
@@ -312,7 +316,7 @@ def main() -> None:
             rate = done / max(el, 1e-6)
             eta = (len(pending_order) - done) / max(rate, 1e-6) / 60.0
             print(f"  [{MODEL_KEY}] {resumed_cnt+done}/{len(tasks)} (new={done}/{len(pending_order)}) | ok={n_ok} | bs={cur_bs} | {rate:.2f} samp/s | ETA={eta:.1f}m", flush=True)
-            pd.DataFrame([t for t in tasks if t["valid"]]).to_csv(ckpt_path, index=False, encoding="utf-8-sig")
+            save_progress(tasks, ckpt_path)
             last_ckpt = done
 
     # Retry failed
@@ -321,8 +325,10 @@ def main() -> None:
         if not failed:
             break
         print(f"[*] Retry #{attempt}: {len(failed)} mẫu...", flush=True)
-        for p in range(0, len(failed), cur_bs):
+        p = 0
+        while p < len(failed):
             b_idx = failed[p : p + cur_bs]
+            p += len(b_idx)
             built = [build_prompt(tok, tasks[i]["orig_text"], tasks[i]["style_idx"] + attempt, attempt) for i in b_idx]
             prompts = [b[0] for b in built]
             raw_outs, cur_bs = run_batch(model, tok, prompts, max_new=240, temp=0.60, bs=cur_bs)
@@ -332,7 +338,10 @@ def main() -> None:
                 if ok:
                     tasks[ti]["gen_text"] = cl
                     tasks[ti]["valid"] = True
+                    tasks[ti]["style_idx"] += attempt
+                    tasks[ti]["style_name"] = REWRITE_STYLES_FORMAL[tasks[ti]["style_idx"] % len(REWRITE_STYLES_FORMAL)][0]
                     tasks[ti]["reason"] = f"ok_retry{attempt}"
+        save_progress(tasks, ckpt_path)
 
     rows_train, rows_val = [], []
     leak_dropped = 0
@@ -346,6 +355,9 @@ def main() -> None:
             "text": t["gen_text"],
             "label": 1,
             "genre": t["genre"],
+            "orig_sha256": sha256_norm(t["orig_text"]),
+            "orig_source": t["orig_source"],
+            "aug_model": MODEL_NAME,
             "source": f"cf_{MODEL_KEY}_{t['style_name']}",
             "word_count": len(t["gen_text"].split()),
             "sample_weight": 1.0,
@@ -356,6 +368,8 @@ def main() -> None:
         else:
             rows_val.append(rec)
 
+    if len(rows_train) + len(rows_val) != len(tasks):
+        raise RuntimeError("Chưa đủ số mẫu hợp lệ, giữ checkpoint để chạy tiếp")
     df_tr_out = pd.DataFrame(rows_train)
     df_va_out = pd.DataFrame(rows_val)
     df_tr_out.to_csv(OUT_DIR / f"vi_v43_{MODEL_KEY}_train.csv", index=False, encoding="utf-8-sig")
