@@ -16,7 +16,6 @@ Tính năng cốt lõi v4:
 """
 
 import os
-import re
 import sys
 import math
 import time
@@ -43,6 +42,7 @@ from sklearn.metrics import (
 from scipy.optimize import minimize_scalar
 
 from models import build_model
+from train_vi_safety import assert_split_isolation, get_counterfactual_mask
 
 
 MODEL_SPECS: Dict[str, Dict[str, Any]] = {
@@ -72,27 +72,6 @@ MODEL_SPECS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-SEEN_AUG_VALUES = {
-    "",
-    "none",
-    "nan",
-    "null",
-    "original",
-    "orig",
-    "seen",
-    "base",
-    "clean",
-    "raw",
-    "0",
-    "false",
-}
-
-FORBIDDEN_HOLDOUT_PATTERN = re.compile(
-    r"(?:\bqwen\b|qwen2|microsoft/phi|\bphi-?3(?:\.5)?\b|\bphi-?2\b|\bphi-?4\b|\bphi_3\b)",
-    re.IGNORECASE,
-)
-
-
 def normalize_model_type(model_type: str) -> str:
     m = model_type.lower().strip()
     if m in ("phobert", "phobert-base", "phobert-base-v2"):
@@ -110,37 +89,6 @@ def set_seed(seed: int = 42) -> None:
         torch.cuda.manual_seed_all(seed)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
-
-
-def assert_no_holdout_leakage(df: pd.DataFrame, split_name: str) -> None:
-    """Chặn tuyệt đối dữ liệu từ họ Hold-Out (Qwen/* hoặc Phi-*) trong Train/Val."""
-    meta_cols = [
-        c
-        for c in ("source", "aug_model", "generator", "llm_family", "model", "model_name", "aug_type", "genre")
-        if c in df.columns
-    ]
-    for col in meta_cols:
-        series = df[col].dropna().astype(str)
-        bad_mask = series.str.contains(FORBIDDEN_HOLDOUT_PATTERN, regex=True)
-        if bad_mask.any():
-            examples = series[bad_mask].unique()[:5].tolist()
-            raise ValueError(
-                f"[ANTI-LEAKAGE VIOLATION] Phát hiện họ Hold-Out bị cấm (Qwen/Phi) trong "
-                f"{split_name} ở cột '{col}': {examples}"
-            )
-
-
-def get_counterfactual_mask(df: pd.DataFrame) -> np.ndarray:
-    """Xác định các dòng Cross-Family Counterfactual dựa vào cột `aug_type` (hoặc fallback)."""
-    if "aug_type" in df.columns:
-        vals = df["aug_type"].fillna("").astype(str).str.strip().str.lower()
-        return (~vals.isin(SEEN_AUG_VALUES)).to_numpy(dtype=bool)
-    if "is_counterfactual" in df.columns:
-        vals = df["is_counterfactual"].fillna(0)
-        if vals.dtype == bool:
-            return vals.to_numpy(dtype=bool)
-        return vals.astype(str).str.strip().str.lower().isin({"1", "true", "yes"}).to_numpy(dtype=bool)
-    return np.zeros(len(df), dtype=bool)
 
 
 def preprocess_vi_text(text: str, use_pyvi: bool, vi_tokenizer=None) -> str:
@@ -541,6 +489,7 @@ def main() -> None:
     print(f"[*] Đang đọc dữ liệu:\n    - Train: {train_file}\n    - Val  : {val_file}\n    - Test : {test_file}")
     df_train = pd.read_csv(train_file)
     df_val = pd.read_csv(val_file)
+    assert_split_isolation(df_val, test_file, train=df_train)
     df_test = pd.read_csv(test_file)
 
     if args.max_train_samples:
@@ -549,9 +498,6 @@ def main() -> None:
         df_val = df_val.iloc[: args.max_val_samples].reset_index(drop=True)
     if args.max_test_samples:
         df_test = df_test.iloc[: args.max_test_samples].reset_index(drop=True)
-
-    assert_no_holdout_leakage(df_train, "TRAIN")
-    assert_no_holdout_leakage(df_val, "VAL")
 
     val_cf_mask = get_counterfactual_mask(df_val)
     n_val_cf = int(val_cf_mask.sum())

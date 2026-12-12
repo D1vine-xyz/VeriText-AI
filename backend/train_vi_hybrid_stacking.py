@@ -24,7 +24,6 @@ Kết hợp:
 """
 
 import os
-import re
 import gc
 import sys
 import json
@@ -69,6 +68,7 @@ from hybrid_meta import (
     remap_prob_to_half,
 )
 from models import build_model
+from train_vi_safety import assert_split_isolation, get_counterfactual_mask
 import text_forensics as tfx
 from zero_shot_features import (
     CROSS_LM_ALL_FEATURE_NAMES,
@@ -96,27 +96,6 @@ PLM_V3_ANCHOR_EXTRA_NAMES: List[str] = [
     "diff_v4_v3",
 ]
 
-SEEN_AUG_VALUES = {
-    "",
-    "none",
-    "nan",
-    "null",
-    "original",
-    "orig",
-    "seen",
-    "base",
-    "clean",
-    "raw",
-    "0",
-    "false",
-}
-
-FORBIDDEN_HOLDOUT_PATTERN = re.compile(
-    r"(?:\bqwen\b|qwen2|microsoft/phi|\bphi-?3(?:\.5)?\b|\bphi-?2\b|\bphi-?4\b|\bphi_3\b)",
-    re.IGNORECASE,
-)
-
-
 def sigmoid_np(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(x, dtype=np.float64), -30.0, 30.0)))
 
@@ -133,42 +112,12 @@ def release_gpu_memory() -> None:
                 pass
 
 
-def assert_no_holdout_leakage(df: pd.DataFrame, split_name: str) -> None:
-    """Chặn tuyệt đối mẫu sinh bởi họ Hold-Out (Qwen/* hoặc Phi-*) trong tập Stacking Val."""
-    meta_cols = [
-        c
-        for c in ("source", "aug_model", "generator", "llm_family", "model", "model_name", "aug_type", "genre")
-        if c in df.columns
-    ]
-    for col in meta_cols:
-        series = df[col].dropna().astype(str)
-        bad_mask = series.str.contains(FORBIDDEN_HOLDOUT_PATTERN, regex=True)
-        if bad_mask.any():
-            examples = series[bad_mask].unique()[:5].tolist()
-            raise ValueError(
-                f"[ANTI-LEAKAGE VIOLATION] Phát hiện họ Hold-Out bị cấm (Qwen/Phi) trong "
-                f"{split_name} ở cột '{col}': {examples}"
-            )
-
-
-def get_counterfactual_mask(df: pd.DataFrame) -> np.ndarray:
-    """Nhận diện mẫu Cross-Family Counterfactual từ cột `aug_type`."""
-    if "aug_type" in df.columns:
-        vals = df["aug_type"].fillna("").astype(str).str.strip().str.lower()
-        return (~vals.isin(SEEN_AUG_VALUES)).to_numpy(dtype=bool)
-    if "is_counterfactual" in df.columns:
-        vals = df["is_counterfactual"].fillna(0)
-        if vals.dtype == bool:
-            return vals.to_numpy(dtype=bool)
-        return vals.astype(str).str.strip().str.lower().isin({"1", "true", "yes"}).to_numpy(dtype=bool)
-    return np.zeros(len(df), dtype=bool)
-
-
 def extract_family_tags(df: pd.DataFrame, y_true: np.ndarray, cf_mask: np.ndarray) -> np.ndarray:
     """Phân nhóm họ nguồn thuần từ metadata tập Val Ext (KHÔNG có Qwen/Phi): seen_human, seen_ai, gemma2, llama32, falcon3, granite31, smollm2, yi15."""
     sources = df["source"].fillna("").astype(str).str.lower().tolist() if "source" in df.columns else [""] * len(df)
     tags: List[str] = []
     for y_i, is_cf, src in zip(y_true, cf_mask, sources):
+        src = src.partition("|")[0]
         if not is_cf:
             tags.append("seen_human" if int(y_i) == 0 else "seen_ai")
         elif "gemma3_4b" in src or "gemma3" in src:
@@ -1710,7 +1659,7 @@ def main() -> None:
 
     # 1. Nạp dữ liệu Validation mở rộng & kiểm tra chống Data Leakage
     df_val = pd.read_csv(val_file)
-    assert_no_holdout_leakage(df_val, "VI_STACKING_VAL_EXT")
+    assert_split_isolation(df_val, test_file)
 
     val_texts = df_val["text"].fillna("").astype(str).tolist()
     y_val = pd.to_numeric(df_val["label"], errors="raise").astype(np.int64).to_numpy()
