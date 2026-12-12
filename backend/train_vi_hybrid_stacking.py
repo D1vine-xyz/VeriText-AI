@@ -1422,7 +1422,9 @@ def select_and_train_meta_learner(
                 anchor_index=anchor_idx,
                 branch_b1_indices=plm_b_indices,
                 branch_b2_indices=b2_zs_indices,
+                branch_b1_full_indices=branch_b_indices,
                 c_b1=0.5,
+                b1_hgb_weight=0.55,
                 seed=seed,
             )
             tri_fold.fit_branches(X_tr, y_int[tr_idx], m1_tr, m2_tr, sw1_tr, sw2_tr)
@@ -1434,9 +1436,9 @@ def select_and_train_meta_learner(
         best_tri: Optional[Tuple[Tuple[float, ...], float, float, float, Dict[str, Any]]] = None
         for fa in (0.008, 0.010, 0.012):
             th_a_c = float(np.quantile(oof_ta[hum_seen], 1.0 - fa))
-            for fb1 in (0.018, 0.020, 0.022, 0.024, 0.026):
+            for fb1 in (0.018, 0.020, 0.022, 0.024, 0.026, 0.028):
                 th_b1_c = float(np.quantile(oof_tb1[hum_seen], 1.0 - fb1))
-                for fb2 in (0.014, 0.016, 0.018, 0.020):
+                for fb2 in (0.012, 0.014, 0.016, 0.018):
                     th_b2_c = float(np.quantile(oof_tb2[hum_seen], 1.0 - fb2))
                     u_probs = np.maximum(
                         np.maximum(remap_prob_to_half(oof_ta, th_a_c), remap_prob_to_half(oof_tb1, th_b1_c)),
@@ -1573,10 +1575,12 @@ def select_and_train_meta_learner(
             anchor_index=anchor_idx,
             branch_b1_indices=plm_b_indices,
             branch_b2_indices=b2_zs_indices,
+            branch_b1_full_indices=branch_b_indices,
             th_a=tri_branch_params["th_a"],
             th_b1=tri_branch_params["th_b1"],
             th_b2=tri_branch_params["th_b2"],
             c_b1=0.5,
+            b1_hgb_weight=0.55,
             seed=seed,
         )
         final_pipeline.fit_branches(X_full, y_int, m1_all, m2_all, sw1_all, sw2_all)

@@ -289,23 +289,30 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
         anchor_index: int,
         branch_b1_indices: Sequence[int],
         branch_b2_indices: Sequence[int],
+        branch_b1_full_indices: Optional[Sequence[int]] = None,
         th_a: float = 0.94,
         th_b1: float = 0.72,
         th_b2: float = 0.70,
         c_b1: float = 0.5,
+        b1_hgb_weight: float = 0.55,
         seed: int = 42,
     ):
         self.anchor_index = int(anchor_index)
         self.branch_b1_indices = list(branch_b1_indices)
         self.branch_b2_indices = list(branch_b2_indices)
+        self.branch_b1_full_indices = (
+            list(branch_b1_full_indices) if branch_b1_full_indices is not None else list(branch_b1_indices)
+        )
         self.th_a = float(th_a)
         self.th_b1 = float(th_b1)
         self.th_b2 = float(th_b2)
         self.c_b1 = float(c_b1)
+        self.b1_hgb_weight = float(b1_hgb_weight)
         self.seed = int(seed)
         self.classes_ = np.array([0, 1], dtype=np.int64)
         self.n_features_in_: Optional[int] = None
         self.branch_b1_: Optional[Pipeline] = None
+        self.branch_b1_hgb_: Optional[Pipeline] = None
         self.branch_b2_: Optional[Pipeline] = None
 
     def fit_branches(
@@ -323,19 +330,42 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
         self.classes_ = np.array([0, 1], dtype=np.int64)
 
         m1 = np.asarray(b1_mask, dtype=bool)
+        sw1 = np.asarray(b1_sample_weight, dtype=np.float64)[m1] if b1_sample_weight is not None else None
         self.branch_b1_ = Pipeline([
             ("imputer", SimpleImputer(strategy="median")),
             ("scaler", StandardScaler()),
             ("clf", LogisticRegression(C=self.c_b1, max_iter=2000, random_state=self.seed)),
         ])
-        if b1_sample_weight is not None:
-            self.branch_b1_.fit(
-                X_arr[m1][:, self.branch_b1_indices],
-                y_arr[m1],
-                clf__sample_weight=np.asarray(b1_sample_weight, dtype=np.float64)[m1],
-            )
+        if sw1 is not None:
+            self.branch_b1_.fit(X_arr[m1][:, self.branch_b1_indices], y_arr[m1], clf__sample_weight=sw1)
         else:
             self.branch_b1_.fit(X_arr[m1][:, self.branch_b1_indices], y_arr[m1])
+
+        if self.b1_hgb_weight > 0.0 and len(self.branch_b1_full_indices) > len(self.branch_b1_indices):
+            self.branch_b1_hgb_ = Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                (
+                    "clf",
+                    CalibratedClassifierCV(
+                        estimator=HistGradientBoostingClassifier(
+                            max_iter=160,
+                            max_depth=3,
+                            learning_rate=0.04,
+                            l2_regularization=2.0,
+                            min_samples_leaf=20,
+                            random_state=self.seed,
+                        ),
+                        method="sigmoid",
+                        cv=3,
+                    ),
+                ),
+            ])
+            if sw1 is not None:
+                self.branch_b1_hgb_.fit(X_arr[m1][:, self.branch_b1_full_indices], y_arr[m1], clf__sample_weight=sw1)
+            else:
+                self.branch_b1_hgb_.fit(X_arr[m1][:, self.branch_b1_full_indices], y_arr[m1])
+        else:
+            self.branch_b1_hgb_ = None
 
         m2 = np.asarray(b2_mask, dtype=bool)
         self.branch_b2_ = Pipeline([
@@ -370,7 +400,12 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
         X_arr = np.asarray(X, dtype=np.float64)
         assert self.branch_b1_ is not None and self.branch_b2_ is not None
         p_a = np.clip(X_arr[:, self.anchor_index], 0.0, 1.0)
-        p_b1 = self.branch_b1_.predict_proba(X_arr[:, self.branch_b1_indices])[:, 1]
+        p_b1_lr = self.branch_b1_.predict_proba(X_arr[:, self.branch_b1_indices])[:, 1]
+        if self.branch_b1_hgb_ is not None and self.b1_hgb_weight > 0.0:
+            p_b1_hgb = self.branch_b1_hgb_.predict_proba(X_arr[:, self.branch_b1_full_indices])[:, 1]
+            p_b1 = self.b1_hgb_weight * p_b1_hgb + (1.0 - self.b1_hgb_weight) * p_b1_lr
+        else:
+            p_b1 = p_b1_lr
         p_b2 = self.branch_b2_.predict_proba(X_arr[:, self.branch_b2_indices])[:, 1]
         return p_a, p_b1, p_b2
 
