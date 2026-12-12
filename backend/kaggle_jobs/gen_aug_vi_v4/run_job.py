@@ -33,9 +33,9 @@ CHECKPOINT_EVERY = 200
 MAX_RETRIES = 2
 
 MODEL_SPECS: Dict[str, Dict[str, Any]] = {
-    "gemma2": {"key": "gemma2", "model_name": "unsloth/gemma-2-2b-it", "batch_size": 16, "attn": "eager"},
-    "llama32": {"key": "llama32", "model_name": "unsloth/Llama-3.2-3B-Instruct", "batch_size": 16, "attn": "sdpa"},
-    "falcon3": {"key": "falcon3", "model_name": "tiiuae/Falcon3-3B-Instruct", "batch_size": 16, "attn": "sdpa"},
+    "gemma2": {"key": "gemma2", "model_name": "unsloth/gemma-2-2b-it", "batch_size": 24, "attn": "eager"},
+    "llama32": {"key": "llama32", "model_name": "unsloth/Llama-3.2-3B-Instruct", "batch_size": 24, "attn": "sdpa"},
+    "falcon3": {"key": "falcon3", "model_name": "tiiuae/Falcon3-3B-Instruct", "batch_size": 24, "attn": "sdpa"},
 }
 
 TRAIN_HUMAN_QUOTAS: Dict[str, int] = {
