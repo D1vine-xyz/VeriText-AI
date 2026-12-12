@@ -1,0 +1,17 @@
+{
+  "id": "quannguyenxx/veritext-train-vi-v42-xlmr",
+  "title": "VeriText Train VI v42 XLMR",
+  "code_file": "run_training.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [
+    "quannguyenxx/veritext-aug-vi-v4",
+    "quannguyenxx/veritext-aug-vi-v42"
+  ]
+}

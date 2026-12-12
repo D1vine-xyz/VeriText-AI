@@ -724,12 +724,24 @@ def main() -> None:
             if has_val_cf
             else {"count": 0, "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0, "auc": None}
         )
+        # Tính thêm ROC-AUC phân tách giữa Seen Human (y=0) và Counterfactual AI (y=1) để chọn checkpoint không bị lệch ngưỡng
+        val_cf_vs_human_auc = None
+        if has_val_cf:
+            hum_seen_mask = (~val_cf_mask) & (val_labels == 0)
+            cf_ai_mask = val_cf_mask & (val_labels == 1)
+            if np.any(hum_seen_mask) and np.any(cf_ai_mask):
+                comb_m = hum_seen_mask | cf_ai_mask
+                try:
+                    val_cf_vs_human_auc = float(roc_auc_score(val_labels[comb_m], val_logits[comb_m]))
+                except Exception:
+                    val_cf_vs_human_auc = None
 
-        selection_score = (
-            0.5 * val_seen_m["f1"] + 0.5 * val_cf_m["f1"]
-            if has_val_cf
-            else val_seen_m["f1"]
-        )
+        if has_val_cf and val_cf_vs_human_auc is not None and val_seen_m.get("auc") is not None:
+            selection_score = 0.40 * float(val_seen_m["auc"]) + 0.60 * float(val_cf_vs_human_auc)
+        elif has_val_cf:
+            selection_score = 0.5 * val_seen_m["f1"] + 0.5 * val_cf_m["f1"]
+        else:
+            selection_score = val_seen_m["f1"]
 
         print(f"\n>> [EPOCH {epoch}/{args.epochs} KẾT QUẢ] ({epoch_time:.1f}s)")
         print(f"   Train Loss        : {avg_train_loss:.4f} | Val All Loss: {val_all_m['loss']:.4f}")
@@ -740,11 +752,12 @@ def main() -> None:
             f"F1={val_seen_m['f1']*100:.2f}% | FPR={seen_fpr_str} | AUC={seen_auc_str}"
         )
         if has_val_cf:
+            cf_auc_str = f"{val_cf_vs_human_auc:.4f}" if val_cf_vs_human_auc is not None else "N/A"
             print(
                 f"   Val CF   (n={val_cf_m['count']:>4}) : Acc={val_cf_m['accuracy']*100:.2f}% | "
-                f"Rec={val_cf_m['recall']*100:.2f}% | F1={val_cf_m['f1']*100:.2f}%"
+                f"Rec={val_cf_m['recall']*100:.2f}% | F1={val_cf_m['f1']*100:.2f}% | AUC_vs_Human={cf_auc_str}"
             )
-        print(f"   Selection Score   : {selection_score*100:.2f}% (0.5*Seen_F1 + 0.5*CF_F1)")
+        print(f"   Selection Score   : {selection_score*100:.2f}% (0.4*Seen_AUC + 0.6*CF_vs_Human_AUC)")
 
         history.append(
             {
