@@ -35,29 +35,29 @@ OUT_DIR = DATA_DIR / "counterfactual_v4" / "v43_gemma3_4b"
 MODEL_KEY = "gemma3_4b"
 MODEL_NAME = "unsloth/gemma-3-4b-it-bnb-4bit"
 SEED = 4309
-INIT_BATCH_SIZE = 8
-CHECKPOINT_EVERY = 100
+INIT_BATCH_SIZE = 4
+CHECKPOINT_EVERY = 60
 MAX_RETRIES = 1
 
 TRAIN_QUOTAS: Dict[str, int] = {
-    "HocThuat_BachKhoa": 260,
-    "CongNghe_KhoaHoc": 220,
-    "BaoChi_TruyenThong": 190,
-    "Sach_TriThuc": 180,
-    "GiaoDuc_HocThuat": 130,
-    "PhapLuat_ChinhThong": 120,
-    "VanHoc_KinhDien": 50,
-}  # Total = 1,150
+    "HocThuat_BachKhoa": 210,
+    "CongNghe_KhoaHoc": 175,
+    "BaoChi_TruyenThong": 145,
+    "Sach_TriThuc": 140,
+    "GiaoDuc_HocThuat": 100,
+    "PhapLuat_ChinhThong": 90,
+    "VanHoc_KinhDien": 40,
+}  # Total = 900
 
 VAL_QUOTAS: Dict[str, int] = {
-    "HocThuat_BachKhoa": 55,
-    "CongNghe_KhoaHoc": 48,
-    "BaoChi_TruyenThong": 42,
-    "Sach_TriThuc": 38,
-    "GiaoDuc_HocThuat": 30,
-    "PhapLuat_ChinhThong": 25,
-    "VanHoc_KinhDien": 12,
-}  # Total = 250
+    "HocThuat_BachKhoa": 45,
+    "CongNghe_KhoaHoc": 38,
+    "BaoChi_TruyenThong": 32,
+    "Sach_TriThuc": 30,
+    "GiaoDuc_HocThuat": 25,
+    "PhapLuat_ChinhThong": 20,
+    "VanHoc_KinhDien": 10,
+}  # Total = 200
 
 REWRITE_STYLES_FORMAL: List[Tuple[str, str]] = [
     (
@@ -252,21 +252,48 @@ def main() -> None:
     model.eval()
     print(f"[v] Loaded {MODEL_NAME} in {time.time()-t_load:.1f}s | VRAM={torch.cuda.memory_allocated(0)/(1024**3):.2f} GB", flush=True)
 
-    order = sorted(range(len(tasks)), key=lambda i: len(tasks[i]["orig_text"]))
-    cur_bs = INIT_BATCH_SIZE
     ckpt_path = OUT_DIR / f"ckpt_{MODEL_KEY}.csv"
+    resumed_map: Dict[str, Dict[str, Any]] = {}
+    if ckpt_path.exists():
+        try:
+            df_prev = pd.read_csv(ckpt_path)
+            for _, pr in df_prev.iterrows():
+                ot = str(pr.get("orig_text", ""))
+                gt = str(pr.get("gen_text", "")).strip()
+                if ot and gt and bool(pr.get("valid", True)):
+                    resumed_map[ot] = {
+                        "gen_text": gt,
+                        "style_name": str(pr.get("style_name", "resumed")),
+                        "reason": str(pr.get("reason", "resumed")),
+                    }
+        except Exception:
+            pass
+
+    resumed_cnt = 0
+    for t in tasks:
+        if t["orig_text"] in resumed_map:
+            prev = resumed_map[t["orig_text"]]
+            t["gen_text"] = prev["gen_text"]
+            t["valid"] = True
+            t["reason"] = "resumed"
+            resumed_cnt += 1
+    if resumed_cnt:
+        print(f"[*] Resumed {resumed_cnt}/{len(tasks)} mẫu hợp lệ từ {ckpt_path.name}!", flush=True)
+
+    pending_order = sorted([i for i, t in enumerate(tasks) if not t["valid"]], key=lambda i: len(tasks[i]["orig_text"]))
+    cur_bs = INIT_BATCH_SIZE
     t0 = time.time()
     pos = 0
     done = 0
     last_ckpt = 0
     batch_num = 0
 
-    while pos < len(order):
-        b_idx = order[pos : pos + cur_bs]
+    while pos < len(pending_order):
+        b_idx = pending_order[pos : pos + cur_bs]
         built = [build_prompt(tok, tasks[i]["orig_text"], tasks[i]["style_idx"], 0) for i in b_idx]
         prompts = [b[0] for b in built]
         max_wc = max(b[1] for b in built)
-        max_new = min(240, max(110, int(max_wc * 1.85)))
+        max_new = min(210, max(100, int(max_wc * 1.75)))
         raw_outs, cur_bs = run_batch(model, tok, prompts, max_new=max_new, temp=0.72, bs=cur_bs)
         for ti, ro in zip(b_idx, raw_outs):
             cl = clean_llm_output(ro)
@@ -277,14 +304,14 @@ def main() -> None:
         pos += len(b_idx)
         done += len(b_idx)
         batch_num += 1
-        if batch_num % 20 == 0:
+        if batch_num % 25 == 0:
             torch.cuda.empty_cache()
-        if done - last_ckpt >= CHECKPOINT_EVERY or pos >= len(order):
+        if done - last_ckpt >= CHECKPOINT_EVERY or pos >= len(pending_order):
             n_ok = sum(1 for t in tasks if t["valid"])
             el = time.time() - t0
             rate = done / max(el, 1e-6)
-            eta = (len(order) - done) / max(rate, 1e-6) / 60.0
-            print(f"  [{MODEL_KEY}] {done}/{len(order)} | ok={n_ok} ({n_ok/done*100:.1f}%) | bs={cur_bs} | {rate:.2f} samp/s | ETA={eta:.1f}m", flush=True)
+            eta = (len(pending_order) - done) / max(rate, 1e-6) / 60.0
+            print(f"  [{MODEL_KEY}] {resumed_cnt+done}/{len(tasks)} (new={done}/{len(pending_order)}) | ok={n_ok} | bs={cur_bs} | {rate:.2f} samp/s | ETA={eta:.1f}m", flush=True)
             pd.DataFrame([t for t in tasks if t["valid"]]).to_csv(ckpt_path, index=False, encoding="utf-8-sig")
             last_ckpt = done
 
