@@ -76,7 +76,7 @@ subprocess.run(merge_cmd, check=True)
 train_cmd = [
     sys.executable, "train_vi_v4.py",
     "--model_type", "xlmr",
-    "--pretrained_name", "FacebookAI/xlm-roberta-base",
+    "--pretrained_name", "xlm-roberta-base",
     "--train_file", merged_train,
     "--val_file", merged_val,
     "--test_file", test_csv,
