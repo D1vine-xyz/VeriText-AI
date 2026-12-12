@@ -17,8 +17,27 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import ExtraTreesClassifier, HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+
+
+def group_calibration_folds(pipeline, y, groups, seed, mask=None):
+    """Chia nhóm theo nguồn trong phạm vi từng nhánh, dùng chỉ số cục bộ sau khi lọc."""
+    clf = pipeline.named_steps["clf"]
+    if groups is None or not isinstance(clf, CalibratedClassifierCV):
+        return
+    labels, keys = np.asarray(y), np.asarray(groups)
+    if mask is not None:
+        labels, keys = labels[mask], keys[mask]
+    cv = StratifiedGroupKFold(n_splits=3, shuffle=True, random_state=seed)
+    folds = list(cv.split(labels, labels, keys))
+    for train, calibration in folds:
+        if set(keys[train]) & set(keys[calibration]):
+            raise ValueError("Một nguồn xuất hiện ở cả phần học và hiệu chuẩn nội bộ.")
+        if len(np.unique(labels[train])) < 2 or len(np.unique(labels[calibration])) < 2:
+            raise ValueError("Hiệu chuẩn nội bộ cần đủ nhóm của cả hai nhãn trong từng fold.")
+    clf.cv = folds
 
 
 def remap_prob_to_half(probs: np.ndarray, threshold: float) -> np.ndarray:
@@ -120,6 +139,7 @@ class DualBranchUnionClassifier(BaseEstimator, ClassifierMixin):
         seen_mask: np.ndarray,
         cf_mask: np.ndarray,
         cf_sample_weight: Optional[np.ndarray] = None,
+        groups: Optional[np.ndarray] = None,
     ) -> "DualBranchUnionClassifier":
         X_arr = np.asarray(X, dtype=np.float64)
         y_arr = np.asarray(y, dtype=np.int64)
@@ -130,6 +150,7 @@ class DualBranchUnionClassifier(BaseEstimator, ClassifierMixin):
         # Nhánh A: chỉ học trên Seen (Human gốc + AI gốc)
         m_a = np.asarray(seen_mask, dtype=bool)
         assert self.branch_a_ is not None
+        group_calibration_folds(self.branch_a_, y_arr, groups, self.seed, m_a)
         self.branch_a_.fit(X_arr[m_a], y_arr[m_a])
 
         # Nhánh B: học trên Human gốc + toàn bộ Counterfactual AI (không chứa cột phobert_v3)
@@ -137,6 +158,8 @@ class DualBranchUnionClassifier(BaseEstimator, ClassifierMixin):
         X_b = X_arr[m_b][:, self.branch_b_indices]
         y_b = y_arr[m_b]
         assert self.branch_b_hgb_ is not None and self.branch_b_et_ is not None
+        for branch in (self.branch_b_hgb_, self.branch_b_et_):
+            group_calibration_folds(branch, y_arr, groups, self.seed, m_b)
         if cf_sample_weight is not None:
             sw_b = np.asarray(cf_sample_weight, dtype=np.float64)[m_b]
             self.branch_b_hgb_.fit(X_b, y_b, clf__sample_weight=sw_b)
@@ -323,6 +346,7 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
         b2_mask: np.ndarray,
         b1_sample_weight: Optional[np.ndarray] = None,
         b2_sample_weight: Optional[np.ndarray] = None,
+        groups: Optional[np.ndarray] = None,
     ) -> "TriBranchSpecialistClassifier":
         X_arr = np.asarray(X, dtype=np.float64)
         y_arr = np.asarray(y, dtype=np.int64)
@@ -360,6 +384,7 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
                     ),
                 ),
             ])
+            group_calibration_folds(self.branch_b1_hgb_, y_arr, groups, self.seed, m1)
             if sw1 is not None:
                 self.branch_b1_hgb_.fit(X_arr[m1][:, self.branch_b1_full_indices], y_arr[m1], clf__sample_weight=sw1)
             else:
@@ -386,6 +411,7 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
                 ),
             ),
         ])
+        group_calibration_folds(self.branch_b2_, y_arr, groups, self.seed, m2)
         if b2_sample_weight is not None:
             self.branch_b2_.fit(
                 X_arr[m2][:, self.branch_b2_indices],

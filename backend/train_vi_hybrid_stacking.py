@@ -66,6 +66,7 @@ from hybrid_meta import (
     CleanDualBranchHybridClassifier,
     DualBranchUnionClassifier,
     TriBranchSpecialistClassifier,
+    group_calibration_folds,
     remap_prob_to_half,
 )
 from models import build_model
@@ -676,7 +677,7 @@ def build_candidate_pipelines(seed: int = 42) -> Dict[str, Tuple[Pipeline, bool]
                             alpha=0.15,
                             learning_rate_init=1e-3,
                             max_iter=400,
-                            early_stopping=True,
+                            early_stopping=False,  # Không tạo thêm tập dừng sớm tách ngẫu nhiên theo dòng.
                             n_iter_no_change=15,
                             random_state=seed,
                         ),
@@ -837,6 +838,7 @@ def grouped_validation_splits(
     splits = list(cv.split(y_int, strat_key, groups))
     audit = {
         "splitter": "StratifiedGroupKFold",
+        "internal_calibration": {"splitter": "StratifiedGroupKFold", "n_splits": 3},
         "seed": seed,
         "stratification": level,
         "source_groups": int(len(np.unique(groups))),
@@ -930,6 +932,7 @@ def select_and_train_meta_learner(
         oof_probs = np.zeros(len(y_int), dtype=np.float64)
         for tr_idx, va_idx, X_tr, X_va, sw_tr in fold_matrices:
             fold_pipe, _ = build_candidate_pipelines(seed=seed)[name]
+            group_calibration_folds(fold_pipe, y_int[tr_idx], groups[tr_idx], seed)
             if supports_sw:
                 fold_pipe.fit(X_tr, y_int[tr_idx], clf__sample_weight=sw_tr)
             else:
@@ -1009,7 +1012,8 @@ def select_and_train_meta_learner(
                 y_int[tr_idx][m_cf_tr], family_tags[tr_idx][m_cf_tr], human_weight_multiplier=1.10
             )
             db_fold = DualBranchUnionClassifier(branch_b_indices=branch_b_indices, seed=seed)
-            db_fold.fit_branches(X_tr, y_int[tr_idx], seen_mask=~cf_bool[tr_idx], cf_mask=cf_bool[tr_idx], cf_sample_weight=sw_cf_full)
+            db_fold.fit_branches(X_tr, y_int[tr_idx], seen_mask=~cf_bool[tr_idx], cf_mask=cf_bool[tr_idx],
+                                 cf_sample_weight=sw_cf_full, groups=groups[tr_idx])
             pa, pb = db_fold.predict_branch_probs(X_va)
             oof_a[va_idx] = pa
             oof_b[va_idx] = pb
@@ -1281,7 +1285,7 @@ def select_and_train_meta_learner(
                 b1_hgb_weight=0.55,
                 seed=seed,
             )
-            tri_fold.fit_branches(X_tr, y_int[tr_idx], m1_tr, m2_tr, sw1_tr, sw2_tr)
+            tri_fold.fit_branches(X_tr, y_int[tr_idx], m1_tr, m2_tr, sw1_tr, sw2_tr, groups=groups[tr_idx])
             pa, pb1, pb2 = tri_fold.predict_branch_probs(X_va)
             oof_ta[va_idx] = pa
             oof_tb1[va_idx] = pb1
@@ -1439,7 +1443,7 @@ def select_and_train_meta_learner(
             b1_hgb_weight=0.55,
             seed=seed,
         )
-        final_pipeline.fit_branches(X_full, y_int, m1_all, m2_all, sw1_all, sw2_all)
+        final_pipeline.fit_branches(X_full, y_int, m1_all, m2_all, sw1_all, sw2_all, groups=groups)
     elif best_name in clean_candidates_params:
         cp = clean_candidates_params[best_name]
         m_cf_all = (y_int == 0) | cf_bool
@@ -1469,10 +1473,12 @@ def select_and_train_meta_learner(
             th_b=dual_branch_params["th_b"],
             seed=seed,
         )
-        final_pipeline.fit_branches(X_full, y_int, seen_mask=~cf_bool, cf_mask=cf_bool, cf_sample_weight=sw_cf_all)
+        final_pipeline.fit_branches(X_full, y_int, seen_mask=~cf_bool, cf_mask=cf_bool,
+                                    cf_sample_weight=sw_cf_all, groups=groups)
     else:
         final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
         final_pipeline, supports_sw = build_candidate_pipelines(seed=seed)[best_name]
+        group_calibration_folds(final_pipeline, y_int, groups, seed)
         if supports_sw:
             final_pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
         else:
