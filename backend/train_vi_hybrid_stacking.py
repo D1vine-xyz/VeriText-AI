@@ -81,6 +81,8 @@ from zero_shot_features import (
 )
 
 
+VI_BUNDLE_VERSION = "v4_3_vi_hybrid"
+
 PLM_FEATURE_NAMES: List[str] = [
     "p_phobert",
     "p_xlmr",
@@ -918,7 +920,7 @@ def select_and_train_meta_learner(
 
     print("\n" + "=" * 116)
     print(
-        f"  STRATIFIED {n_splits}-FOLD CV SO SÁNH VI HYBRID META-LEARNER v4.1 "
+        f"  STRATIFIED GROUP {n_splits}-FOLD CV SO SÁNH VI HYBRID META-LEARNER {VI_BUNDLE_VERSION} "
         f"(Seen FPR <= {max_fpr*100:.1f}%, Target Seen Acc >= {min_seen_acc*100:.1f}%)"
     )
     print("=" * 116)
@@ -1557,7 +1559,7 @@ def main() -> None:
     use_fp16 = (not args.no_fp16) and (device.type == "cuda" or args.cache_only)
 
     print("=" * 85)
-    print("  HUẤN LUYỆN VI HYBRID STACKING META-LEARNER v4.1 (PLM ENSEMBLE + ZERO-SHOT + HUMAN NORM)")
+    print(f"  HUẤN LUYỆN VI HYBRID STACKING META-LEARNER {VI_BUNDLE_VERSION} (PLM ENSEMBLE + ZERO-SHOT + HUMAN NORM)")
     print("=" * 85)
     print(f"[*] Thiết bị thực thi : {device} (FP16={use_fp16})")
     if device.type == "cuda":
@@ -1785,14 +1787,21 @@ def main() -> None:
         "optimal_threshold": optimal_threshold,
         "plm_weights": plm_weights,
         "max_fpr_constraint": float(args.max_fpr),
-        "version": "v4_1_vi_hybrid",
+        "version": VI_BUNDLE_VERSION,
     }
     bundle_path = os.path.join(output_dir, "vi_hybrid_stacking_v4.joblib")
     joblib.dump(bundle, bundle_path)
     print(f"\n[v] Đã lưu VI Hybrid Stacking Bundle : {bundle_path}")
 
+    # Khi hiệu chuẩn lại sau bước chia đoạn, xuất đúng nhiệt độ mà bundle sẽ sử dụng.
+    if args.refit_temperature:
+        for name, details in temp_details.items():
+            with open(os.path.join(output_dir, temp_files[name]), "w", encoding="utf-8") as stream:
+                json.dump({"model_type": name, "version": VI_BUNDLE_VERSION, **details},
+                          stream, ensure_ascii=False, indent=2, allow_nan=False)
+
     weights_payload = {
-        "version": "v4_1_vi_hybrid",
+        "version": VI_BUNDLE_VERSION,
         "plm_weights": plm_weights,
         "vi_temperatures": vi_temperatures,
         "optimal_threshold": optimal_threshold,
@@ -1807,7 +1816,7 @@ def main() -> None:
     print(f"[v] Đã lưu VI Ensemble Weights JSON  : {weights_path}")
 
     report_payload = {
-        "version": "v4_1_vi_hybrid",
+        "version": VI_BUNDLE_VERSION,
         "val_file": val_file,
         "test_file": test_file if test_comparison is not None else None,
         "val_samples": int(len(y_val)),
