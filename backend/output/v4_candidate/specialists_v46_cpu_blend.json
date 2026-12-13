@@ -1,0 +1,361 @@
+{
+  "experiment": "specialists_v46_cpu_blend",
+  "purpose": "Independent CPU comparison, no production change",
+  "selection": {
+    "primary": "routed",
+    "control": "equal_mean",
+    "method": "Apply each original branch threshold mapping to 0.5. Use the weighted seen score, v4.6 rewrite score and the Specialists anomaly score for above-median surprisal (v4.6 otherwise). Take maximum. Control averages the two final scores.",
+    "selected_from": "Grouped out-of-fold validation predictions only. No Qwen or Phi in search. Accuracy >= 98%, FPR <= 5%.",
+    "validation_rows": 4437,
+    "validation_sha256": "6cfc10b1b85a15ea783e2bc8de4631aea4bd6ceaf2676ee80517053a11e771f2",
+    "specialists_seen_weight": 0.25,
+    "validation_median_neg_ll": 2.785200834274292,
+    "decision_threshold": 0.5,
+    "routed_validation": {
+      "seen_accuracy": 0.9801712,
+      "seen_fpr": 0.0293856,
+      "cf_recall": 0.8949504,
+      "rewrite_recall": 0.8810505,
+      "llama31_recall": 0.7080537,
+      "lower_fluency_group_recall": 0.9007982
+    },
+    "equal_mean_validation": {
+      "seen_accuracy": 0.9783686,
+      "seen_fpr": 0.0347284,
+      "cf_recall": 0.8890893,
+      "rewrite_recall": 0.8743563,
+      "llama31_recall": 0.704698,
+      "lower_fluency_group_recall": 0.8950969
+    }
+  },
+  "test_protocol": "VI CPU float32, 6750/6750 rows. Six unchanged English/TOEFL gates reused from both concordant full reports, matching model and benchmark hashes.",
+  "benchmark_sha256": {
+    "english_v2_test": "9ac2784cc3ffc457742f422fe75c6f0f2403acdad8fcd22ff465078a2354c939",
+    "vietnamese_v3_test": "73de1b25832e377eb5350f3dea319b3312e4303afaf57303146d6e6e5661ed9d",
+    "toefl_dataset": "d020cb1fea06e4db9aaff142103e2b34411fb35bed7ef2ff1b8876d84b687718",
+    "en_test_holdout_qwen25": "dc3639a8c4cf49e0c08a4eb8f2fca43c7488194791c9026a1565b6d7e91072d9",
+    "en_test_holdout_phi35": "0511418dfbf9e8d454c80b282f87b3dbc638c7f29be37aec31091e9078aaae71",
+    "vi_test_holdout_qwen25": "ca282f2a61c3fad6d51cc875ab14c8a7a59778e66ee3f38a9c5121a02057c6a9",
+    "vi_test_holdout_phi35": "11cc9d3c2bfe8ad17ad1bd5377f14c2cc8306755fcee2fbf330ea70267988637"
+  },
+  "gate_thresholds": {
+    "en_base_accuracy": 0.95,
+    "en_base_fpr": 0.05,
+    "vi_base_accuracy": 0.98,
+    "vi_base_fpr": 0.05,
+    "toefl_accuracy": 0.84,
+    "unseen_s1_recall": 0.84,
+    "unseen_s2_recall": 0.84,
+    "unseen_s2_balanced_acc": 0.84
+  },
+  "source_gate_sha256": {
+    "vi_grouped_opt/specialists_full_unseen_gate.json": "f6806f0cc802466ce29facf7f11575bbc07fc923d4f1bea12d33933668c13b0a",
+    "v46_full_unseen_gate.json": "37dcdb9893bb381d6d5383d1f3682466f3da187b4beb1eebe5e5010742448b12"
+  },
+  "vi_model_sha256": [
+    "8bb7a0d9fc254a92d8136770abca9fb4ee141594a5c0c69287940c304709824c",
+    "ee9c744d4c799108da324cbd4a4d498de3cd9b9872a8d0902e03d2eafcf73810"
+  ],
+  "cpu_features_sha256": {
+    "phobert": "03864bd7cd82ca68419de8cc88cf427f09ceceb9fb28c2cfaacd62339714abab",
+    "phobert_v3": "91ed68b00b64d03569d4a0fd06ade2181a57231072b38053c511a720d4ccbe33",
+    "xlmr": "e2e1d46124a0d30603a8d7fad2fa7ebb5fbd6ea18ccda60699f0ad7a3a730db7",
+    "zs": "d7702fa1990f5f9872417c1f0ee2e8a1bfef45dba05c6c6650c8c6e4fa65f2c8"
+  },
+  "results": {
+    "routed": {
+      "all_gates_passed": false,
+      "passed": 10,
+      "gates": {
+        "en_base": {
+          "passed": true,
+          "criteria": "Acc >= 95.00% & FPR <= 5.00%",
+          "accuracy": 0.956667,
+          "fpr": 0.016667
+        },
+        "toefl_zero_shot": {
+          "passed": true,
+          "criteria": "Acc >= 84.00%",
+          "accuracy": 0.968254
+        },
+        "en_qwen25_s1_paraphrase": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00%",
+          "recall": 0.998333,
+          "balanced_accuracy": 0.990833
+        },
+        "en_qwen25_s2_rewrite": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+          "recall": 0.926667,
+          "balanced_accuracy": 0.955
+        },
+        "en_phi35_s1_paraphrase": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00%",
+          "recall": 0.998333,
+          "balanced_accuracy": 0.990833
+        },
+        "en_phi35_s2_rewrite": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+          "recall": 0.986667,
+          "balanced_accuracy": 0.985
+        },
+        "vi_base": {
+          "accuracy": 0.980444,
+          "fpr": 0.030195,
+          "passed": true
+        },
+        "vi_qwen25_s1_paraphrase": {
+          "recall": 0.992883,
+          "balanced_accuracy": 0.981344,
+          "passed": true
+        },
+        "vi_qwen25_s2_rewrite": {
+          "recall": 0.849911,
+          "balanced_accuracy": 0.909858,
+          "passed": true
+        },
+        "vi_phi35_s1_paraphrase": {
+          "recall": 0.903025,
+          "balanced_accuracy": 0.936415,
+          "passed": true
+        },
+        "vi_phi35_s2_rewrite": {
+          "recall": 0.832149,
+          "balanced_accuracy": 0.900977,
+          "passed": false
+        }
+      },
+      "vietnamese_metrics": {
+        "vi_base": {
+          "n_samples": 2250,
+          "n_human": 1126,
+          "n_ai": 1124,
+          "threshold": 0.5,
+          "accuracy": 0.980444,
+          "balanced_accuracy": 0.980454,
+          "precision": 0.970383,
+          "recall": 0.991103,
+          "f1": 0.980634,
+          "auc": 0.998336,
+          "fpr": 0.030195,
+          "fnr": 0.008897,
+          "tp": 1114,
+          "fp": 34,
+          "tn": 1092,
+          "fn": 10,
+          "mean_prob_human": 0.124437,
+          "mean_prob_ai": 0.968479
+        },
+        "vi_qwen25_s1_paraphrase": {
+          "n": 1124,
+          "tp": 1116,
+          "fn": 8,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.999005
+        },
+        "vi_qwen25_s2_rewrite": {
+          "n": 1126,
+          "tp": 957,
+          "fn": 169,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.972961
+        },
+        "vi_phi35_s1_paraphrase": {
+          "n": 1124,
+          "tp": 1015,
+          "fn": 109,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.990144
+        },
+        "vi_phi35_s2_rewrite": {
+          "n": 1126,
+          "tp": 937,
+          "fn": 189,
+          "needed_for_84": 9,
+          "auc_vs_human": 0.979234
+        }
+      },
+      "top_error_domains": {
+        "vi_base": {
+          "CongNghe_KhoaHoc": 13,
+          "HocThuat_BachKhoa": 6,
+          "HocThuat_Web_Pre2020": 4
+        },
+        "vi_qwen25_s1": {
+          "AI_Alpaca_DaDang": 2,
+          "AI_TieuLuan_TongHop": 2,
+          "AI_HoiThoai_TuNhien": 2
+        },
+        "vi_qwen25_s2": {
+          "HocThuat_BachKhoa": 32,
+          "BaoChi_TruyenThong": 27,
+          "CongNghe_KhoaHoc": 26
+        },
+        "vi_phi35_s1": {
+          "AI_TieuLuan_TongHop": 25,
+          "AI_VanHoc_Truyen": 20,
+          "AI_Frontier_2025": 18
+        },
+        "vi_phi35_s2": {
+          "HocThuat_BachKhoa": 35,
+          "CongNghe_KhoaHoc": 31,
+          "VanTho_TruyenThong": 20
+        }
+      }
+    },
+    "equal_mean": {
+      "all_gates_passed": false,
+      "passed": 10,
+      "gates": {
+        "en_base": {
+          "passed": true,
+          "criteria": "Acc >= 95.00% & FPR <= 5.00%",
+          "accuracy": 0.956667,
+          "fpr": 0.016667
+        },
+        "toefl_zero_shot": {
+          "passed": true,
+          "criteria": "Acc >= 84.00%",
+          "accuracy": 0.968254
+        },
+        "en_qwen25_s1_paraphrase": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00%",
+          "recall": 0.998333,
+          "balanced_accuracy": 0.990833
+        },
+        "en_qwen25_s2_rewrite": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+          "recall": 0.926667,
+          "balanced_accuracy": 0.955
+        },
+        "en_phi35_s1_paraphrase": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00%",
+          "recall": 0.998333,
+          "balanced_accuracy": 0.990833
+        },
+        "en_phi35_s2_rewrite": {
+          "passed": true,
+          "status": "EVALUATED",
+          "criteria": "Recall >= 84.00% & Balanced Acc >= 84.00%",
+          "recall": 0.986667,
+          "balanced_accuracy": 0.985
+        },
+        "vi_base": {
+          "accuracy": 0.981333,
+          "fpr": 0.029307,
+          "passed": true
+        },
+        "vi_qwen25_s1_paraphrase": {
+          "recall": 0.994662,
+          "balanced_accuracy": 0.982677,
+          "passed": true
+        },
+        "vi_qwen25_s2_rewrite": {
+          "recall": 0.841918,
+          "balanced_accuracy": 0.906306,
+          "passed": true
+        },
+        "vi_phi35_s1_paraphrase": {
+          "recall": 0.919039,
+          "balanced_accuracy": 0.944866,
+          "passed": true
+        },
+        "vi_phi35_s2_rewrite": {
+          "recall": 0.830373,
+          "balanced_accuracy": 0.900533,
+          "passed": false
+        }
+      },
+      "vietnamese_metrics": {
+        "vi_base": {
+          "n_samples": 2250,
+          "n_human": 1126,
+          "n_ai": 1124,
+          "threshold": 0.5,
+          "accuracy": 0.981333,
+          "balanced_accuracy": 0.981343,
+          "precision": 0.971254,
+          "recall": 0.991993,
+          "f1": 0.981514,
+          "auc": 0.998571,
+          "fpr": 0.029307,
+          "fnr": 0.008007,
+          "tp": 1115,
+          "fp": 33,
+          "tn": 1093,
+          "fn": 9,
+          "mean_prob_human": 0.112642,
+          "mean_prob_ai": 0.973911
+        },
+        "vi_qwen25_s1_paraphrase": {
+          "n": 1124,
+          "tp": 1118,
+          "fn": 6,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.998952
+        },
+        "vi_qwen25_s2_rewrite": {
+          "n": 1126,
+          "tp": 948,
+          "fn": 178,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.972232
+        },
+        "vi_phi35_s1_paraphrase": {
+          "n": 1124,
+          "tp": 1033,
+          "fn": 91,
+          "needed_for_84": 0,
+          "auc_vs_human": 0.990839
+        },
+        "vi_phi35_s2_rewrite": {
+          "n": 1126,
+          "tp": 935,
+          "fn": 191,
+          "needed_for_84": 11,
+          "auc_vs_human": 0.978015
+        }
+      },
+      "top_error_domains": {
+        "vi_base": {
+          "CongNghe_KhoaHoc": 12,
+          "HocThuat_BachKhoa": 6,
+          "HocThuat_Web_Pre2020": 4
+        },
+        "vi_qwen25_s1": {
+          "AI_Alpaca_DaDang": 2,
+          "AI_TieuLuan_TongHop": 2,
+          "AI_HocThuat_GiaiThich": 1
+        },
+        "vi_qwen25_s2": {
+          "HocThuat_BachKhoa": 33,
+          "BaoChi_TruyenThong": 27,
+          "CongNghe_KhoaHoc": 27
+        },
+        "vi_phi35_s1": {
+          "AI_TieuLuan_TongHop": 20,
+          "AI_VanHoc_Truyen": 20,
+          "AI_Frontier_2025": 15
+        },
+        "vi_phi35_s2": {
+          "HocThuat_BachKhoa": 35,
+          "CongNghe_KhoaHoc": 33,
+          "VanTho_TruyenThong": 21
+        }
+      }
+    }
+  }
+}
