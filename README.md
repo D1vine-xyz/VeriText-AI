@@ -1,9 +1,33 @@
-# VeriText AI — Hệ Thống Thẩm Định Văn Bản AI Song Ngữ & Liêm Chính Học Thuật (Ensemble PLMs & PhoBERT)
+# VeriText AI — Thẩm định văn bản AI song ngữ và liêm chính học thuật
 
-Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **OCR Ngoại tuyến Song ngữ**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Bản đồ Chương/Mục & So sánh 2 Phiên bản (Version Diff)**, **Chấm bài lớp học hàng loạt (`.ZIP` -> Trùng lặp chéo $\ge 75\%$ -> Excel 3 sheet)**, **Biên bản PDF ký số `HMAC-SHA256` & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền 3 tầng Khách / Sinh viên / Giảng viên (JWT + Bcrypt + OTP + Google OAuth 2.0)**:
+Đồ án Chuyên ngành Kỹ thuật Phần mềm (**Chủ đề 6**) nghiên cứu và xây dựng nền tảng **VeriText AI** phát hiện văn bản do các Mô hình Ngôn ngữ Lớn (LLMs như ChatGPT, Gemini, Claude, Gemma) tạo ra, tích hợp **Định tuyến Ngôn ngữ Thông minh (Dynamic Language Router)**, **OCR Ngoại tuyến Song ngữ**, **Pháp y Văn bản chống qua mặt (Anti-Bypass)**, **Giải thích Ngôn ngữ học (Explainable AI - XAI)**, **Bản đồ Chương/Mục & So sánh 2 Phiên bản (Version Diff)**, **Chấm bài lớp học hàng loạt (`.ZIP` -> Trùng lặp chéo $\ge 75\%$ -> Excel 3 sheet)**, **Biên bản PDF ký số `HMAC-SHA256` & QR Code**, cùng CSDL **Microsoft SQL Server 2022 (`VeriTextAI`)** và **Phân quyền 3 tầng Khách / Sinh viên / Giảng viên (JWT + Bcrypt + OTP + Google OAuth 2.0)**.
 
-- **Tuyến Tiếng Anh (`en` — Đa miền v2, 12.000 mẫu):** Học kết hợp (**Ensemble Learning**) từ 3 mô hình tiền huấn luyện **BERT**, **RoBERTa** và **Longformer (1024 tokens)** trên tập dữ liệu đa miền `english_v2_*.csv` (`12.000` mẫu cân bằng 50/50 gồm Tin tức + Bài luận sinh viên DAIGT + Học thuật HC3 + Humanized AI), kết hợp hiệu chuẩn xác suất **Post-hoc Temperature Scaling** và **Stacking Meta-Classifier** — đạt **Accuracy `95.08%`**, **Precision `93.98%`**, **Recall `96.33%`**, **F1-Score `95.14%`**, **AUC-ROC `98.60%`** trên tập Test đa miền; nâng khả năng tổng quát hóa **Zero-Shot ngoại miền TOEFL** (`252` bài luận, `th = 0.5`) từ `64.68%` lên **`83.33%` Accuracy**, **`100.00%` Recall**, **`85.71%` F1-Score**, **`96.82%` AUC-ROC**.
-- **Tuyến Tiếng Việt (`vi` — Tiền ChatGPT v3.1, 15.000 mẫu):** Mô hình chuyên biệt **PhoBERT base v2** (`vinai/phobert-base-v2`) kết hợp tách từ **PyVi**, Label Smoothing và Temperature Scaling huấn luyện trên tập dữ liệu **`vietnamese_v3_*.csv` (15.000 mẫu chuẩn Tiền ChatGPT $\le 2022$, 22 phân nhóm**: Báo chí, Học thuật/Bách khoa, Blog tự thuật ngôi thứ nhất `C4-vi <= 2020`, Kỹ thuật CNTT thực tế, Học thuật `.edu.vn`, Giáo dục, Pháp luật $\le 2022$, Sách tri thức, Văn học kinh điển, Truyện ngắn, Thơ ca đối trọng Multi-LLM AI Frontier 2025, AI Paraphrase & Humanized AI) — đạt **Accuracy `98.58%`**, **Precision `97.89%`**, **Recall `99.29%`**, **F1-Score `98.59%`**, **ROC-AUC `0.9989`** (`ECE = 0.0167`).
+- **Tiếng Anh** dùng BERT, RoBERTa và Longformer kết hợp đặc trưng GPT-2 qua bộ phân loại xếp chồng.
+- **Tiếng Việt** dùng PhoBERT, PhoBERT đối chiếu, XLM-R và GPT-2 tiếng Việt. Bộ kết hợp `specialists` và `v4.6` chấm cả văn bản lẫn từng câu.
+
+## Kết quả v4 trên bộ kiểm định song ngữ
+
+**11/11 cổng đạt ở v4** so với **5/11 ở v3** trên cùng bộ kiểm định. Giữ nguyên mốc 84,00% cho S2. Đối chiếu [báo cáo v3](backend/output/v3_baseline_full_dual_unseen_gate.json) và [báo cáo v4 FP16](backend/output/v4_final_full_dual_unseen_gate.json).
+
+| Cổng | Chỉ số | v3 | v4 | Yêu cầu |
+|---|---|---:|---:|---:|
+| EN gốc | Accuracy / FPR | 95,00% / 6,33% | 95,67% / 1,67% | ≥ 95,00% / ≤ 5,00% |
+| VI gốc | Accuracy / FPR | 98,31% / 2,58% | 98,04% / 3,02% | ≥ 98,00% / ≤ 5,00% |
+| TOEFL | Accuracy | 83,33% | 96,83% | ≥ 84,00% |
+| EN Qwen2.5 S1 | Recall | 99,50% | 99,83% | ≥ 84,00% |
+| EN Qwen2.5 S2 | Recall / BA | 84,17% / 88,92% | 93,00% / 95,67% | ≥ 84,00% / ≥ 84,00% |
+| EN Phi-3.5 S1 | Recall | 97,50% | 99,83% | ≥ 84,00% |
+| EN Phi-3.5 S2 | Recall / BA | 83,67% / 88,67% | 98,67% / 98,50% | ≥ 84,00% / ≥ 84,00% |
+| VI Qwen2.5 S1 | Recall | 98,31% | 99,29% | ≥ 84,00% |
+| VI Qwen2.5 S2 | Recall / BA | 46,63% / 72,02% | 84,90% / 90,94% | ≥ 84,00% / ≥ 84,00% |
+| VI Phi-3.5 S1 | Recall | 62,19% | 91,81% | ≥ 84,00% |
+| VI Phi-3.5 S2 | Recall / BA | 24,42% / 60,92% | 84,64% / 90,81% | ≥ 84,00% / ≥ 84,00% |
+
+S1 là AI diễn đạt lại văn bản AI. S2 là AI viết lại văn bản người. BA là độ chính xác cân bằng. FPR là tỷ lệ bài của người bị gắn nhãn AI. Accuracy trên tập VI gốc giảm từ 98,31% xuống 98,04%. FPR tăng từ 2,58% lên 3,02%.
+
+Các văn bản Qwen2.5 và Phi-3.5 được tách khỏi dữ liệu huấn luyện và hiệu chuẩn. Nhóm đã xem kết quả trên bộ này qua nhiều vòng phát triển nên cần một tập mới để đánh giá độc lập. Xem [nhật ký thí nghiệm](docs/EXPERIMENT_LOG.md) để đối chiếu lượt CPU, kết quả FP16 và các mẫu có cờ lỗi khi sinh dữ liệu.
+
+Các mô hình nằm trên RAM và lần lượt chuyển lên GPU khi cần. Trên RTX 3050 Laptop, [phép đo FP16](backend/output/v4_runtime_fp16.json) ghi nhận đỉnh toàn GPU 1,80 GB, tăng 1,34 GB so với nền. Giới hạn là 2,50 GB. [Kiểm thử](backend/output/v4_phase6_qa.json) đạt 68/68 bài cho mô hình và 38/38 bài cho hệ thống trên bộ v4 trong `backend/output/`.
 
 ---
 
@@ -47,7 +71,10 @@ DoAn/
 ├── backend/                           # Tầng Dịch vụ Máy chủ, Pháp y Văn bản & Lõi AI (Server & AI Pipeline)
 │   ├── api.py                         # RESTful API FastAPI (Non-blocking Threadpool, 3-Tier RBAC, Security Headers, HMAC Verify)
 │   ├── run_server.py                  # Script khởi động server & tự động mở trình duyệt (http://localhost:8000)
-│   ├── inference.py                   # Lõi suy luận Song ngữ + CUDA FP16 (~1.13 GB VRAM) + Sliding-Window + Temp Scaling
+│   ├── inference.py                   # Suy luận song ngữ và phân tích từng câu
+│   ├── hybrid_runtime.py              # Chuyển lần lượt từng mô hình lên GPU
+│   ├── vi_blend.py                    # Kết hợp specialists và v4.6
+│   ├── verify_v4_runtime.py           # Đo VRAM khi suy luận FP16
 │   ├── ocr_engine.py                  # OCR Ngoại tuyến Song ngữ Anh-Việt (PyMuPDF + EasyOCR) cho Ảnh & PDF Scan
 │   ├── text_forensics.py              # Anti-Bypass, Bộ lọc học thuật, XAI, Whitelist, Bản đồ Chương/Mục, Đọc hiểu, Version Diff
 │   ├── batch_processor.py             # Giải nén .ZIP an toàn (chống Zip Slip/Bomb), Trùng lặp chéo >=75% & Xuất Excel/CSV
@@ -55,7 +82,7 @@ DoAn/
 │   ├── database.py                    # Quản trị CSDL Microsoft SQL Server 2022 (VeriTextAI), Index tối ưu & HMAC-SHA256
 │   ├── file_parser.py                 # Trích xuất đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf, ảnh OCR)
 │   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN + Lời phê GV + QR Code + XAI)
-│   ├── models.py                      # Kiến trúc PyTorch cho BERT, RoBERTa, Longformer (1024), PhoBERT v2
+│   ├── models.py                      # BERT, RoBERTa, Longformer, PhoBERT và XLM-R
 │   ├── test_forensics.py              # 10 Unit tests cho Anti-Bypass, Lọc học thuật, XAI, Whitelist, Chương/Mục & Version Diff
 │   ├── test_batch.py                  # 5 Unit tests cho .ZIP, bảng .DOCX, OCR ảnh/PDF scan, Trùng lặp chéo & Xuất Excel/CSV
 │   ├── test_api.py                    # 23 Integration tests E2E (Song ngữ, OCR, QR Verify, OTP, Diff, Similarity & RBAC Phương án 2)
@@ -94,6 +121,9 @@ pip install -r backend/requirements.txt
 ```
 
 ### 2. Khởi chạy Hệ thống (Backend API + Web Dashboard)
+
+Để chạy v4, đặt đầy đủ bộ trọng số, tokenizer và các tệp `joblib` tương ứng trong `backend/output/`. Máy cần có sẵn mô hình GPT-2 của hai ngôn ngữ và cấu hình của các mô hình phân loại. Danh mục và mã SHA-256 nằm trong `artifact_sha256` và `reference_sha256` của [báo cáo v4](backend/output/v4_final_full_dual_unseen_gate.json). Các checkpoint và hai tệp Hybrid lớn được lưu cục bộ ngoài Git.
+
 ```powershell
 # Cách 1: Nhấp đúp hoặc chạy file batch ở thư mục gốc
 .\start_server.bat
@@ -104,7 +134,7 @@ pip install -r backend/requirements.txt
 - **Trang Giới thiệu (Showcase Editorial Minimal):** `http://localhost:8000/`
 - **Trạm Làm Việc (Web Workspace Dashboard SPA):** `http://localhost:8000/workspace`
 - **Tài liệu Swagger UI:** `http://localhost:8000/docs`
-- **Tăng tốc Phần cứng:** PyTorch CUDA 12.6 (`torch 2.14.1+cu126`, FP16 Mixed Precision ~`1.13 GB` VRAM trên NVIDIA GeForce RTX 3050 Laptop GPU, tự fallback CPU).
+- PyTorch dùng FP16 khi có CUDA và chuyển sang CPU khi thiếu GPU. API giữ ngưỡng mặc định 0,5. Điểm EN được ánh xạ đơn điệu để ngưỡng gốc 0,66 tương ứng với 0,5. VI dùng trực tiếp ngưỡng 0,5.
 - **Tài khoản Demo tích hợp sẵn:**
   - **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền chấm lớp `.ZIP`, trùng lặp chéo, phê duyệt in PDF, xem toàn bộ lịch sử)*
   - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra, Student Coach, so sánh 2 bản nháp, cô lập lịch sử cá nhân theo RBAC)*
@@ -142,7 +172,7 @@ kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
 
 ---
 
-## Thống Kê Tập Dữ Liệu Huấn Luyện & Kiểm Thử (Bản Nâng Cấp Mới Nhất)
+## Các tập dữ liệu gốc dùng để đối chiếu
 
 | Bộ dữ liệu | Tổng số mẫu | Phân chia Train / Val / Test | Tỷ lệ Nhãn | Đặc tả & Mục đích sử dụng |
 | :--- | :---: | :---: | :---: | :--- |
@@ -153,7 +183,9 @@ kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
 
 ---
 
-## Kết Quả Thực Nghiệm Hệ Thống Mô Hình Song Ngữ
+## Lịch sử thí nghiệm trước v4
+
+Các bảng dưới đây giữ số liệu từng đợt huấn luyện cũ. Bảng v4 ở đầu trang so sánh hai phiên bản bằng cùng quy trình kiểm định.
 
 ### 1. Tuyến Tiếng Anh Đa Miền (`english_v2` — 12.000 mẫu & Ngoại miền `TOEFL` — 252 bài luận)
 
@@ -179,7 +211,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 | Phiên bản Tuyến Tiếng Việt | Quy mô & Đa dạng Thể loại | Test Accuracy | Precision | Recall | F1-Score | ROC-AUC | Ghi chú cải tiến |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | *Giai đoạn 2 (`PhoBERT 8K Pre-2022`)* | 8,000 mẫu (12 thể loại) | 99.08% | 98.52% | 99.67% | 99.09% | 0.9991 | Tăng `+22.9%` đa thể loại so với bản 5K đời đầu |
-| **Hiện hành (`PhoBERT v3.1 Pre-2022`)** | **15,000 mẫu (22 phân nhóm)** | **98.58%** | **97.89%** | **99.29%** | **98.59%** | **0.9989** | Bổ sung Blog tự thuật `C4-vi <=2020` (`96.67%`), CNTT thực tế (`96.00%`), Pháp luật/Giáo dục/Báo chí (`100%`), AI Humanized (`100%`), AI Paraphrase (`97.56%`); sai số hiệu chuẩn cực thấp `ECE = 0.0167` |
+| **Giai đoạn 3 (`PhoBERT v3.1 Pre-2022`)** | **15,000 mẫu (22 phân nhóm)** | **98.58%** | **97.89%** | **99.29%** | **98.59%** | **0.9989** | Bổ sung Blog tự thuật `C4-vi <=2020` (`96.67%`), CNTT thực tế (`96.00%`), Pháp luật/Giáo dục/Báo chí (`100%`), AI Humanized (`100%`), AI Paraphrase (`97.56%`); sai số hiệu chuẩn cực thấp `ECE = 0.0167` |
 
 ---
 
@@ -187,7 +219,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 ### 1. Cơ Chế Cửa Sổ Trượt Đa Đoạn (`Sliding-Window Multi-Chunk Aggregation`)
 - Tự động chia các bài tiểu luận / khóa luận dài vượt ngưỡng ngữ cảnh (`> 256` tokens với PhoBERT hoặc `> 1024` tokens với Longformer) thành các đoạn chồng lấp thông minh.
-- Hợp nhất theo công thức **65% Trung bình trọng số độ dài + 35% Đỉnh cục bộ (Peak Hotspot)** để phát hiện chính xác thủ thuật trộn *"Mở bài tự viết + Thân bài dán AI"*.
+- Mỗi mô hình chấm các đoạn theo giới hạn ngữ cảnh riêng. Bộ phân loại cuối kết hợp điểm của các mô hình với đặc trưng ngôn ngữ để chấm toàn bài.
 - Tự động bảo vệ các tiêu đề mục ngắn ($\le 4$ từ như `1. Mở đầu`, `Kết luận:`) ở trạng thái trung tính, tránh báo động giả.
 
 ### 2. Pháp Y Văn Bản (`Anti-Bypass`), Bộ Lọc Học Thuật, XAI & Công Cụ Đối Chiếu Chuyên Sâu
