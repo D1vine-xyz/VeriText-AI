@@ -5,7 +5,7 @@ Module Suy Luận & Phân Tích Diễn Giải Văn Bản AI (Inference Engine) -
 Tính năng chính:
 1. Dynamic Language Routing:
    - Tự động nhận diện Tiếng Việt ('vi') bằng tập ký tự dấu đặc trưng kết hợp fallback langdetect (< 0.05ms).
-   - Tuyến Tiếng Việt ('vi'): Sử dụng mô hình tiền huấn luyện chuyên biệt PhoBERT (vinai/phobert-base-v2) kết hợp tách từ pyvi.
+   - Tuyến Tiếng Việt ('vi'): PhoBERT, XLM-R và GPT-2 tiếng Việt khi có gói v4.
    - Tuyến Tiếng Anh ('en'): Sử dụng bộ ba Ensemble PLMs (BERT, RoBERTa, Longformer 1024 tokens) với Weighted Soft Voting và Stacking Meta-Learner.
 2. Phân tích diễn giải cấp câu (Sentence-Level Explainability / AI Hotspot Detection):
    - Bóc tách văn bản thành từng câu độc lập.
@@ -128,6 +128,22 @@ class AITextDetector:
         if self.device.type == "cpu":
             num_threads = min(os.cpu_count() or 4, 8)
             torch.set_num_threads(num_threads)
+
+        self._hybrid = None
+        if all((load_bert, load_roberta, load_longformer, load_phobert)) and any(
+            os.path.isfile(os.path.join(self.models_dir, f"{lang}_hybrid_stacking_v4.joblib"))
+            for lang in ("en", "vi")
+        ):
+            from hybrid_runtime import HybridRuntime
+            runtime = HybridRuntime(self.models_dir, self.device, self.use_fp16)
+            for key in ("bert", "roberta", "longformer", "phobert"):
+                setattr(self, "model_" + key, runtime.models[key])
+                setattr(self, "tokenizer_" + key, runtime.tokenizers[key])
+            self.weights = np.array([runtime.weights[k] for k in ("bert", "roberta", "longformer")])
+            self.meta_classifier, _, self.en_temperatures, _ = runtime.pipelines["en"]
+            self.phobert_temperature = runtime.pipelines["vi"][2]["phobert"]
+            self._hybrid = runtime
+            return
 
         print("=" * 70)
         print("  KHỞI TẠO BỘ SUY LUẬN AI TEXT DETECTOR (SONG NGỮ EN / VI)")
@@ -557,6 +573,28 @@ class AITextDetector:
 
         t0 = time.time()
         batch_text = [text]
+        if self._hybrid is not None:
+            lang = "vi" if lang == "vi" else "en"
+            prob, stats, breakdown = self._hybrid.describe(text, lang)
+            ai = prob >= threshold
+            confidence, level = self._compute_confidence(prob, threshold, is_vi=lang == "vi")
+            result = {
+                "label": "AI-generated" if ai else "Human-written",
+                "label_vi": "Do AI sinh (ChatGPT/LLM)" if ai else "Do người viết (Human)",
+                "ai_probability": round(prob, 4),
+                "human_probability": round(1 - prob, 4),
+                "ai_percentage": f"{prob * 100:.2f}%",
+                "confidence": confidence, "confidence_level": level,
+                "threshold_used": threshold, "language": lang,
+                "language_label": "Tiếng Việt 🇻🇳" if lang == "vi" else "Tiếng Anh 🇬🇧",
+                "detected_model": ("PhoBERT + XLM-R + GPT-2 VI (Hybrid v4)" if lang == "vi"
+                                   else "BERT + RoBERTa + Longformer + GPT-2 (Hybrid v4)"),
+                "text_stats": stats,
+                "inference_time_ms": round((time.time() - t0) * 1000, 2),
+            }
+            if detailed:
+                result["model_breakdown"] = breakdown
+            return result
 
         # ======================================================================
         # NHÁNH TIẾNG VIỆT (PHOBERT + SLIDING-WINDOW MULTI-CHUNK AGGREGATION)
@@ -792,6 +830,11 @@ class AITextDetector:
 
         eval_sentences = sentences[:max_sentences]
         lang = force_language.strip().lower() if force_language else detect_language(text)
+        if self._hybrid is not None:
+            if not eval_sentences or not text.strip():
+                return []
+            probs = self._hybrid.score(eval_sentences, "vi" if lang == "vi" else "en")[0]
+            return self._format_sentence_results(eval_sentences, probs, threshold=threshold)
 
         # 1. Nếu là Tiếng Việt và PhoBERT đã nạp
         if lang == "vi" and self.model_phobert is not None and self.tokenizer_phobert is not None:
