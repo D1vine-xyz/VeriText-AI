@@ -498,6 +498,7 @@ def run_single_model_on_texts(
     max_chunks: int = 12,
     segment_pyvi: bool = False,
     desc: str = "",
+    capture: Optional[Dict[str, Any]] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Chạy suy luận batch tối ưu cho 1 mô hình duy nhất trên toàn bộ danh sách văn bản.
@@ -555,6 +556,8 @@ def run_single_model_on_texts(
     autocast_ctx = (lambda: torch.amp.autocast("cuda", enabled=True)) if use_fp16 else nullcontext
     chunk_probs_ordered = np.empty(n_chunks, dtype=np.float64)
     chunk_logits_ordered = np.empty(n_chunks, dtype=np.float64)
+    raw = np.empty(n_chunks, dtype=np.float32) if capture is not None else None
+    token_count = 0
 
     t0 = time.time()
     for start in range(0, n_chunks, batch_size):
@@ -582,6 +585,9 @@ def run_single_model_on_texts(
 
             with autocast_ctx():
                 logits = model(**kwargs)
+            if raw is not None:
+                raw[start:end] = logits.float().cpu().numpy().reshape(-1)
+                token_count += int(encoded_cpu["attention_mask"].sum()) - 2 * len(batch_txt)
             scaled = (logits.float() / safe_temp).cpu().numpy().reshape(-1)
             if len(scaled) != len(batch_txt) or not np.isfinite(scaled).all():
                 raise ValueError(f"{desc}: số logit sai hoặc logit có NaN/Inf tại batch {start}.")
@@ -600,6 +606,14 @@ def run_single_model_on_texts(
     else:
         chunk_probs = chunk_probs_ordered
         chunk_logits = chunk_logits_ordered
+
+    if capture is not None:
+        from train_vi_features import ChunkLogits
+        weights = np.asarray([w for _, _, row in doc_ranges for w in row], dtype=np.int64)
+        offsets = np.asarray([0] + [end for _, end, _ in doc_ranges], dtype=np.int64)
+        parts = ChunkLogits(raw if order is None else raw[np.argsort(order)], offsets, weights)
+        parts.validate(n_docs)
+        capture.update(parts=parts, token_count=token_count)
 
     # 3. Hợp nhất về mức tài liệu
     doc_probs = np.empty(n_docs, dtype=np.float64)
@@ -894,11 +908,21 @@ def _predict_hybrid(
     device: torch.device,
     use_fp16: bool,
     batch_size: int,
+    chunks=None,
+    features=None,
 ) -> np.ndarray:
     names = meta["feature_names"]
-    zs, zs_names, status = extract_zeroshot_features_safe(texts, lang, device, use_fp16, batch_size)
+    if features is None:
+        zs, zs_names, status = extract_zeroshot_features_safe(texts, lang, device, use_fp16, batch_size)
+    else:
+        zs, zs_names = features
+        status = "ok"
     if status != "ok":
         raise RuntimeError(f"Zero-Shot {lang}: {status}")
+    if meta.get("version") == "v4_vi_blend":
+        if lang != "vi" or not chunks or names != pipe.feature_names:
+            raise ValueError("Thiếu logits thô hoặc sai cấu hình VI blend.")
+        return _predict_binary(pipe, pipe.matrix(texts, chunks, zs, zs_names))
     en_zs, en_zs_names = None, None
     if lang == "vi" and (meta.get("use_cross_lm") or any(f.startswith(("x_", "en_")) for f in names)):
         en_zs, en_zs_names, status = extract_zeroshot_features_safe(texts, "en", device, use_fp16, batch_size)
@@ -999,6 +1023,7 @@ def score_vietnamese_corpus(
         raise ValueError("Cổng v4 yêu cầu đặc trưng Zero-Shot.")
     pipe, meta, temps, source = _load_pipeline(models_dir, "vi", mode)
     outputs = {}
+    chunks = {}
     for name in ("phobert", "phobert_v3", "xlmr"):
         if name not in temps:
             continue
@@ -1007,17 +1032,21 @@ def score_vietnamese_corpus(
         backbone = "xlmr_vi" if is_xlmr else "phobert"
         tokenizer = _load_tokenizer_safe(models_dir, f"tokenizer_{backbone}", V4_BACKBONES[backbone], mode)
         model = _load_standard_plm("xlmr" if is_xlmr else "phobert", models_dir / checkpoint, device, use_fp16)
+        capture = {} if meta.get("version") == "v4_vi_blend" else None
         outputs[name] = run_single_model_on_texts(
             model=model, tokenizer=tokenizer, texts=unique_texts, device=device, use_fp16=use_fp16,
             max_length=512 if is_xlmr else 256, batch_size=batch_size, temperature=temps[name],
             chunk_words=320 if is_xlmr else 175, overlap_words=45 if is_xlmr else 30,
             max_chunks=16 if is_xlmr else 24, segment_pyvi=not is_xlmr, desc=f"VI-{name}",
+            capture=capture,
         )
+        if capture is not None:
+            chunks[name] = capture["parts"]
         del model, tokenizer
         _release_cuda_memory()
 
     if is_v4:
-        final_probs = _predict_hybrid("vi", unique_texts, outputs, pipe, meta, device, use_fp16, min(batch_size, 8))
+        final_probs = _predict_hybrid("vi", unique_texts, outputs, pipe, meta, device, use_fp16, min(batch_size, 8), chunks=chunks)
         strategy = f"dual_plm_hybrid_stacking_v4 ({source}, matched_feature_names)"
     else:
         final_probs = outputs["phobert"][0]
