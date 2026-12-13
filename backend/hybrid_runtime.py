@@ -109,7 +109,8 @@ class HybridRuntime:
         mean, peak = float(np.average(q, weights=ref.weights)), float(q.max())
         cnt = len(q)
         words = len(text.split())
-        coverage = "Full context" if cnt == 1 else f"Sliding window ({cnt})"
+        unit = "đoạn" if vi else "chunks"
+        coverage = "Full context" if cnt == 1 else f"Sliding-Window ({cnt} {unit})"
         info = dict(word_count=words, char_count=len(text), token_count=counts[primary],
                     chunk_count=cnt, context_coverage=coverage)
         probs = {key: float(value[0][0]) for key, value in outputs.items()}
