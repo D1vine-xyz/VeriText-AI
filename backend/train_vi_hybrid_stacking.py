@@ -73,6 +73,7 @@ from models import build_model
 from evaluate_full_unseen_gate import _split_into_sliding_chunks, build_hybrid_feature_matrix
 from train_vi_features import ChunkLogits, feature_manifest, load_features, save_features, validate_features
 from train_vi_safety import assert_split_isolation, get_counterfactual_mask, source_groups
+from train_vi_thresholds import MIN_FAMILY_RECALL, oof_rank, optimize_oof_thresholds
 from zero_shot_features import (
     CROSS_LM_ALL_FEATURE_NAMES,
     HUMAN_NORM_FEATURE_NAMES,
@@ -701,111 +702,8 @@ def optimize_threshold_under_fpr_constraint(
     max_fpr: float = 0.04,
     min_seen_acc: float = 0.98,
 ) -> Dict[str, Any]:
-    """
-    Tìm ngưỡng quyết định `optimal_threshold` trên OOF probabilities sao cho:
-      - Ràng buộc cứng: FPR trên Human gốc Val (`seen_human_mask`) <= `max_fpr`
-        (ưu tiên thêm thỏa `seen_accuracy >= min_seen_acc` để chống suy giảm VI Base).
-      - Mục tiêu tối ưu: Tối đa hóa `min_family_cf_recall` (họ CF yếu nhất như Falcon3 / Llama32)
-        kết hợp `mean_family_cf_recall` và `seen_f1` — ép Meta-Learner tổng quát đồng đều mọi họ LLM!
-    """
-    y_int = np.asarray(y_true, dtype=np.int64)
-    p_arr = np.asarray(probs, dtype=np.float64)
-    cf = np.asarray(cf_mask, dtype=bool)
-    seen = ~cf
-
-    seen_human = seen & (y_int == 0)
-    if not np.any(seen_human):
-        seen_human = y_int == 0
-
-    cf_ai = cf & (y_int == 1)
-    has_cf_ai = bool(np.any(cf_ai))
-    seen_ai = seen & (y_int == 1)
-
-    cf_families: List[str] = []
-    if family_tags is not None and has_cf_ai:
-        cf_families = sorted(set(str(t) for t in family_tags[cf_ai]))
-
-    grid = np.linspace(0.10, 0.90, 801)
-
-    best_strict: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
-    best_feasible: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
-    best_fallback: Optional[Tuple[Tuple[float, ...], Dict[str, Any]]] = None
-
-    for th in grid:
-        preds = (p_arr >= th).astype(np.int64)
-        seen_fpr = float(np.mean(preds[seen_human] == 1)) if np.any(seen_human) else 0.0
-
-        seen_y = y_int[seen] if np.any(seen) else y_int
-        seen_p = preds[seen] if np.any(seen) else preds
-        seen_acc = float(accuracy_score(seen_y, seen_p))
-        _, seen_rec, seen_f1, _ = precision_recall_fscore_support(seen_y, seen_p, average="binary", zero_division=0)
-
-        cf_recall = float(np.mean(preds[cf_ai] == 1)) if has_cf_ai else float(seen_rec)
-        fam_recalls: Dict[str, float] = {}
-        if cf_families and family_tags is not None:
-            for fam in cf_families:
-                fm = cf_ai & (family_tags == fam)
-                if np.any(fm):
-                    fam_recalls[fam] = float(np.mean(preds[fm] == 1))
-            min_fam_rec = float(min(fam_recalls.values())) if fam_recalls else cf_recall
-            mean_fam_rec = float(np.mean(list(fam_recalls.values()))) if fam_recalls else cf_recall
-        else:
-            min_fam_rec = cf_recall
-            mean_fam_rec = cf_recall
-
-        if np.any(cf):
-            _, _, cf_f1, _ = precision_recall_fscore_support(
-                y_int[cf], preds[cf], average="binary", zero_division=0
-            )
-            cf_acc = float(accuracy_score(y_int[cf], preds[cf]))
-        else:
-            cf_f1 = float(seen_f1)
-            cf_acc = seen_acc
-
-        seen_ai_rec = float(np.mean(preds[seen_ai] == 1)) if np.any(seen_ai) else float(seen_rec)
-        composite = 0.45 * min_fam_rec + 0.30 * mean_fam_rec + 0.25 * float(seen_f1)
-
-        stats = {
-            "threshold": round(float(th), 4),
-            "satisfies_fpr": bool(seen_fpr <= max_fpr + 1e-12),
-            "satisfies_seen_acc": bool(seen_acc >= min_seen_acc - 1e-12),
-            "seen_fpr": round(seen_fpr, 5),
-            "seen_accuracy": round(seen_acc, 5),
-            "seen_f1": round(float(seen_f1), 5),
-            "seen_ai_recall": round(seen_ai_rec, 5),
-            "cf_recall": round(cf_recall, 5),
-            "min_family_cf_recall": round(min_fam_rec, 5),
-            "mean_family_cf_recall": round(mean_fam_rec, 5),
-            "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recalls.items()},
-            "cf_f1": round(float(cf_f1), 5),
-            "cf_accuracy": round(cf_acc, 5),
-            "composite_score": round(composite, 5),
-        }
-
-        if seen_fpr <= max_fpr + 1e-12:
-            key = (
-                round(composite, 6),
-                round(min_fam_rec, 6),
-                round(seen_acc, 6),
-                -round(seen_fpr, 6),
-                -abs(float(th) - 0.5),
-            )
-            if best_feasible is None or key > best_feasible[0]:
-                best_feasible = (key, stats)
-            if seen_acc >= min_seen_acc - 1e-12:
-                if best_strict is None or key > best_strict[0]:
-                    best_strict = (key, stats)
-
-        fb_key = (-round(seen_fpr, 6), round(composite, 6), round(min_fam_rec, 6))
-        if best_fallback is None or fb_key > best_fallback[0]:
-            best_fallback = (fb_key, stats)
-
-    if best_strict is not None:
-        return best_strict[1]
-    if best_feasible is not None:
-        return best_feasible[1]
-    assert best_fallback is not None
-    return best_fallback[1]
+    """Tối ưu ngưỡng một nhánh theo cùng ràng buộc với các ứng viên đa nhánh."""
+    return optimize_oof_thresholds([probs], y_true, cf_mask, family_tags, max_fpr, min_seen_acc)
 
 
 def extract_model_importance(pipeline: Any, feature_names: List[str]) -> Dict[str, float]:
@@ -914,14 +812,59 @@ def select_and_train_meta_learner(
     candidates = build_candidate_pipelines(seed=seed)
     cv_summary: Dict[str, Any] = {}
 
-    best_name: Optional[str] = None
-    best_rank_key: Optional[Tuple[Any, ...]] = None
-    best_info: Dict[str, Any] = {}
+    ranks = {}
+
+    def _record_candidate(name, branches, **metadata):
+        stats = optimize_oof_thresholds(branches, y_int, cf_bool, family_tags, max_fpr, min_seen_acc)
+        thresholds = stats["branch_thresholds"]
+        threshold = stats["threshold"]
+        if len(branches) == 1:
+            probs = branches[0]
+        else:
+            probs = np.maximum.reduce([remap_prob_to_half(p, th) for p, th in zip(branches, thresholds)])
+            suffixes = ("a", "b") if len(branches) == 2 else ("a", "b1", "b2")
+            for suffix, th, fpr in zip(suffixes, thresholds, stats["branch_fpr"]):
+                metadata[f"branch_th_{suffix}"] = th
+                metadata[f"fpr_{suffix}_target"] = fpr
+
+        auc = float(roc_auc_score(y_int, probs))
+        status = "PASS" if stats["all_constraints_passed"] else "FAIL"
+        cv_summary[name] = {
+            **metadata,
+            "optimal_threshold": threshold,
+            "satisfies_fpr_constraint": stats["satisfies_fpr"],
+            "satisfies_seen_acc_constraint": stats["satisfies_seen_acc"],
+            "satisfies_min_family_cf_recall_constraint": stats["satisfies_family_recall"],
+            "all_constraints_passed": stats["all_constraints_passed"],
+            "validation_status": status,
+            "constraint_shortfall": stats["constraint_shortfall"],
+            "combinations": stats["combinations"],
+            "feasible_combinations": stats["feasible_combinations"],
+            "oof_all_auc": auc,
+            **{f"oof_{key}": stats[key] for key in (
+                "seen_fpr", "seen_accuracy", "seen_f1", "cf_recall", "min_family_cf_recall",
+                "mean_family_cf_recall", "per_family_cf_recall", "cf_f1", "composite_score",
+            )},
+            "oof_seen_metrics": compute_binary_metrics(y_int[~cf_bool], probs[~cf_bool], threshold),
+            "oof_cf_metrics": compute_binary_metrics(y_int[cf_bool], probs[cf_bool], threshold) if cf_bool.any() else None,
+        }
+        ranks[name] = oof_rank(stats, auc)
+        pf = stats["per_family_cf_recall"]
+        columns = " | ".join(
+            f"{pf[fam]:>6.1%}" if fam in pf else "     -"
+            for fam in ("falcon3", "llama32", "gemma2")
+        )
+        print(
+            f"{name:<24} | {threshold:<6.3f} | {stats['seen_fpr']:>6.2%} | "
+            f"{stats['seen_accuracy']:>6.2%} | {stats['cf_recall']:>6.2%} | "
+            f"{stats['min_family_cf_recall']:>6.2%} | {columns} | {auc:>6.2%} | {status}"
+        )
+        return thresholds
 
     print("\n" + "=" * 116)
     print(
         f"  STRATIFIED GROUP {n_splits}-FOLD CV SO SÁNH VI HYBRID META-LEARNER {VI_BUNDLE_VERSION} "
-        f"(Seen FPR <= {max_fpr*100:.1f}%, Target Seen Acc >= {min_seen_acc*100:.1f}%)"
+        f"(Seen FPR <= {max_fpr:.1%}, Seen Acc >= {min_seen_acc:.1%}, Min-Family CF >= {MIN_FAMILY_RECALL:.1%})"
     )
     print("=" * 116)
     print(
@@ -941,67 +884,9 @@ def select_and_train_meta_learner(
                 fold_pipe.fit(X_tr, y_int[tr_idx])
             oof_probs[va_idx] = fold_pipe.predict_proba(X_va)[:, 1]
 
-        th_res = optimize_threshold_under_fpr_constraint(
-            oof_probs,
-            y_int,
-            cf_bool,
-            family_tags=family_tags,
-            max_fpr=max_fpr,
-            min_seen_acc=min_seen_acc,
-        )
-        all_auc = float(roc_auc_score(y_int, oof_probs)) if len(np.unique(y_int)) >= 2 else 0.5
-        seen_metrics = compute_binary_metrics(y_int[~cf_bool], oof_probs[~cf_bool], threshold=th_res["threshold"])
-        cf_metrics = (
-            compute_binary_metrics(y_int[cf_bool], oof_probs[cf_bool], threshold=th_res["threshold"])
-            if np.any(cf_bool)
-            else None
-        )
+        _record_candidate(name, [oof_probs])
 
-        entry = {
-            "optimal_threshold": th_res["threshold"],
-            "satisfies_fpr_constraint": th_res["satisfies_fpr"],
-            "satisfies_seen_acc_constraint": th_res["satisfies_seen_acc"],
-            "oof_all_auc": round(all_auc, 5),
-            "oof_seen_fpr": th_res["seen_fpr"],
-            "oof_seen_accuracy": th_res["seen_accuracy"],
-            "oof_seen_f1": th_res["seen_f1"],
-            "oof_cf_recall": th_res["cf_recall"],
-            "oof_min_family_cf_recall": th_res["min_family_cf_recall"],
-            "oof_mean_family_cf_recall": th_res["mean_family_cf_recall"],
-            "oof_per_family_cf_recall": th_res["per_family_cf_recall"],
-            "oof_cf_f1": th_res["cf_f1"],
-            "oof_composite_score": th_res["composite_score"],
-            "oof_seen_metrics": seen_metrics,
-            "oof_cf_metrics": cf_metrics,
-        }
-        cv_summary[name] = entry
-
-        pf = th_res["per_family_cf_recall"]
-        f_rec = pf.get("falcon3", th_res["cf_recall"]) * 100
-        l_rec = pf.get("llama32", th_res["cf_recall"]) * 100
-        g_rec = pf.get("gemma2", th_res["cf_recall"]) * 100
-        ok_s = "PASS*" if (th_res["satisfies_fpr"] and th_res["satisfies_seen_acc"]) else ("PASS" if th_res["satisfies_fpr"] else "FAIL")
-        print(
-            f"{name:<24} | {th_res['threshold']:<6.3f} | {th_res['seen_fpr']*100:>5.2f}% | "
-            f"{th_res['seen_accuracy']*100:>5.2f}% | {th_res['cf_recall']*100:>5.2f}% | "
-            f"{th_res['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
-            f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
-        )
-
-        rank_key = (
-            1 if th_res["satisfies_fpr"] else 0,
-            1 if th_res["satisfies_seen_acc"] else 0,
-            round(th_res["composite_score"], 5),
-            round(th_res["min_family_cf_recall"], 5),
-            round(all_auc, 5),
-            -round(th_res["seen_fpr"], 5),
-        )
-        if best_rank_key is None or rank_key > best_rank_key:
-            best_rank_key = rank_key
-            best_name = name
-            best_info = entry
-
-    # Ứng viên đặc biệt: DualBranchUnionClassifier (Nhánh A Seen Anchor @1% FPR + Nhánh B Unseen CF không chứa phobert_v3)
+    # DualBranchUnionClassifier dùng một nhánh Seen và một nhánh CF không chứa PhoBERT v3.
     branch_b_indices = [i for i, fn in enumerate(full_feature_names) if ("phobert_v3" not in fn and "v4_v3" not in fn)]
     dual_branch_params: Dict[str, float] = {}
     if np.any(cf_bool) and len(branch_b_indices) >= 5:
@@ -1020,64 +905,8 @@ def select_and_train_meta_learner(
             oof_a[va_idx] = pa
             oof_b[va_idx] = pb
 
-        hum_seen = (~cf_bool) & (y_int == 0)
-        fpr_a_target = min(0.010, max(0.005, max_fpr * 0.25))
-        fpr_b_target = max(0.020, max_fpr - fpr_a_target + 0.003)
-        th_a = float(np.quantile(oof_a[hum_seen], 1.0 - fpr_a_target))
-        th_b = float(np.quantile(oof_b[hum_seen], 1.0 - fpr_b_target))
+        th_a, th_b = _record_candidate("dual_branch_union_fb", [oof_a, oof_b])
         dual_branch_params = {"th_a": th_a, "th_b": th_b}
-        oof_union = np.maximum(remap_prob_to_half(oof_a, th_a), remap_prob_to_half(oof_b, th_b))
-
-        th_res = optimize_threshold_under_fpr_constraint(
-            oof_union, y_int, cf_bool, family_tags=family_tags, max_fpr=max_fpr, min_seen_acc=min_seen_acc
-        )
-        all_auc = float(roc_auc_score(y_int, oof_union)) if len(np.unique(y_int)) >= 2 else 0.5
-        seen_metrics = compute_binary_metrics(y_int[~cf_bool], oof_union[~cf_bool], threshold=th_res["threshold"])
-        cf_metrics = compute_binary_metrics(y_int[cf_bool], oof_union[cf_bool], threshold=th_res["threshold"])
-        db_name = "dual_branch_union_fb"
-        entry = {
-            "optimal_threshold": th_res["threshold"],
-            "branch_th_a": round(th_a, 5),
-            "branch_th_b": round(th_b, 5),
-            "satisfies_fpr_constraint": th_res["satisfies_fpr"],
-            "satisfies_seen_acc_constraint": th_res["satisfies_seen_acc"],
-            "oof_all_auc": round(all_auc, 5),
-            "oof_seen_fpr": th_res["seen_fpr"],
-            "oof_seen_accuracy": th_res["seen_accuracy"],
-            "oof_seen_f1": th_res["seen_f1"],
-            "oof_cf_recall": th_res["cf_recall"],
-            "oof_min_family_cf_recall": th_res["min_family_cf_recall"],
-            "oof_mean_family_cf_recall": th_res["mean_family_cf_recall"],
-            "oof_per_family_cf_recall": th_res["per_family_cf_recall"],
-            "oof_cf_f1": th_res["cf_f1"],
-            "oof_composite_score": th_res["composite_score"],
-            "oof_seen_metrics": seen_metrics,
-            "oof_cf_metrics": cf_metrics,
-        }
-        cv_summary[db_name] = entry
-        pf = th_res["per_family_cf_recall"]
-        f_rec = pf.get("falcon3", th_res["cf_recall"]) * 100
-        l_rec = pf.get("llama32", th_res["cf_recall"]) * 100
-        g_rec = pf.get("gemma2", th_res["cf_recall"]) * 100
-        ok_s = "PASS*" if (th_res["satisfies_fpr"] and th_res["satisfies_seen_acc"]) else ("PASS" if th_res["satisfies_fpr"] else "FAIL")
-        print(
-            f"{db_name:<24} | {th_res['threshold']:<6.3f} | {th_res['seen_fpr']*100:>5.2f}% | "
-            f"{th_res['seen_accuracy']*100:>5.2f}% | {th_res['cf_recall']*100:>5.2f}% | "
-            f"{th_res['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
-            f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
-        )
-        rank_key = (
-            1 if th_res["satisfies_fpr"] else 0,
-            1 if th_res["satisfies_seen_acc"] else 0,
-            round(th_res["composite_score"], 5),
-            round(th_res["min_family_cf_recall"], 5),
-            round(all_auc, 5),
-            -round(th_res["seen_fpr"], 5),
-        )
-        if best_rank_key is None or rank_key > best_rank_key:
-            best_rank_key = rank_key
-            best_name = db_name
-            best_info = entry
 
     # Ứng viên tối giản chống overfitting: CleanDualBranchHybridClassifier (Branch A = PhoBERT v3 Anchor 1D, Branch B = Dual-PLM L2 + tùy chọn Zero-Shot residual nhẹ)
     clean_candidates_params: Dict[str, Dict[str, Any]] = {}
@@ -1110,10 +939,6 @@ def select_and_train_meta_learner(
         return compute_family_balanced_weights(y_sub, fam_sub, human_weight_multiplier=1.15)
 
     if np.any(cf_bool) and anchor_idx >= 0 and len(plm_b_indices) >= 2:
-        hum_seen = (~cf_bool) & (y_int == 0)
-        cf_ai_mask = cf_bool & (y_int == 1)
-        cf_fams_list = sorted(set(str(t) for t in family_tags[cf_ai_mask]))
-
         for cname, zs_w in [("clean_dual_branch_plm", 0.0), ("clean_dual_branch_hybrid", 0.08)]:
             oof_a = np.zeros(len(y_int), dtype=np.float64)
             oof_b = np.zeros(len(y_int), dtype=np.float64)
@@ -1137,113 +962,8 @@ def select_and_train_meta_learner(
                 oof_a[va_idx] = pa
                 oof_b[va_idx] = pb
 
-            # Tìm cặp (fpr_a, fpr_b) trực tiếp trên OOF Val Ext thỏa seen_fpr <= max_fpr & seen_acc >= min_seen_acc
-            best_pair: Optional[Tuple[Tuple[float, ...], float, float, Dict[str, Any]]] = None
-            for fa in (0.008, 0.010, 0.012, 0.014, 0.016):
-                th_a_c = float(np.quantile(oof_a[hum_seen], 1.0 - fa))
-                for fb in (0.018, 0.020, 0.022, 0.024, 0.026, 0.028):
-                    th_b_c = float(np.quantile(oof_b[hum_seen], 1.0 - fb))
-                    u_probs = np.maximum(remap_prob_to_half(oof_a, th_a_c), remap_prob_to_half(oof_b, th_b_c))
-                    preds_c = (u_probs >= 0.5).astype(np.int64)
-                    s_fpr = float(np.mean(preds_c[hum_seen] == 1))
-                    s_acc = float(accuracy_score(y_int[~cf_bool], preds_c[~cf_bool]))
-                    _, _, s_f1, _ = precision_recall_fscore_support(
-                        y_int[~cf_bool], preds_c[~cf_bool], average="binary", zero_division=0
-                    )
-                    cf_rec = float(np.mean(preds_c[cf_ai_mask] == 1))
-                    fam_recs = {
-                        fam: float(np.mean(preds_c[cf_ai_mask & (family_tags == fam)] == 1))
-                        for fam in cf_fams_list
-                    }
-                    min_fr = float(min(fam_recs.values())) if fam_recs else cf_rec
-                    mean_fr = float(np.mean(list(fam_recs.values()))) if fam_recs else cf_rec
-                    comp = 0.45 * min_fr + 0.30 * mean_fr + 0.25 * float(s_f1)
-                    sat_fpr = bool(s_fpr <= max_fpr + 1e-12)
-                    sat_acc = bool(s_acc >= min_seen_acc - 1e-12)
-                    key = (
-                        1 if sat_fpr else 0,
-                        1 if sat_acc else 0,
-                        round(comp, 6),
-                        round(min_fr, 6),
-                        -round(s_fpr, 6),
-                    )
-                    if best_pair is None or key > best_pair[0]:
-                        best_pair = (
-                            key,
-                            th_a_c,
-                            th_b_c,
-                            {
-                                "threshold": 0.5,
-                                "fpr_a_target": fa,
-                                "fpr_b_target": fb,
-                                "satisfies_fpr": sat_fpr,
-                                "satisfies_seen_acc": sat_acc,
-                                "seen_fpr": round(s_fpr, 5),
-                                "seen_accuracy": round(s_acc, 5),
-                                "seen_f1": round(float(s_f1), 5),
-                                "cf_recall": round(cf_rec, 5),
-                                "min_family_cf_recall": round(min_fr, 5),
-                                "mean_family_cf_recall": round(mean_fr, 5),
-                                "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recs.items()},
-                                "cf_f1": round(float(precision_recall_fscore_support(y_int[cf_bool], preds_c[cf_bool], average="binary", zero_division=0)[2]), 5),
-                                "composite_score": round(comp, 5),
-                                "oof_union": u_probs,
-                            },
-                        )
-
-            assert best_pair is not None
-            _, th_a_opt, th_b_opt, st_opt = best_pair
-            u_best = st_opt.pop("oof_union")
-            clean_candidates_params[cname] = {"th_a": th_a_opt, "th_b": th_b_opt, "zs_weight": zs_w}
-            all_auc = float(roc_auc_score(y_int, u_best)) if len(np.unique(y_int)) >= 2 else 0.5
-            seen_metrics = compute_binary_metrics(y_int[~cf_bool], u_best[~cf_bool], threshold=0.5)
-            cf_metrics = compute_binary_metrics(y_int[cf_bool], u_best[cf_bool], threshold=0.5)
-            entry = {
-                "optimal_threshold": 0.5,
-                "branch_th_a": round(th_a_opt, 5),
-                "branch_th_b": round(th_b_opt, 5),
-                "fpr_a_target": st_opt["fpr_a_target"],
-                "fpr_b_target": st_opt["fpr_b_target"],
-                "zs_weight": zs_w,
-                "satisfies_fpr_constraint": st_opt["satisfies_fpr"],
-                "satisfies_seen_acc_constraint": st_opt["satisfies_seen_acc"],
-                "oof_all_auc": round(all_auc, 5),
-                "oof_seen_fpr": st_opt["seen_fpr"],
-                "oof_seen_accuracy": st_opt["seen_accuracy"],
-                "oof_seen_f1": st_opt["seen_f1"],
-                "oof_cf_recall": st_opt["cf_recall"],
-                "oof_min_family_cf_recall": st_opt["min_family_cf_recall"],
-                "oof_mean_family_cf_recall": st_opt["mean_family_cf_recall"],
-                "oof_per_family_cf_recall": st_opt["per_family_cf_recall"],
-                "oof_cf_f1": st_opt["cf_f1"],
-                "oof_composite_score": st_opt["composite_score"],
-                "oof_seen_metrics": seen_metrics,
-                "oof_cf_metrics": cf_metrics,
-            }
-            cv_summary[cname] = entry
-            pf = st_opt["per_family_cf_recall"]
-            f_rec = pf.get("falcon3", st_opt["cf_recall"]) * 100
-            l_rec = pf.get("llama32", st_opt["cf_recall"]) * 100
-            g_rec = pf.get("gemma2", st_opt["cf_recall"]) * 100
-            ok_s = "PASS*" if (st_opt["satisfies_fpr"] and st_opt["satisfies_seen_acc"]) else ("PASS" if st_opt["satisfies_fpr"] else "FAIL")
-            print(
-                f"{cname:<24} | {0.5:<6.3f} | {st_opt['seen_fpr']*100:>5.2f}% | "
-                f"{st_opt['seen_accuracy']*100:>5.2f}% | {st_opt['cf_recall']*100:>5.2f}% | "
-                f"{st_opt['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
-                f"{g_rec:>5.1f}% | {all_auc*100:>5.2f}% | {ok_s}"
-            )
-            rank_key = (
-                1 if st_opt["satisfies_fpr"] else 0,
-                1 if st_opt["satisfies_seen_acc"] else 0,
-                round(st_opt["composite_score"], 5),
-                round(st_opt["min_family_cf_recall"], 5),
-                round(all_auc, 5),
-                -round(st_opt["seen_fpr"], 5),
-            )
-            if best_rank_key is None or rank_key > best_rank_key:
-                best_rank_key = rank_key
-                best_name = cname
-                best_info = entry
+            th_a, th_b = _record_candidate(cname, [oof_a, oof_b], zs_weight=zs_w)
+            clean_candidates_params[cname] = {"th_a": th_a, "th_b": th_b, "zs_weight": zs_w}
 
     # Ứng viên Tri-Branch Specialist Union: tách riêng Fluent Cross-Arch (PhoBERT+XLM-R) và Zero-Shot+Accented (PhoBERT+ZS+HN, không XLM-R)
     tri_branch_params: Dict[str, Any] = {}
@@ -1268,9 +988,6 @@ def select_and_train_meta_learner(
         return m_fl, m_ac, sw_fl, sw_ac
 
     if np.any(cf_bool) and anchor_idx >= 0 and len(plm_b_indices) >= 2 and len(b2_zs_indices) >= 4:
-        hum_seen = (~cf_bool) & (y_int == 0)
-        cf_ai_mask = cf_bool & (y_int == 1)
-        cf_fams_list = sorted(set(str(t) for t in family_tags[cf_ai_mask]))
         oof_ta = np.zeros(len(y_int), dtype=np.float64)
         oof_tb1 = np.zeros(len(y_int), dtype=np.float64)
         oof_tb2 = np.zeros(len(y_int), dtype=np.float64)
@@ -1293,119 +1010,11 @@ def select_and_train_meta_learner(
             oof_tb1[va_idx] = pb1
             oof_tb2[va_idx] = pb2
 
-        best_tri: Optional[Tuple[Tuple[float, ...], float, float, float, Dict[str, Any]]] = None
-        for fa in (0.008, 0.010, 0.012):
-            th_a_c = float(np.quantile(oof_ta[hum_seen], 1.0 - fa))
-            for fb1 in (0.018, 0.020, 0.022, 0.024, 0.026, 0.028):
-                th_b1_c = float(np.quantile(oof_tb1[hum_seen], 1.0 - fb1))
-                for fb2 in (0.012, 0.014, 0.016, 0.018):
-                    th_b2_c = float(np.quantile(oof_tb2[hum_seen], 1.0 - fb2))
-                    u_probs = np.maximum(
-                        np.maximum(remap_prob_to_half(oof_ta, th_a_c), remap_prob_to_half(oof_tb1, th_b1_c)),
-                        remap_prob_to_half(oof_tb2, th_b2_c),
-                    )
-                    preds_c = (u_probs >= 0.5).astype(np.int64)
-                    s_fpr = float(np.mean(preds_c[hum_seen] == 1))
-                    s_acc = float(accuracy_score(y_int[~cf_bool], preds_c[~cf_bool]))
-                    _, _, s_f1, _ = precision_recall_fscore_support(
-                        y_int[~cf_bool], preds_c[~cf_bool], average="binary", zero_division=0
-                    )
-                    cf_rec = float(np.mean(preds_c[cf_ai_mask] == 1))
-                    fam_recs = {
-                        fam: float(np.mean(preds_c[cf_ai_mask & (family_tags == fam)] == 1))
-                        for fam in cf_fams_list
-                    }
-                    min_fr = float(min(fam_recs.values())) if fam_recs else cf_rec
-                    mean_fr = float(np.mean(list(fam_recs.values()))) if fam_recs else cf_rec
-                    comp = 0.45 * min_fr + 0.30 * mean_fr + 0.25 * float(s_f1)
-                    sat_fpr = bool(s_fpr <= max_fpr + 1e-12)
-                    sat_acc = bool(s_acc >= min_seen_acc - 1e-12)
-                    key = (
-                        1 if sat_fpr else 0,
-                        1 if sat_acc else 0,
-                        round(comp, 6),
-                        round(min_fr, 6),
-                        -round(s_fpr, 6),
-                    )
-                    if best_tri is None or key > best_tri[0]:
-                        best_tri = (
-                            key,
-                            th_a_c,
-                            th_b1_c,
-                            th_b2_c,
-                            {
-                                "threshold": 0.5,
-                                "fpr_a_target": fa,
-                                "fpr_b1_target": fb1,
-                                "fpr_b2_target": fb2,
-                                "satisfies_fpr": sat_fpr,
-                                "satisfies_seen_acc": sat_acc,
-                                "seen_fpr": round(s_fpr, 5),
-                                "seen_accuracy": round(s_acc, 5),
-                                "seen_f1": round(float(s_f1), 5),
-                                "cf_recall": round(cf_rec, 5),
-                                "min_family_cf_recall": round(min_fr, 5),
-                                "mean_family_cf_recall": round(mean_fr, 5),
-                                "per_family_cf_recall": {k: round(v, 5) for k, v in fam_recs.items()},
-                                "cf_f1": round(float(precision_recall_fscore_support(y_int[cf_bool], preds_c[cf_bool], average="binary", zero_division=0)[2]), 5),
-                                "composite_score": round(comp, 5),
-                                "oof_union": u_probs,
-                            },
-                        )
-        assert best_tri is not None
-        _, th_a_t, th_b1_t, th_b2_t, st_t = best_tri
-        u_t = st_t.pop("oof_union")
-        tri_branch_params = {"th_a": th_a_t, "th_b1": th_b1_t, "th_b2": th_b2_t}
-        all_auc_t = float(roc_auc_score(y_int, u_t)) if len(np.unique(y_int)) >= 2 else 0.5
-        tname = "tri_branch_specialist"
-        entry_t = {
-            "optimal_threshold": 0.5,
-            "branch_th_a": round(th_a_t, 5),
-            "branch_th_b1": round(th_b1_t, 5),
-            "branch_th_b2": round(th_b2_t, 5),
-            "fpr_a_target": st_t["fpr_a_target"],
-            "fpr_b1_target": st_t["fpr_b1_target"],
-            "fpr_b2_target": st_t["fpr_b2_target"],
-            "satisfies_fpr_constraint": st_t["satisfies_fpr"],
-            "satisfies_seen_acc_constraint": st_t["satisfies_seen_acc"],
-            "oof_all_auc": round(all_auc_t, 5),
-            "oof_seen_fpr": st_t["seen_fpr"],
-            "oof_seen_accuracy": st_t["seen_accuracy"],
-            "oof_seen_f1": st_t["seen_f1"],
-            "oof_cf_recall": st_t["cf_recall"],
-            "oof_min_family_cf_recall": st_t["min_family_cf_recall"],
-            "oof_mean_family_cf_recall": st_t["mean_family_cf_recall"],
-            "oof_per_family_cf_recall": st_t["per_family_cf_recall"],
-            "oof_cf_f1": st_t["cf_f1"],
-            "oof_composite_score": st_t["composite_score"],
-            "oof_seen_metrics": compute_binary_metrics(y_int[~cf_bool], u_t[~cf_bool], threshold=0.5),
-            "oof_cf_metrics": compute_binary_metrics(y_int[cf_bool], u_t[cf_bool], threshold=0.5),
-        }
-        cv_summary[tname] = entry_t
-        pf = st_t["per_family_cf_recall"]
-        f_rec = pf.get("falcon3", st_t["cf_recall"]) * 100
-        l_rec = pf.get("llama32", st_t["cf_recall"]) * 100
-        g_rec = pf.get("gemma2", st_t["cf_recall"]) * 100
-        ok_s = "PASS*" if (st_t["satisfies_fpr"] and st_t["satisfies_seen_acc"]) else ("PASS" if st_t["satisfies_fpr"] else "FAIL")
-        print(
-            f"{tname:<24} | {0.5:<6.3f} | {st_t['seen_fpr']*100:>5.2f}% | "
-            f"{st_t['seen_accuracy']*100:>5.2f}% | {st_t['cf_recall']*100:>5.2f}% | "
-            f"{st_t['min_family_cf_recall']*100:>5.2f}% | {f_rec:>5.1f}% | {l_rec:>5.1f}% | "
-            f"{g_rec:>5.1f}% | {all_auc_t*100:>5.2f}% | {ok_s}"
-        )
-        rank_key_t = (
-            1 if st_t["satisfies_fpr"] else 0,
-            1 if st_t["satisfies_seen_acc"] else 0,
-            round(st_t["composite_score"], 5),
-            round(st_t["min_family_cf_recall"], 5),
-            round(all_auc_t, 5),
-            -round(st_t["seen_fpr"], 5),
-        )
-        if best_rank_key is None or rank_key_t > best_rank_key:
-            best_rank_key = rank_key_t
-            best_name = tname
-            best_info = entry_t
+        th_a, th_b1, th_b2 = _record_candidate("tri_branch_specialist", [oof_ta, oof_tb1, oof_tb2])
+        tri_branch_params = {"th_a": th_a, "th_b1": th_b1, "th_b2": th_b2}
 
+    best_name = max(ranks, key=ranks.get)
+    best_info = cv_summary[best_name]
     print("=" * 116)
     if force_candidate:
         if force_candidate not in cv_summary:
@@ -1413,9 +1022,8 @@ def select_and_train_meta_learner(
         best_name = force_candidate
         best_info = cv_summary[force_candidate]
         print(f"[*] Chọn ứng viên theo --force_candidate: {best_name}")
-    assert best_name is not None
     print(
-        f"[v] Ứng viên Meta-Learner chiến thắng: {best_name} | "
+        f"[*] Ứng viên Meta-Learner {best_name} | OOF Validation {best_info['validation_status']} | "
         f"Optimal Threshold={best_info['optimal_threshold']:.4f} | "
         f"OOF Seen FPR={best_info['oof_seen_fpr']*100:.2f}% | "
         f"OOF Seen Acc={best_info['oof_seen_accuracy']*100:.2f}% | "
@@ -1825,6 +1433,9 @@ def main() -> None:
         "val_family_counts": fam_dist,
         "max_fpr_constraint": float(args.max_fpr),
         "min_seen_acc_target": float(args.min_seen_acc),
+        "min_family_cf_recall_target": MIN_FAMILY_RECALL,
+        "validation_status": best_info["validation_status"],
+        "all_constraints_passed": best_info["all_constraints_passed"],
         "has_phobert_v3_anchor": use_v3_anchor,
         "has_human_norm": human_norm_stats is not None,
         "n_splits": int(args.n_splits),
