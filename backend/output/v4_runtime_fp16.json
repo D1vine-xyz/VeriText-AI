@@ -1,0 +1,48 @@
+{
+  "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "precision": "FP16",
+  "models": 8,
+  "load_seconds": 24.96,
+  "documents": [
+    {
+      "lang": "en",
+      "words": 16,
+      "ms": 1795.28
+    },
+    {
+      "lang": "vi",
+      "words": 23,
+      "ms": 1495.27
+    },
+    {
+      "lang": "en",
+      "words": 896,
+      "ms": 1297.0
+    },
+    {
+      "lang": "vi",
+      "words": 1288,
+      "ms": 1844.32
+    },
+    {
+      "lang": "en",
+      "words": 16,
+      "ms": 503.6
+    },
+    {
+      "lang": "vi",
+      "words": 23,
+      "ms": 1208.56
+    }
+  ],
+  "sentence_checks": true,
+  "peak_allocated_bytes": 959188992,
+  "peak_reserved_bytes": 1249902592,
+  "smi_samples": 325,
+  "smi_interval_ms": 100,
+  "smi_baseline_mib": 443,
+  "smi_total_peak_mib": 1721,
+  "smi_peak_increase_mib": 1278,
+  "limit_bytes": 2500000000,
+  "passed": true
+}
