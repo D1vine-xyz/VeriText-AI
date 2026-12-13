@@ -3,10 +3,13 @@
 import itertools
 import json
 import unittest
+from io import BytesIO
 
+import joblib
 import numpy as np
+from sklearn.linear_model import LogisticRegression
 
-from hybrid_meta import remap_prob_to_half
+from hybrid_meta import TriBranchConsensusClassifier, TriBranchSpecialistClassifier, remap_prob_to_half
 from train_vi_thresholds import oof_rank, optimize_oof_thresholds
 
 
@@ -94,6 +97,47 @@ class ValidationThresholdTests(unittest.TestCase):
         for p in [[0.1], [np.nan, 0.3], [np.inf, 0.8], [-0.1, 0.9], [0.1, 1.1]]:
             with self.subTest(scores=p), self.assertRaises(ValueError):
                 optimize_oof_thresholds([p], [0, 1], [0, 0], None, 0.032, 0.98)
+
+
+class TriBranchConsensusTests(unittest.TestCase):
+    weights = {"anchor_global_weight": 0.10, "fluent_global_weight": 0.50}
+
+    def test_extreme_logits_and_independent_accented_branch(self):
+        anchor = np.array([0.0, 0.5, 1.0])
+        fluent = np.array([0.5, 0.4, 0.3])
+        accented = np.array([0.7, 0.2, 0.6])
+        combined = TriBranchConsensusClassifier.combine(
+            anchor, fluent, accented, np.array([1.0, 0.5, 0.0]), **self.weights
+        )
+        self.assertTrue(np.isfinite(combined).all())
+        self.assertTrue(0 < combined[0][0] < 0.5 < combined[0][2] < 1)
+        self.assertEqual(combined[0][1], 0.5)
+        np.testing.assert_allclose(combined[1], [0.75, 0.45, 0.15])
+        np.testing.assert_array_equal(combined[2], accented)
+
+    def test_serialized_pipeline_reproduces_oof_rule(self):
+        rng = np.random.default_rng(42)
+        X = rng.random((64, 5))
+        y = np.arange(len(X)) % 2
+        model = TriBranchConsensusClassifier(
+            anchor_index=0, branch_b1_indices=[1, 2], branch_b2_indices=[3, 4],
+            th_a=0.81, th_b1=0.48, th_b2=0.62,
+        )
+        model.branch_b1_ = LogisticRegression().fit(X[:, 1:3], y)
+        model.branch_b2_ = LogisticRegression().fit(X[:, 3:5], y)
+        global_model = LogisticRegression().fit(X, y)
+        raw = TriBranchSpecialistClassifier.predict_branch_probs(model, X)
+        combined = model.combine(*raw, global_model.predict_proba(X)[:, 1], **self.weights)
+        thresholds = [model.th_a, model.th_b1, model.th_b2]
+        expected = np.maximum.reduce([remap_prob_to_half(p, t) for p, t in zip(combined, thresholds)])
+
+        model.attach_global(global_model, self.weights)
+        buf = BytesIO()
+        joblib.dump(model, buf)
+        buf.seek(0)
+        restored = joblib.load(buf)
+        np.testing.assert_allclose(restored.predict_proba(X)[:, 1], expected)
+        np.testing.assert_array_equal(restored.predict(X), expected >= 0.5)
 
 
 if __name__ == "__main__":

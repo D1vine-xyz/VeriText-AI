@@ -445,3 +445,27 @@ class TriBranchSpecialistClassifier(BaseEstimator, ClassifierMixin):
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         return (self.predict_proba(X)[:, 1] >= 0.5).astype(np.int64)
+
+
+class TriBranchConsensusClassifier(TriBranchSpecialistClassifier):
+    """Kết hợp điểm toàn cục với anchor và nhánh Fluent, giữ riêng nhánh B2."""
+
+    @staticmethod
+    def combine(p_a, p_b1, p_b2, p_global, *, anchor_global_weight, fluent_global_weight):
+        def logit(p):
+            p = np.clip(np.asarray(p, dtype=np.float64), 1e-8, 1.0 - 1e-8)
+            return np.log(p / (1.0 - p))
+
+        # Giảm các cực trị của anchor khi hai mô hình không đồng thuận.
+        z = (1 - anchor_global_weight) * logit(p_a) + anchor_global_weight * logit(p_global)
+        fluent = (1 - fluent_global_weight) * p_b1 + fluent_global_weight * p_global
+        return 1.0 / (1.0 + np.exp(-z)), fluent, p_b2
+
+    def attach_global(self, model, weights):
+        self.global_model_ = model
+        self.global_weights_ = dict(weights)
+
+    def predict_branch_probs(self, X):
+        branches = super().predict_branch_probs(X)
+        p_global = self.global_model_.predict_proba(X)[:, 1]
+        return self.combine(*branches, p_global, **self.global_weights_)

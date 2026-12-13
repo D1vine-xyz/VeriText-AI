@@ -65,6 +65,7 @@ from transformers import AutoTokenizer
 from hybrid_meta import (
     CleanDualBranchHybridClassifier,
     DualBranchUnionClassifier,
+    TriBranchConsensusClassifier,
     TriBranchSpecialistClassifier,
     group_calibration_folds,
     remap_prob_to_half,
@@ -873,6 +874,8 @@ def select_and_train_meta_learner(
     )
     print("-" * 116)
 
+    global_name = "calibrated_hgb_fb"
+    global_oof = None
     for name, (_, supports_sw) in candidates.items():
         oof_probs = np.zeros(len(y_int), dtype=np.float64)
         for tr_idx, va_idx, X_tr, X_va, sw_tr in fold_matrices:
@@ -885,6 +888,8 @@ def select_and_train_meta_learner(
             oof_probs[va_idx] = fold_pipe.predict_proba(X_va)[:, 1]
 
         _record_candidate(name, [oof_probs])
+        if name == global_name:
+            global_oof = oof_probs
 
     # DualBranchUnionClassifier dùng một nhánh Seen và một nhánh CF không chứa PhoBERT v3.
     branch_b_indices = [i for i, fn in enumerate(full_feature_names) if ("phobert_v3" not in fn and "v4_v3" not in fn)]
@@ -966,7 +971,6 @@ def select_and_train_meta_learner(
             clean_candidates_params[cname] = {"th_a": th_a, "th_b": th_b, "zs_weight": zs_w}
 
     # Ứng viên Tri-Branch Specialist Union: tách riêng Fluent Cross-Arch (PhoBERT+XLM-R) và Zero-Shot+Accented (PhoBERT+ZS+HN, không XLM-R)
-    tri_branch_params: Dict[str, Any] = {}
     b2_zs_indices = [
         i for i, fn in enumerate(full_feature_names)
         if fn in ("p_phobert", "logit_phobert") or (fn not in PLM_FEATURE_NAMES and fn not in PLM_V3_ANCHOR_EXTRA_NAMES)
@@ -1010,8 +1014,12 @@ def select_and_train_meta_learner(
             oof_tb1[va_idx] = pb1
             oof_tb2[va_idx] = pb2
 
-        th_a, th_b1, th_b2 = _record_candidate("tri_branch_specialist", [oof_ta, oof_tb1, oof_tb2])
-        tri_branch_params = {"th_a": th_a, "th_b1": th_b1, "th_b2": th_b2}
+        _record_candidate("tri_branch_specialist", [oof_ta, oof_tb1, oof_tb2])
+        if global_oof is not None:
+            # Dùng đúng dự đoán ngoài fold của mô hình toàn cục trên cùng nhóm nguồn.
+            weights = {"anchor_global_weight": 0.10, "fluent_global_weight": 0.50}
+            blended = TriBranchConsensusClassifier.combine(oof_ta, oof_tb1, oof_tb2, global_oof, **weights)
+            _record_candidate("tri_branch_consensus", blended, global_model=global_name, global_weights=weights)
 
     best_name = max(ranks, key=ranks.get)
     best_info = cv_summary[best_name]
@@ -1039,21 +1047,33 @@ def select_and_train_meta_learner(
     else:
         X_full = X_base
 
-    if best_name == "tri_branch_specialist" and tri_branch_params:
+    def _refit_candidate(name):
+        pipeline, supports_sw = build_candidate_pipelines(seed=seed)[name]
+        group_calibration_folds(pipeline, y_int, groups, seed)
+        if supports_sw:
+            final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
+            return pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
+        return pipeline.fit(X_full, y_int)
+
+    if best_name in ("tri_branch_specialist", "tri_branch_consensus"):
         m1_all, m2_all, sw1_all, sw2_all = _build_tri_masks_and_weights(y_int, family_tags, cf_bool)
-        final_pipeline = TriBranchSpecialistClassifier(
+        use_consensus = best_name == "tri_branch_consensus"
+        tri_classifier = TriBranchConsensusClassifier if use_consensus else TriBranchSpecialistClassifier
+        final_pipeline = tri_classifier(
             anchor_index=anchor_idx,
             branch_b1_indices=plm_b_indices,
             branch_b2_indices=b2_zs_indices,
             branch_b1_full_indices=branch_b_indices,
-            th_a=tri_branch_params["th_a"],
-            th_b1=tri_branch_params["th_b1"],
-            th_b2=tri_branch_params["th_b2"],
+            th_a=best_info["branch_th_a"],
+            th_b1=best_info["branch_th_b1"],
+            th_b2=best_info["branch_th_b2"],
             c_b1=0.5,
             b1_hgb_weight=0.55,
             seed=seed,
         )
         final_pipeline.fit_branches(X_full, y_int, m1_all, m2_all, sw1_all, sw2_all, groups=groups)
+        if use_consensus:
+            final_pipeline.attach_global(_refit_candidate(best_info["global_model"]), best_info["global_weights"])
     elif best_name in clean_candidates_params:
         cp = clean_candidates_params[best_name]
         m_cf_all = (y_int == 0) | cf_bool
@@ -1086,13 +1106,7 @@ def select_and_train_meta_learner(
         final_pipeline.fit_branches(X_full, y_int, seen_mask=~cf_bool, cf_mask=cf_bool,
                                     cf_sample_weight=sw_cf_all, groups=groups)
     else:
-        final_sw = compute_family_balanced_weights(y_int, family_tags, human_weight_multiplier=1.15)
-        final_pipeline, supports_sw = build_candidate_pipelines(seed=seed)[best_name]
-        group_calibration_folds(final_pipeline, y_int, groups, seed)
-        if supports_sw:
-            final_pipeline.fit(X_full, y_int, clf__sample_weight=final_sw)
-        else:
-            final_pipeline.fit(X_full, y_int)
+        final_pipeline = _refit_candidate(best_name)
 
     best_info["feature_importance"] = extract_model_importance(final_pipeline, full_feature_names)
     return best_name, final_pipeline, best_info, cv_summary, full_feature_names, final_human_norm_stats, cv_audit
