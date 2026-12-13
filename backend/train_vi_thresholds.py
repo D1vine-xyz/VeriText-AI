@@ -35,7 +35,8 @@ def oof_rank(stats, auc):
     )
 
 
-def optimize_oof_thresholds(branches, labels, cf_mask, family_tags, max_fpr, min_seen_acc):
+def optimize_oof_thresholds(branches, labels, cf_mask, family_tags, max_fpr, min_seen_acc,
+                            *, prioritize_seen=False):
     """Tối ưu một điểm hoặc hợp tối đa ba nhánh, không sử dụng dữ liệu ngoài Validation."""
     y = np.asarray(labels)
     cf = np.asarray(cf_mask, dtype=bool)
@@ -92,6 +93,9 @@ def optimize_oof_thresholds(branches, labels, cf_mask, family_tags, max_fpr, min
     passed = ok_fpr & ok_acc & ok_family
     # Khi không có nghiệm, vẫn xuất điểm tốt nhất kèm FAIL và các ràng buộc bị trượt.
     candidates = ok_fpr if ok_fpr.any() else fp == fp.min()
+    # Giữ ngưỡng chính xác gốc nếu có nghiệm. Trạng thái PASS vẫn cần đủ cả ba điều kiện.
+    if prioritize_seen and (candidates & ok_acc).any():
+        candidates = candidates & ok_acc
     for priority in (passed, -shortfall, objective, weakest, accuracy, -fpr):
         candidates = candidates & (priority == priority[candidates].max())
     ix = np.unravel_index(np.argmax(candidates), candidates.shape)

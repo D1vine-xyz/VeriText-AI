@@ -14,6 +14,17 @@ from train_vi_thresholds import oof_rank, optimize_oof_thresholds
 
 
 class ValidationThresholdTests(unittest.TestCase):
+    def test_optional_seen_priority_preserves_failure_status(self):
+        y = [0] * 50 + [1] * 51
+        cf = [False] * 100 + [True]
+        scores = [0.6] * 3 + [0.1] * 47 + [0.9] * 50 + [0.5]
+        args = ([scores], y, cf, ["seen"] * 100 + ["cf"], 0.08, 0.98)
+        self.assertFalse(optimize_oof_thresholds(*args)["satisfies_seen_acc"])
+        stats = optimize_oof_thresholds(*args, prioritize_seen=True)
+        self.assertTrue(stats["satisfies_seen_acc"])
+        self.assertFalse(stats["satisfies_family_recall"])
+        self.assertFalse(stats["all_constraints_passed"])
+
     def test_each_branch_can_use_zero_fpr_at_arbitrary_threshold(self):
         y = np.array([0, 0, 1, 1, 1])
         cf = np.array([0, 0, 0, 1, 1], dtype=bool)
