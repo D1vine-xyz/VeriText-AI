@@ -650,6 +650,8 @@ def build_hybrid_feature_matrix(
     human_norm_stats: Optional[Dict[str, Any]] = None,
     en_zs_matrix: Optional[np.ndarray] = None,
     en_zs_names: Optional[List[str]] = None,
+    lexical_transformer: Any = None,
+    texts: Optional[List[str]] = None,
 ) -> Tuple[Optional[np.ndarray], str]:
     """
     Khớp chính xác vector đặc trưng theo `feature_names` của bundle `.joblib`:
@@ -748,6 +750,19 @@ def build_hybrid_feature_matrix(
                         col_map[cname] = cross_mat[:, j]
             except Exception as exc:
                 print(f"    [!] Lỗi tính cross_lm_features: {exc}", flush=True)
+
+    if lexical_transformer is not None:
+        from vi_lexical import LEXICAL_NAMES
+        from vi_lexical_meta import append_lexical_features
+        if lang != "vi" or texts is None or not bundle_feature_names:
+            raise ValueError("Thiếu văn bản hoặc schema cho đặc trưng từ vựng VI.")
+        core = bundle_feature_names[:-len(LEXICAL_NAMES)]
+        if not core or any(key not in col_map for key in core):
+            raise ValueError("Đặc trưng lõi VI không khớp.")
+        base = np.column_stack([col_map[key] for key in core])
+        if not np.isfinite(base).all():
+            raise ValueError("Đặc trưng lõi VI chứa NaN/Inf.")
+        return append_lexical_features(base, bundle_feature_names, texts, lexical_transformer), "matched_feature_names"
 
     if bundle_feature_names:
         cols: List[np.ndarray] = []
@@ -893,6 +908,7 @@ def _predict_hybrid(
         lang=lang, plm_outputs=plm_outputs, zs_matrix=zs, zs_names=zs_names,
         bundle_feature_names=names, human_norm_stats=meta.get("human_norm_stats"),
         en_zs_matrix=en_zs, en_zs_names=en_zs_names,
+        lexical_transformer=meta.get("lexical_transformer"), texts=texts,
     )
     if matrix is None or alignment != "matched_feature_names" or matrix.shape != (len(texts), pipe.n_features_in_):
         raise ValueError(f"Đặc trưng {lang} không khớp bundle: {alignment}.")

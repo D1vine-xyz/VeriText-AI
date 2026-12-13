@@ -170,6 +170,26 @@ class PipelineIntegrityTests(unittest.TestCase):
                     gate.torch.device("cpu"), False, 1,
                 )
 
+    def test_lexical_matrix_requires_matching_vi_text_and_schema(self):
+        from vi_lexical import LEXICAL_NAMES
+        outputs = {k: (np.array([.6]), np.array([.405])) for k in ("phobert", "xlmr")}
+        transformer = Mock()
+        transformer.transform.return_value = np.ones((1, len(LEXICAL_NAMES)))
+        names = ["p_phobert", "p_xlmr", *LEXICAL_NAMES]
+        args = ("vi", outputs, None, None, names)
+        matrix, status = gate.build_hybrid_feature_matrix(
+            *args, lexical_transformer=transformer, texts=["Một câu."],
+        )
+        self.assertEqual(status, "matched_feature_names")
+        self.assertEqual(matrix.shape, (1, len(names)))
+        transformer.transform.assert_called_once_with(["Một câu."])
+        self.assertIsNone(gate.build_hybrid_feature_matrix(*args)[0])
+        with self.assertRaises(ValueError):
+            gate.build_hybrid_feature_matrix(*args, lexical_transformer=transformer)
+        names[-1] = "invalid"
+        with self.assertRaises(ValueError):
+            gate.build_hybrid_feature_matrix(*args, lexical_transformer=transformer, texts=["Một câu."])
+
     def test_reject_incomplete_and_nonfinite_scores(self):
         for scores in ([0.0], [np.nan, 0.9], [0.1, np.inf], [0.5, 1.5]):
             with self.subTest(scores=scores), self.assertRaises(ValueError):
