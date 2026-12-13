@@ -36,6 +36,8 @@ output/tokenizer_*/
 backend/output/*.pt
 backend/output/tokenizer_*/
 backend/output/backup_*/
+backend/output/en_hybrid_stacking_v4.joblib
+backend/output/vi_hybrid_stacking_v4.joblib
 backend/output/v4_candidate/**/tokenizer_*/
 backend/output/v4_candidate/**/*.joblib
 backend/output/v4_candidate/**/*.npz
