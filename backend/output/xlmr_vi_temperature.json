@@ -1,0 +1,9 @@
+{
+  "version": "v4_5_vi_lexical",
+  "model_type": "xlmr",
+  "temperature": 0.9687,
+  "val_nll_before": 0.27434,
+  "val_nll_after": 0.27415,
+  "val_ece_before": 0.05544,
+  "val_ece_after": 0.04708
+}

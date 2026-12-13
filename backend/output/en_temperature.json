@@ -1,30 +1,30 @@
 {
   "temperatures": {
-    "bert": 1.1454,
-    "roberta": 1.3377,
-    "longformer": 1.39
+    "bert": 0.9866,
+    "roberta": 1.1619,
+    "longformer": 1.175
   },
   "calibration_metrics": {
     "bert": {
-      "temperature": 1.1454,
-      "val_nll_before": 0.19366,
-      "val_nll_after": 0.19036,
-      "val_ece_before": 0.0404,
-      "val_ece_after": 0.04125
+      "temperature": 0.9866,
+      "val_nll_before": 0.15094,
+      "val_nll_after": 0.15092,
+      "val_ece_before": 0.02428,
+      "val_ece_after": 0.02438
     },
     "roberta": {
-      "temperature": 1.3377,
-      "val_nll_before": 0.24678,
-      "val_nll_after": 0.22915,
-      "val_ece_before": 0.0536,
-      "val_ece_after": 0.05181
+      "temperature": 1.1619,
+      "val_nll_before": 0.17918,
+      "val_nll_after": 0.17504,
+      "val_ece_before": 0.02754,
+      "val_ece_after": 0.02213
     },
     "longformer": {
-      "temperature": 1.39,
-      "val_nll_before": 0.27813,
-      "val_nll_after": 0.25504,
-      "val_ece_before": 0.07189,
-      "val_ece_after": 0.06588
+      "temperature": 1.175,
+      "val_nll_before": 0.16652,
+      "val_nll_after": 0.16183,
+      "val_ece_before": 0.02576,
+      "val_ece_after": 0.01726
     }
   }
 }

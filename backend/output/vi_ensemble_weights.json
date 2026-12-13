@@ -1,0 +1,32 @@
+{
+  "version": "v4_vi_blend",
+  "vi_temperatures": {
+    "phobert": 1.1382,
+    "xlmr": 0.9687,
+    "phobert_v3": 1.2869
+  },
+  "plm_weights": {
+    "phobert": 0.855,
+    "xlmr": 0.145
+  },
+  "optimal_threshold": 0.5,
+  "has_phobert_v3_anchor": true,
+  "num_features": 114,
+  "has_human_norm": false,
+  "use_cross_lm": false,
+  "selected_meta_learner": "specialists_v46",
+  "selection": {
+    "seen_weight": 0.25,
+    "median_neg_ll": 2.785200834274292,
+    "upper_neg_ll": 3.5024256706237793,
+    "upper_quantile": 0.8,
+    "anomaly_threshold": 0.47,
+    "decision_threshold": 0.5,
+    "selection": "Three seeds, source-grouped OOF validation only. Original accuracy >= 0.98, FPR <= 0.05. High surprisal: take the stronger of the two anomaly branches at a validation-calibrated cutoff.",
+    "validation_sha256": "6cfc10b1b85a15ea783e2bc8de4631aea4bd6ceaf2676ee80517053a11e771f2"
+  },
+  "source_sha256": [
+    "8bb7a0d9fc254a92d8136770abca9fb4ee141594a5c0c69287940c304709824c",
+    "ee9c744d4c799108da324cbd4a4d498de3cd9b9872a8d0902e03d2eafcf73810"
+  ]
+}

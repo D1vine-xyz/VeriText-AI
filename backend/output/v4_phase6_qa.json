@@ -1,0 +1,61 @@
+{
+  "gate_sha256": "509ba89dd7d0c0f4f486fb83f8ebc5568a0c3c6f801b7d0e2460be3b2f325aed",
+  "production_artifacts_sha256_matched": 27,
+  "reference_files_matched": 15,
+  "stable_backup_files_matched": 15,
+  "stable_pt_matched": 4,
+  "tests": {
+    "model_cpu": {
+      "passed": 68,
+      "total": 68,
+      "seconds": 6.283
+    },
+    "system_cpu": {
+      "passed": 38,
+      "total": 38,
+      "seconds": 237.102
+    },
+    "system_production": {
+      "passed": 38,
+      "total": 38,
+      "seconds": 122.268
+    }
+  },
+  "packaged_vi_cpu": {
+    "rows": 6750,
+    "max_abs_diff": 0.0
+  },
+  "holdout": {
+    "vi_test_holdout_qwen25": {
+      "total": 2250,
+      "gen_ok": {
+        "False": 3,
+        "True": 2247
+      },
+      "unchanged_after_whitespace_normalization": 2
+    },
+    "en_test_holdout_qwen25": {
+      "total": 1200,
+      "gen_ok": {
+        "True": 1200
+      },
+      "unchanged_after_whitespace_normalization": 0
+    },
+    "vi_test_holdout_phi35": {
+      "total": 2250,
+      "gen_ok": {
+        "False": 70,
+        "True": 2180
+      },
+      "unchanged_after_whitespace_normalization": 0
+    },
+    "en_test_holdout_phi35": {
+      "total": 1200,
+      "gen_ok": {
+        "True": 1200
+      },
+      "unchanged_after_whitespace_normalization": 0
+    }
+  },
+  "full_inputs": 10602
+}

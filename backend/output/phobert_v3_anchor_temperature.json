@@ -1,0 +1,9 @@
+{
+  "version": "v4_5_vi_lexical",
+  "model_type": "phobert_v3",
+  "temperature": 1.2869,
+  "val_nll_before": 0.22807,
+  "val_nll_after": 0.21534,
+  "val_ece_before": 0.07081,
+  "val_ece_after": 0.06955
+}
