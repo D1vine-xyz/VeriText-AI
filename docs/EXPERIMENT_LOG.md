@@ -88,4 +88,50 @@ Tài liệu này lưu trữ **100% số liệu thực tế đọc trực tiếp 
     1. Sinh thêm `4.350` mẫu đối chứng đa họ LLM mới không thuộc Hold-Out (`ibm-granite/granite-3.1-2b-instruct`, `HuggingFaceTB/SmolLM2-1.7B-Instruct` / `01-ai/Yi-1.5-6B-Chat`, `tiiuae/Falcon3-3B-Instruct`) phủ sâu các thể loại khó (`VanTho_TruyenThong`, `HocThuat_BachKhoa`, `VanHoc_KinhDien`, `CongNghe_KhoaHoc`, `Sach_TriThuc`, `AI_VanHoc_Truyen`).
     2. Thay thế `ViSoBERT` bằng **Full Un-frozen `FacebookAI/xlm-roberta-base` (512 tokens)** huấn luyện trên Kaggle T4 16 GB kết hợp tinh chỉnh **`PhoBERT v4.2`** trên RTX 3050 (chọn checkpoint theo `0.4*Seen_AUC + 0.6*CF_vs_Human_AUC`) và đặc trưng **Cross-LM Zero-Shot (`gpt2` EN vs `NlpHUST/gpt2-vietnamese`, `0 MB` VRAM bổ sung)**.
 
-*(Tiếp tục cập nhật sau khi hoàn tất vòng lặp v4.2 và vượt 11/11 cổng thăng hạng.)*
+### Mốc 4 — Kết hợp hai bộ phân loại tiếng Việt trên CPU
+
+Ở các vòng sau v4.2, bộ lọc nguồn loại cả Sailor2 khỏi dữ liệu huấn luyện và hiệu chuẩn VI vì [Sailor2 có nền tảng Qwen](https://huggingface.co/sail/Sailor2-8B#model-summary). Xem [kiểm thử bộ lọc dữ liệu](../backend/test_merge_vi_v43_dataset.py) và [kiểm thử trước huấn luyện](../backend/test_train_vi_safety.py).
+
+Lượt cuối dùng lại các điểm đã trích xuất trên CPU. Không huấn luyện thêm. Các tham số được chọn trên tập validation bằng dự đoán ngoài từng phần, chia nhóm theo văn bản nguồn với ba hạt giống ngẫu nhiên. [Hàm kết hợp](../backend/vi_blend.py) trộn điểm phân loại văn bản gốc theo tỷ lệ 25% specialists và 75% v4.6. Nhánh phát hiện viết lại dùng v4.6. Độ bất ngờ của từ theo GPT-2 giúp chọn nhánh phát hiện bất thường. Ngưỡng nội bộ 0,47 chỉ áp dụng cho nhánh này ở nhóm có độ bất ngờ cao.
+
+[Lượt CPU cuối](../backend/output/v4_candidate/specialists_v46_last_cpu.json) đạt Recall VI S2 84,64% với Phi-3.5 và 84,99% với Qwen2.5. Khi nạp lại gói, 6.750 điểm VI trùng khớp hoàn toàn. Sáu cổng EN và TOEFL dùng lại kết quả đã đối chiếu mã băm. Lượt FP16 bên dưới chạy lại cả hai ngôn ngữ từ văn bản đầu vào.
+
+### Mốc 5 — Pha 6 hoàn tất ngày 13/12/2026
+
+**11/11 cổng đạt ở v4** so với **5/11 ở v3** trên cùng bộ kiểm định. Giữ nguyên mốc 84,00% cho S2. Đối chiếu [báo cáo v3](../backend/output/v3_baseline_full_dual_unseen_gate.json) và [báo cáo v4 FP16](../backend/output/v4_final_full_dual_unseen_gate.json).
+
+| Cổng | Chỉ số | v3 | v4 | Yêu cầu |
+|---|---|---:|---:|---:|
+| EN gốc | Accuracy / FPR | 95,00% / 6,33% | 95,67% / 1,67% | ≥ 95,00% / ≤ 5,00% |
+| VI gốc | Accuracy / FPR | 98,31% / 2,58% | 98,04% / 3,02% | ≥ 98,00% / ≤ 5,00% |
+| TOEFL | Accuracy | 83,33% | 96,83% | ≥ 84,00% |
+| EN Qwen2.5 S1 | Recall | 99,50% | 99,83% | ≥ 84,00% |
+| EN Qwen2.5 S2 | Recall / BA | 84,17% / 88,92% | 93,00% / 95,67% | ≥ 84,00% / ≥ 84,00% |
+| EN Phi-3.5 S1 | Recall | 97,50% | 99,83% | ≥ 84,00% |
+| EN Phi-3.5 S2 | Recall / BA | 83,67% / 88,67% | 98,67% / 98,50% | ≥ 84,00% / ≥ 84,00% |
+| VI Qwen2.5 S1 | Recall | 98,31% | 99,29% | ≥ 84,00% |
+| VI Qwen2.5 S2 | Recall / BA | 46,63% / 72,02% | 84,90% / 90,94% | ≥ 84,00% / ≥ 84,00% |
+| VI Phi-3.5 S1 | Recall | 62,19% | 91,81% | ≥ 84,00% |
+| VI Phi-3.5 S2 | Recall / BA | 24,42% / 60,92% | 84,64% / 90,81% | ≥ 84,00% / ≥ 84,00% |
+
+S1 là AI diễn đạt lại văn bản AI. S2 là AI viết lại văn bản người. BA là độ chính xác cân bằng. FPR là tỷ lệ bài của người bị gắn nhãn AI. Accuracy trên tập VI gốc giảm từ 98,31% xuống 98,04%. FPR tăng từ 2,58% lên 3,02%.
+
+Bộ kiểm định gồm 10.602 đầu vào. [Bảng lỗi theo miền](../backend/output/v4_final_full_dual_unseen_errors.csv) giữ cả nhóm có ít mẫu. Trong tập VI, 3 bản Qwen2.5 và 70 bản Phi-3.5 có cờ `gen_ok=False` nhưng vẫn có văn bản. Có 2 bản Qwen2.5 trùng bản gốc sau chuẩn hóa khoảng trắng. Tất cả vẫn được tính để giữ nguyên mẫu số.
+
+**Giới hạn diễn giải.** Các văn bản Qwen2.5 và Phi-3.5 được tách khỏi dữ liệu huấn luyện và hiệu chuẩn. Nhóm đã xem kết quả trên bộ này qua nhiều vòng phát triển nên cần một tập mới để đánh giá độc lập. Kết quả trong bảng đo bộ phân loại qua `evaluate_full_unseen_gate.py` với `--mode v4_candidate`, `--batch_size 2` và `--longformer_batch_size 2`. Kiểm thử API bên dưới đánh giá hoạt động của hệ thống riêng.
+
+#### Đưa vào sử dụng
+
+- **Tiếng Anh** dùng BERT, RoBERTa và Longformer kết hợp đặc trưng GPT-2 qua bộ phân loại xếp chồng.
+- **Tiếng Việt** dùng PhoBERT, PhoBERT đối chiếu, XLM-R và GPT-2 tiếng Việt. Bộ kết hợp `specialists` và `v4.6` chấm cả văn bản lẫn từng câu.
+
+API giữ ngưỡng mặc định 0,5. Điểm EN được ánh xạ đơn điệu để ngưỡng gốc 0,66 tương ứng với 0,5. VI dùng trực tiếp ngưỡng 0,5. Các mô hình nằm trên RAM và lần lượt chuyển lên GPU khi cần. Trên RTX 3050 Laptop, [phép đo FP16](../backend/output/v4_runtime_fp16.json) ghi nhận đỉnh toàn GPU 1,80 GB, tăng 1,34 GB so với nền. Giới hạn là 2,50 GB. Đã đo 6 lượt chấm văn bản, gồm bài nhiều đoạn, và kiểm tra phân tích từng câu. PyTorch giữ tối đa 1,25 GB. `nvidia-smi` lấy mẫu mỗi 100 ms, từ mức nền 443 MiB đến đỉnh 1721 MiB.
+
+[Kiểm thử](../backend/output/v4_phase6_qa.json) đạt 68/68 bài cho mô hình và 38/38 bài cho hệ thống trên bộ v4 trong `backend/output/`. SHA-256 của 27 tệp triển khai và 15 tệp tham chiếu khớp báo cáo. Cả 15 tệp trong `backup_v3_stable/` vẫn nguyên vẹn. Các tệp và thư mục đang dùng trước khi chuyển bản được giữ riêng trong `backup_before_phase6/`.
+
+Để kiểm tra lại trên máy đã có bộ trọng số, chạy từ thư mục gốc với GPU đang rảnh. Hai lệnh tạo báo cáo riêng và chạy lần lượt.
+
+```powershell
+.\venv\Scripts\python.exe backend/evaluate_full_unseen_gate.py --mode v4_candidate --models_dir backend/output --holdout_dir backend/data/unseen_holdout --device cuda --batch_size 2 --longformer_batch_size 2 --output_json backend/output/v4_candidate/recheck.json --error_csv backend/output/v4_candidate/recheck_errors.csv
+.\venv\Scripts\python.exe backend/verify_v4_runtime.py --models_dir backend/output --report backend/output/v4_candidate/recheck_vram.json
+```
