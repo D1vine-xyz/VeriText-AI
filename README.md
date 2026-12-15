@@ -86,17 +86,18 @@ DoAn/
 │   ├── test_forensics.py              # 10 Unit tests cho Anti-Bypass, Lọc học thuật, XAI, Whitelist, Chương/Mục & Version Diff
 │   ├── test_batch.py                  # 5 Unit tests cho .ZIP, bảng .DOCX, OCR ảnh/PDF scan, Trùng lặp chéo & Xuất Excel/CSV
 │   ├── test_api.py                    # 23 Integration tests E2E (Song ngữ, OCR, QR Verify, OTP, Diff, Similarity & RBAC Phương án 2)
-│   ├── data/                          # Dữ liệu chuẩn hóa: english_v2_*.csv (12K), vietnamese_v3_*.csv (15K), TOEFL
-│   ├── output/                        # Checkpoints (*_best.pt), Stacking Meta-Learner, Temperature JSON, kết quả Test
-│   ├── kaggle_jobs/                   # 5 Kernel cấu hình huấn luyện từ xa trên Kaggle GPU Tesla T4
-│   └── scripts/                       # Kịch bản tiện ích & kết nối NotebookLM MCP
+│   ├── data/                          # Tập kiểm định khóa cứng (english_v2_test, vietnamese_v3_test, toefl, unseen_holdout Qwen2.5/Phi-3.5) + vietnamese_v3_train/val
+│   └── output/                        # 27 tệp production v4 (*_best.pt, Hybrid Stacking joblib, Temperature JSON, báo cáo JSON/CSV)
 │
-├── docs/                              # Tài liệu đồ án, báo cáo tiến độ, biểu đồ khoa học & gói Demo
+├── docs/                              # Tài liệu đồ án, nhật ký thực nghiệm v4, hồ sơ nguồn dữ liệu, biểu đồ & gói Demo
 │   ├── CHỦ ĐỀ 6.docx                  # Phiếu giao đề tài chính thức
+│   ├── EXPERIMENT_LOG.md              # Nhật ký thực nghiệm v3 -> v4 (CPU vs FP16, 11/11 cổng Unseen)
+│   ├── V4_CODEX_ARCHIVE.md            # Hồ sơ kỹ thuật toàn bộ cấu hình, trọng số & thay đổi v4
+│   ├── Nguon_du_lieu_VeriText_AI_v4.docx # Hồ sơ nguồn gốc dữ liệu Human/AI song ngữ Anh-Việt
 │   ├── KE_HOACH_NANG_CAP_CHUYEN_NGANH.md # Báo cáo kiến trúc & các giai đoạn nâng cấp VeriText AI
 │   ├── BAO_CAO_TIEN_DO_TOAN_DU_AN.md  # Nhật ký tiến độ toàn bộ các giai đoạn dự án
 │   ├── demo_samples/                  # Gói mẫu đa định dạng `Lop_K16_TieuLuan_Demo.zip` (.docx, .pdf, .txt)
-│   └── reports/figures/               # Bộ 9 biểu đồ khoa học chuẩn 300 DPI phục vụ Luận văn & Slide bảo vệ
+│   └── reports/figures/               # Bộ 4 biểu đồ v4 300 DPI + 9 biểu đồ lưu trữ v1–v3 phục vụ Luận văn & Slide bảo vệ
 │
 ├── start_server.bat                   # Script 1-click khởi chạy FastAPI Backend + Web trên Windows (0.0.0.0:8000)
 ├── start_mobile.bat                   # Script 1-click khởi chạy Mobile App Expo (+ tự bật adb reverse cho Android USB)
@@ -109,7 +110,7 @@ DoAn/
 
 ### 1. Cài đặt môi trường & CSDL
 - **Python:** Khuyến nghị Python 3.10+ (môi trường ảo tại `c:\DoAn\venv`).
-- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, các bảng `users`, `detection_history`, `classroom_batches`, chỉ mục tối ưu và 2 tài khoản mẫu ngay lần chạy đầu tiên).
+- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, 4 bảng `users`, `detection_history`, `classroom_batches`, `password_reset_otps`, chỉ mục tối ưu và 2 tài khoản mẫu ngay lần chạy đầu tiên).
 
 ```powershell
 # Tạo và kích hoạt môi trường ảo (Windows PowerShell)
@@ -147,28 +148,23 @@ pip install -r backend/requirements.txt
 ```
 - Mở song song cùng `start_server.bat`: Web trên máy tính truy cập `http://localhost:8000`, điện thoại Android/iOS (Expo Go) kết nối qua USB (`http://localhost:8000`) hoặc IP Wi-Fi LAN hiển thị trên console server — **đồng bộ 100% tài khoản, lịch sử, lời phê Giảng viên và mã QR với Web qua SQL Server**.
 
-### 4. Chạy Bộ Kiểm Thử Tự Động (38 Backend Tests + 13 Mobile Unit Tests)
+### 4. Chạy Bộ Kiểm Thử Tự Động (38 Backend + 68 Model + 13 Mobile Unit Tests)
 ```powershell
-# Backend (38/38 tests: Forensics, Batch, E2E API & Option 2 RBAC)
+# Backend hệ thống (38/38 tests: Forensics, Batch, E2E API, RBAC & Bảo mật OTP/Profile)
 Set-Location c:\DoAn\backend
 ..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v
+
+# Kiểm thử lõi mô hình Hybrid v4 (68/68 tests)
+..\venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v
 
 # Mobile App (TypeScript Strict + 13/13 Node native unit tests)
 Set-Location c:\DoAn\frontend\mobile
 npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs
 ```
 
-### 5. Huấn luyện từ xa trên Kaggle GPU (Tesla T4)
-```powershell
-# Đẩy kernel lên Kaggle GPU T4
-kaggle kernels push -p c:\DoAn\backend\kaggle_jobs\train_phobert
-
-# Kiểm tra trạng thái thực thi
-kaggle kernels status quannguyenxx/do-an-train-phobert
-
-# Tải kết quả đánh giá về máy (sao lưu *_best.pt trước khi ghi đè)
-kaggle kernels output quannguyenxx/do-an-train-phobert -p c:\DoAn\backend\output
-```
+### 5. Hồ sơ Thực nghiệm & Tái lập Kiểm định v4
+- Toàn bộ lịch sử huấn luyện trên Kaggle GPU T4, bộ siêu tham số v4, danh sách 27 artifact SHA-256 và phép đo VRAM FP16 được lưu tại [`docs/EXPERIMENT_LOG.md`](docs/EXPERIMENT_LOG.md) và [`docs/V4_CODEX_ARCHIVE.md`](docs/V4_CODEX_ARCHIVE.md).
+- Kiểm chứng nhanh VRAM FP16 trên RTX 3050: `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe verify_v4_runtime.py`.
 
 ---
 
@@ -251,33 +247,40 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 | Phương thức | Đường dẫn Endpoint | Quyền truy cập | Mô tả Chức năng |
 | :---: | :--- | :---: | :--- |
 | **`GET`** | `/` • `/workspace` | Công khai | Phục vụ trang **Showcase Editorial Minimal** và **Web Workspace SPA** (tự chuyển hướng `/?verify=...`) |
-| **`GET`** | `/health` | Công khai | Trạng thái máy chủ, thiết bị (`CUDA GPU`/`CPU`) và tình trạng 4 mô hình |
+| **`GET`** | `/health` | Công khai | Trạng thái máy chủ, thiết bị (`CUDA GPU`/`CPU`) và tình trạng **8 mô hình Hybrid v4** |
 | **`POST`** | `/api/v1/detect` • `/detect/sentences` | Khách / Đã đăng nhập | Dự đoán nhanh / cấp câu (Khách không lưu DB; tài khoản đăng nhập tự lưu lịch sử) |
 | **`POST`** | `/api/v1/detect/web` | Khách / Đã đăng nhập | Phân tích toàn diện (Song ngữ + Sliding-Window + Anti-Bypass + XAI; Khách trả `guest_mode: true`) |
 | **`POST`** | `/api/v1/detect/upload` | Khách / Đã đăng nhập | Tải lên & thẩm định `.PDF` (gồm OCR scan), `.DOCX`, `.DOC`, `.TXT`, ảnh `.PNG/.JPG/.WEBP` |
 | **`POST`** | `/api/v1/detect/batch` | Khách / Đã đăng nhập | Phân tích hàng loạt tối đa 50 văn bản JSON trong một request |
 | **`GET`** | `/api/v1/verify/{audit_code}` | Công khai | **Cổng Xác thực Chống giả mạo Biên bản** đối chiếu `HMAC-SHA256` với SQL Server |
 | **`POST`** | `/api/v1/auth/register` • `login` • `google` | Công khai | Đăng ký, đăng nhập JWT + Bcrypt và **1-Click Google OAuth 2.0** |
-| **`POST`** | `/api/v1/auth/forgot-password` • `reset-password` | Công khai | Khôi phục mật khẩu bằng **OTP 6 số băm HMAC-SHA256** (hiệu lực 10 phút) |
-| **`GET/PUT`** | `/api/v1/auth/me` • `profile` • `preferences` • `change-password` | Đã đăng nhập (`401`) | Hồ sơ, cấu hình cá nhân hóa (ngưỡng mặc định, cỡ chữ, **Domain Whitelist**) & đổi mật khẩu |
+| **`POST`** | `/api/v1/auth/forgot-password` • `reset-password` | Công khai | Khôi phục mật khẩu bằng **OTP 6 số băm HMAC-SHA256** (hiệu lực 10 phút, ẩn `demo_otp` mặc định trừ khi bật `ALLOW_LOCAL_DEMO_OTP=1`) |
+| **`GET/PUT`** | `/api/v1/auth/me` • `profile` • `preferences` • `change-password` | Đã đăng nhập (`401`) | Hồ sơ (khóa chống tự nâng quyền RBAC `403`), cấu hình cá nhân hóa (**Domain Whitelist**) & đổi mật khẩu |
 | **`GET/DEL`** | `/api/v1/history` • `/history/{id}` • `PATCH /history/{id}/pin` | Đã đăng nhập (`401`) | Nhật ký SQL Server lọc đa chiều (`q`, `class_code`, `language`, `verdict`, `review_status`, `date_from/to`, `pinned_only`) |
 | **`GET`** | `/api/v1/history/export` • `/api/v1/stats` • `/api/v1/classes/summary` | Đã đăng nhập (`401`) | Xuất lịch sử đang lọc ra `.XLSX`/`.CSV`, thống kê KPI & tóm tắt theo lớp đúng chuẩn RBAC |
 | **`POST`** | `/api/v1/compare` | Đã đăng nhập (`401`) | **So sánh 2 phiên bản bài viết (`Version Diff`)** theo 2 lượt quét lịch sử hoặc 2 đoạn văn bản |
 | **`GET`** | `/api/v1/report/pdf/{id}` | Đã đăng nhập (`401`) | **Xuất Biên bản Kiểm định PDF A4** kèm Lời phê GV, QR Code & chữ ký số `HMAC-SHA256` |
-| **`PUT`** | `/api/v1/history/{id}/review` | Giảng viên (`403`) | Lưu **Trạng thái phê duyệt & Lời phê chính thức** lên SQL Server để in ra PDF |
+| **`PATCH`** | `/api/v1/history/{id}/review` | Giảng viên (`403`) | Lưu **Trạng thái phê duyệt & Lời phê chính thức** lên SQL Server để in ra PDF |
 | **`POST`** | `/api/v1/classroom/batch-scan` | Giảng viên (`403`) | **Chấm bài cả lớp (`.ZIP` / Multi-file)** kèm phát hiện **Trùng lặp chéo $\ge 75\%$** |
 | **`GET/DEL`** | `/api/v1/classroom/batches` • `/batches/{id}` • `/batches/{id}/export` | Giảng viên (`403`) | Quản lý đợt chấm lớp học & **Xuất Bảng Điểm `.XLSX` (3 sheet) / `.CSV` (UTF-8 BOM)** |
 
 ---
 
-## Bộ 9 Biểu Đồ Khoa Học 300 DPI (`docs/reports/figures/`)
+## Bộ Biểu Đồ Khoa Học 300 DPI (`docs/reports/figures/`)
 
-1. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
-2. `confusion_matrix_weighted_ensemble.png` — Ma trận nhầm lẫn chi tiết của mô hình kết hợp.
-3. `confusion_matrices_all_models.png` — Lưới đối sánh 6 ma trận nhầm lẫn cạnh nhau.
-4. `metrics_comparison_bar.png` — Biểu đồ cột so sánh 4 thang đo (Accuracy, Precision, Recall, F1).
-5. `ensemble_weights_distribution.png` — Trực quan hóa đóng góp trọng số các mô hình thành phần.
-6. `toefl_domain_shift_comparison.png` — Phân tích hiện tượng Dịch chuyển miền (Domain Shift) trên tập TOEFL.
-7. `vietnamese_5k_vs_8k_genre_comparison.png` — Đối sánh bước nhảy vọt đa thể loại của tuyến Tiếng Việt Pre-2022.
-8. `vietnamese_8k_confusion_and_roc.png` — Ma trận nhầm lẫn & đường cong ROC-AUC tuyến Tiếng Việt Pre-2022.
-9. `length_sensitivity_analysis.png` — Phân tích độ nhạy theo độ dài văn bản (Short / Medium / Long) song ngữ Việt - Anh.
+### Biểu đồ thế hệ v4 mới nhất (trích trực tiếp từ JSON/CSV kiểm định FP16)
+1. `v4_11_gates_comparison.png` — Đối chiếu toàn bộ **11/11 cổng kiểm định** (v3 Baseline vs v4 Hybrid FP16 trên 10.602 đầu vào, gồm Qwen2.5 & Phi-3.5 S1/S2).
+2. `v4_ablation_and_fpr.png` — Phân tích **Ablation** (mô hình đơn lẻ vs Hybrid v4) và kiểm soát tỷ lệ báo oan **FPR** (EN 1,67%, VI 3,02%, TOEFL 6,35%).
+3. `v4_domain_unseen_heatmap.png` — Bản đồ nhiệt (Heatmap) độ bền vững theo **7 miền EN & 13 thể loại VI** trên tập gốc và Unseen LLM S2.
+4. `v4_runtime_vram_latency.png` — Đo đạc thực tế **VRAM FP16** (đỉnh toàn GPU 1,80 GB ≤ 2,50 GB) và độ trễ suy luận trên RTX 3050 Laptop.
+
+### Biểu đồ lưu trữ các đợt nền tảng (v1–v3)
+5. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
+6. `confusion_matrix_weighted_ensemble.png` — Ma trận nhầm lẫn chi tiết của mô hình kết hợp.
+7. `confusion_matrices_all_models.png` — Lưới đối sánh 6 ma trận nhầm lẫn cạnh nhau.
+8. `metrics_comparison_bar.png` — Biểu đồ cột so sánh 4 thang đo (Accuracy, Precision, Recall, F1).
+9. `ensemble_weights_distribution.png` — Trực quan hóa đóng góp trọng số các mô hình thành phần.
+10. `toefl_domain_shift_comparison.png` — Phân tích hiện tượng Dịch chuyển miền (Domain Shift) trên tập TOEFL.
+11. `vietnamese_5k_vs_8k_genre_comparison.png` — Đối sánh bước nhảy vọt đa thể loại của tuyến Tiếng Việt Pre-2022.
+12. `vietnamese_8k_confusion_and_roc.png` — Ma trận nhầm lẫn & đường cong ROC-AUC tuyến Tiếng Việt Pre-2022.
+13. `length_sensitivity_analysis.png` — Phân tích độ nhạy theo độ dài văn bản (Short / Medium / Long) song ngữ Việt - Anh.
