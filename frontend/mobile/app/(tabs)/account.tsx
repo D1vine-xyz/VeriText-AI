@@ -467,6 +467,11 @@ export default function AccountScreen() {
       const res = await pingHealth(normalized);
       setHealthData(res);
       setHealthCheckedUrl(normalized);
+      if (normalized !== serverBaseUrl) {
+        const saved = await setServerBaseUrl(normalized);
+        setDraftUrl(saved);
+        setUrlSavedNotice(`Kết nối thành công và đã tự động lưu ${saved}`);
+      }
       triggerLightHaptic();
     } catch (err) {
       setHealthData(null);
@@ -522,7 +527,22 @@ export default function AccountScreen() {
 
   const modelStatusList = healthData
     ? [
-        { key: "phobert", label: "PhoBERT", loaded: healthData.models_loaded.phobert },
+        { key: "phobert", label: "PhoBERT v4.4", loaded: healthData.models_loaded.phobert },
+        ...(typeof healthData.models_loaded.phobert_v3_anchor === "boolean"
+          ? [
+              {
+                key: "phobert_v3_anchor",
+                label: "PhoBERT Anchor",
+                loaded: healthData.models_loaded.phobert_v3_anchor,
+              },
+            ]
+          : []),
+        ...(typeof healthData.models_loaded.xlmr === "boolean"
+          ? [{ key: "xlmr", label: "XLM-R 512", loaded: healthData.models_loaded.xlmr }]
+          : []),
+        ...(typeof healthData.models_loaded.gpt2_vi === "boolean"
+          ? [{ key: "gpt2_vi", label: "GPT-2 VI", loaded: healthData.models_loaded.gpt2_vi }]
+          : []),
         { key: "bert", label: "BERT", loaded: healthData.models_loaded.bert },
         { key: "roberta", label: "RoBERTa", loaded: healthData.models_loaded.roberta },
         {
@@ -530,11 +550,23 @@ export default function AccountScreen() {
           label: "Longformer",
           loaded: healthData.models_loaded.longformer,
         },
+        ...(typeof healthData.models_loaded.gpt2_en === "boolean"
+          ? [{ key: "gpt2_en", label: "GPT-2 EN", loaded: healthData.models_loaded.gpt2_en }]
+          : []),
         {
           key: "stacking",
-          label: "Stacking",
+          label: "Stacking EN",
           loaded: healthData.models_loaded.stacking_meta_learner,
         },
+        ...(typeof healthData.models_loaded.vi_hybrid_stacking === "boolean"
+          ? [
+              {
+                key: "vi_hybrid_stacking",
+                label: "Blend VI",
+                loaded: healthData.models_loaded.vi_hybrid_stacking,
+              },
+            ]
+          : []),
       ]
     : [];
 

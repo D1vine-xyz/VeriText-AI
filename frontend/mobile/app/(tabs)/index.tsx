@@ -157,7 +157,7 @@ export default function ScanScreen() {
   const [attachment, setAttachment] = useState<SelectedAttachment | null>(null);
   const [preset, setPreset] = useState<StrictnessPreset>("balanced");
   const [filterQuotes, setFilterQuotes] = useState(false);
-  const [filterReferences, setFilterReferences] = useState(false);
+  const [filterReferences, setFilterReferences] = useState(true);
   const [language, setLanguage] = useState<LanguageOption>("auto");
   const [sampleIndex, setSampleIndex] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);

@@ -76,20 +76,29 @@ export interface ResetPasswordResponse {
 export interface HealthResponse {
   status: string;
   ready: boolean;
+  version?: string;
+  engine?: string;
   device: string;
   languages_supported: string[];
+  models_count?: number;
   models_loaded: {
     bert: boolean;
     roberta: boolean;
     longformer: boolean;
     phobert: boolean;
+    phobert_v3_anchor?: boolean;
+    xlmr?: boolean;
+    gpt2_en?: boolean;
+    gpt2_vi?: boolean;
     stacking_meta_learner: boolean;
+    vi_hybrid_stacking?: boolean;
   };
   ensemble_weights?: {
     longformer: number | null;
     bert: number | null;
     roberta: number | null;
   } | null;
+  vi_ensemble_weights?: Record<string, number> | null;
 }
 
 export interface BypassReport {

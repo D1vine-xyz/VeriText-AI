@@ -103,8 +103,8 @@ describe("formatters", () => {
     assert.deepEqual(getReviewStatusMeta("interview"), { label: "Yêu cầu giải trình", tone: "danger" });
     assert.deepEqual(getReviewStatusMeta(null), { label: "Chưa đánh giá", tone: "neutral" });
 
-    assert.equal(getLanguageLabel("vi"), "Tiếng Việt (PhoBERT v2)");
-    assert.equal(getLanguageLabel("en"), "Tiếng Anh (Ensemble 3 PLMs)");
+    assert.equal(getLanguageLabel("vi"), "Tiếng Việt (Hybrid v4: PhoBERT + XLM-R)");
+    assert.equal(getLanguageLabel("en"), "Tiếng Anh (Hybrid v4: 3 PLMs + GPT-2)");
     assert.equal(getLanguageLabel("auto"), "Song ngữ tự động");
   });
 

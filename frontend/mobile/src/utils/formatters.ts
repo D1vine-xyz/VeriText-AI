@@ -72,8 +72,8 @@ export function getReviewStatusMeta(status: string | null | undefined): {
 }
 
 export function getLanguageLabel(lang: string | null | undefined): string {
-  if (lang === "vi") return "Tiếng Việt (PhoBERT v2)";
-  if (lang === "en") return "Tiếng Anh (Ensemble 3 PLMs)";
+  if (lang === "vi") return "Tiếng Việt (Hybrid v4: PhoBERT + XLM-R)";
+  if (lang === "en") return "Tiếng Anh (Hybrid v4: 3 PLMs + GPT-2)";
   return "Song ngữ tự động";
 }
 

@@ -66,7 +66,7 @@ npx tsc --noEmit
 ## 4. Kịch bản Demo 3 phút trước Hội đồng (Đồng bộ Web <-> Mobile)
 
 1. **Chuẩn bị trước giờ trình bày (15 giây)**:
-   - Bật `start_server.bat` (đã nạp xong 4 mô hình EN/VI + EasyOCR trên GPU).
+   - Bật `start_server.bat` (đã nạp xong 8 mô hình Hybrid v4 EN/VI + EasyOCR, CUDA FP16 ≤ 1,80 GB VRAM).
    - Bật `start_mobile.bat` (cắm cáp USB Android với `adb reverse` sẵn sàng hoặc Wi-Fi LAN ổn định).
    - Mở sẵn trình duyệt Web Workspace tại `http://localhost:8000/workspace` đăng nhập tài khoản Giảng viên (`giangvien@veritext.ai` / `123456`).
    - Trên Mobile, đăng nhập tài khoản Sinh viên (`sinhvien@veritext.ai` / `123456`) ở **Tab Cài đặt**.

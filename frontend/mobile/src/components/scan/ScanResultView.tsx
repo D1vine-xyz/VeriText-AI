@@ -734,7 +734,7 @@ export function ScanResultView({ data }: ScanResultViewProps) {
                     <Text
                       style={[styles.sentenceIdx, { color: theme.textMuted }]}
                     >
-                      Câu {(s.sentence_index ?? idx) + 1}
+                      Câu {s.sentence_index ?? idx + 1}
                     </Text>
                   </View>
                   <Text
