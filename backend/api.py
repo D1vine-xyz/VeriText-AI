@@ -386,12 +386,27 @@ def update_my_profile(
     req: UpdateProfileRequest,
     current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Cập nhật Họ tên, Avatar, Trường/Khoa/Lớp, Danh sách lớp & Vai trò, đồng thời cấp lại JWT mới."""
+    """Cập nhật Họ tên, Avatar, Trường/Khoa/Lớp & Danh sách lớp, đồng thời cấp lại JWT mới (chặn tự nâng quyền RBAC)."""
+    current_role = str(current_user.get("role") or "student").strip().lower()
+    allowed_role_update: Optional[str] = None
+    if req.role is not None:
+        requested_role = (
+            "teacher"
+            if req.role.strip().lower() in ("teacher", "giangvien", "giảng viên")
+            else "student"
+        )
+        if requested_role != current_role and current_role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Không được phép tự thay đổi vai trò phân quyền (RBAC). Vui lòng liên hệ quản trị viên.",
+            )
+        if current_role == "admin":
+            allowed_role_update = requested_role
     try:
         updated = db.update_user_profile(
             user_id=current_user["id"],
             full_name=req.full_name,
-            role=req.role,
+            role=allowed_role_update,
             avatar_url=req.avatar_url,
             school_name=req.school_name,
             department_name=req.department_name,
@@ -484,15 +499,28 @@ def request_password_reset(req: ForgotPasswordRequest):
             "message": f"Đã gửi mã OTP 6 số tới {masked}. Vui lòng kiểm tra hộp thư (kể cả mục Spam).",
         }
 
+    allow_demo_otp = os.environ.get("ALLOW_LOCAL_DEMO_OTP", "0").strip().lower() in ("1", "true", "yes", "on")
+    if allow_demo_otp:
+        return {
+            "success": True,
+            "delivery_mode": delivery_mode,
+            "masked_email": masked,
+            "expires_minutes": otp_info["expires_minutes"],
+            "demo_otp": otp_info["otp_code"],
+            "message": (
+                f"Hệ thống đang bật chế độ OTP cục bộ (ALLOW_LOCAL_DEMO_OTP=1). "
+                f"Mã OTP 6 số dành cho {masked} đã được cấp ngay bên dưới."
+            ),
+        }
+
     return {
         "success": True,
-        "delivery_mode": delivery_mode,
+        "delivery_mode": "local_console",
         "masked_email": masked,
         "expires_minutes": otp_info["expires_minutes"],
-        "demo_otp": otp_info["otp_code"],
         "message": (
-            f"Hệ thống đang chạy chế độ cục bộ (chưa cấu hình SMTP Email). "
-            f"Mã OTP 6 số dành cho {masked} đã được cấp ngay bên dưới."
+            f"Hệ thống chưa cấu hình SMTP Email. Vì lý do bảo mật, mã OTP 6 số cho {masked} "
+            f"không trả trực tiếp qua API mà chỉ ghi trên console máy chủ cục bộ."
         ),
     }
 

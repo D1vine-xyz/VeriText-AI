@@ -9,8 +9,10 @@ chạy hoàn toàn cục bộ trên CPU/GPU mà không cần API trả phí bên
 import io
 import os
 import re
+import sys
 import threading
 import unicodedata
+from contextlib import nullcontext
 from typing import Any, Dict, List
 
 import numpy as np
@@ -28,8 +30,11 @@ _easyocr_reader_cpu = None
 _ocr_using_gpu = False
 
 
+MIN_AUTO_OCR_GPU_BYTES = 6 * (1024 ** 3)  # Chỉ tự bật OCR GPU khi VRAM >= 6 GB để tránh tranh chấp Hybrid v4 trên RTX 3050 4 GB
+
+
 def _should_use_gpu() -> bool:
-    """Quyết định bật GPU cho EasyOCR (tôn trọng OCR_USE_GPU và kiểm tra dung lượng VRAM)."""
+    """Quyết định bật GPU cho EasyOCR (tôn trọng OCR_USE_GPU và kiểm tra ngưỡng VRAM an toàn với Hybrid v4)."""
     env_flag = os.environ.get("OCR_USE_GPU", "auto").strip().lower()
     if env_flag in ("0", "false", "no", "off", "cpu"):
         return False
@@ -39,9 +44,22 @@ def _should_use_gpu() -> bool:
         return False
     if env_flag in ("1", "true", "yes", "on", "gpu", "cuda"):
         return True
-    # Chế độ auto: cho phép chạy GPU vì 4 Transformer FP16 chỉ còn ~1.03 GB VRAM;
-    # kết hợp canvas_size=1280 & empty_cache() + tự động fallback CPU nếu OOM.
-    return True
+    try:
+        total_vram = int(torch.cuda.get_device_properties(0).total_memory)
+    except Exception:
+        total_vram = 0
+    # Chế độ auto: trên GPU <= 4 GB (như RTX 3050 Laptop), ưu tiên chạy EasyOCR trên CPU
+    # để giữ toàn bộ VRAM cho 8 mô hình Hybrid v4 FP16 (đỉnh 1.80 GB <= 2.50 GB), tránh CUDA OOM.
+    return total_vram >= MIN_AUTO_OCR_GPU_BYTES
+
+
+def _get_shared_cuda_lock():
+    """Dùng chung _DEVICE_LOCK của HybridRuntime nếu OCR chạy trên CUDA để tránh xung đột VRAM đa luồng."""
+    if not _ocr_using_gpu:
+        return nullcontext()
+    hr = sys.modules.get("hybrid_runtime")
+    lock = getattr(hr, "_DEVICE_LOCK", None) if hr is not None else None
+    return lock if lock is not None else nullcontext()
 
 
 def _get_easyocr_reader(force_cpu: bool = False):
@@ -76,7 +94,7 @@ def _run_readtext_safe(img_arr: np.ndarray) -> List[str]:
     import torch
 
     reader = _get_easyocr_reader(force_cpu=False)
-    with _ocr_run_lock:
+    with _ocr_run_lock, _get_shared_cuda_lock():
         try:
             with torch.inference_mode():
                 return reader.readtext(img_arr, detail=0, paragraph=True, canvas_size=1280)

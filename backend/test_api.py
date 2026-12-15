@@ -478,15 +478,22 @@ class TestDetectionAPI(unittest.TestCase):
         )
         self.assertEqual(bad_attr.status_code, 400)
 
+        # 4b. RBAC: Chặn sinh viên tự leo thang đặc quyền lên giảng viên qua PUT /api/v1/auth/profile
+        escalate_res = self.client.put(
+            "/api/v1/auth/profile",
+            json={"role": "teacher"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(escalate_res.status_code, 403)
+
         upd = self.client.put(
             "/api/v1/auth/profile",
             json={
                 "full_name": "TS. Nguyen Updated",
-                "role": "teacher",
                 "school_name": "ĐH Công nghệ Thông tin",
                 "department_name": "Khoa Kỹ thuật Phần mềm",
-                "academic_code": "GV-999",
-                "class_name": "Cố vấn K16",
+                "academic_code": "SV-999",
+                "class_name": "K16-SE",
                 "default_preset": "strict",
                 "avatar_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
                 "managed_classes": [
@@ -498,9 +505,9 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(upd.status_code, 200)
         u_upd = upd.json()["user"]
         self.assertEqual(u_upd["full_name"], "TS. Nguyen Updated")
-        self.assertEqual(u_upd["role"], "teacher")
+        self.assertEqual(u_upd["role"], "student")
         self.assertEqual(u_upd["school_name"], "ĐH Công nghệ Thông tin")
-        self.assertEqual(u_upd["academic_code"], "GV-999")
+        self.assertEqual(u_upd["academic_code"], "SV-999")
         self.assertEqual(len(u_upd["managed_classes"]), 1)
         self.assertEqual(u_upd["managed_classes"][0]["code"], "SE347")
         self.assertEqual(u_upd["default_preset"], "strict")
@@ -832,8 +839,16 @@ class TestDetectionAPI(unittest.TestCase):
             })
             self.assertEqual(reg.status_code, 200)
 
-            # 3. Yêu cầu mã OTP (chế độ cục bộ khi chưa cấu hình SMTP)
-            with patch("auth.get_smtp_config", return_value=None):
+            # 3a. Mặc định khi chưa cấu hình SMTP và không bật ALLOW_LOCAL_DEMO_OTP -> KHÔNG lộ demo_otp qua API
+            with patch("auth.get_smtp_config", return_value=None), patch.dict(os.environ, {"ALLOW_LOCAL_DEMO_OTP": "0"}):
+                req_hidden = self.client.post("/api/v1/auth/forgot-password", json={"email": test_email})
+            self.assertEqual(req_hidden.status_code, 200)
+            hidden_data = req_hidden.json()
+            self.assertEqual(hidden_data["delivery_mode"], "local_console")
+            self.assertNotIn("demo_otp", hidden_data)
+
+            # 3b. Khi bật rõ ALLOW_LOCAL_DEMO_OTP=1 -> trả demo_otp phục vụ kiểm thử/demo cục bộ
+            with patch("auth.get_smtp_config", return_value=None), patch.dict(os.environ, {"ALLOW_LOCAL_DEMO_OTP": "1"}):
                 req_otp = self.client.post("/api/v1/auth/forgot-password", json={"email": test_email})
             self.assertEqual(req_otp.status_code, 200)
             otp_data = req_otp.json()
