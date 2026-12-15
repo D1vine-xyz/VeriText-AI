@@ -328,8 +328,8 @@
             <label for="sb-pref-language">Ngôn ngữ ưu tiên</label>
             <select id="sb-pref-language" class="drawer-input drawer-input-compact">
               <option value="auto">Tự động nhận diện</option>
-              <option value="vi">Tiếng Việt (PhoBERT)</option>
-              <option value="en">Tiếng Anh (Ensemble)</option>
+              <option value="vi">Tiếng Việt (Hybrid v4: PhoBERT + XLM-R)</option>
+              <option value="en">Tiếng Anh (Hybrid v4: 3 PLMs + GPT-2)</option>
             </select>
           </div>
           <div class="drawer-pref-row">
@@ -757,12 +757,12 @@
 
         <!-- Ensemble / Model Breakdown -->
         <div class="models-breakdown-box">
-          <div id="models-box-title" class="models-box-title">Đóng góp từ 3 Mô hình Nền tảng (Ensemble Stacking + Temp Scaling):</div>
+          <div id="models-box-title" class="models-box-title">Đóng góp từ Cụm Mô hình Nền tảng (Hybrid Stacking v4 + Temp Scaling):</div>
           <div class="models-row-grid">
             <div class="model-stat-col primary-col" id="col-model-1">
               <div class="model-col-header">
                 <span class="model-name" id="name-model-1">Longformer</span>
-                <span class="model-weight" id="weight-model-1">1024 Tokens (15.9%)</span>
+                <span class="model-weight" id="weight-model-1">1024 Tokens (36.3%)</span>
               </div>
               <div class="model-mini-bar">
                 <div id="bar-longformer" class="model-mini-fill" style="width: 98%;"></div>
@@ -773,7 +773,7 @@
             <div class="model-stat-col" id="col-model-2">
               <div class="model-col-header">
                 <span class="model-name" id="name-model-2">BERT</span>
-                <span class="model-weight" id="weight-model-2">Trụ cột (46.6%)</span>
+                <span class="model-weight" id="weight-model-2">Trụ cột (53.7%)</span>
               </div>
               <div class="model-mini-bar">
                 <div id="bar-bert" class="model-mini-fill" style="width: 95%;"></div>
@@ -784,7 +784,7 @@
             <div class="model-stat-col" id="col-model-3">
               <div class="model-col-header">
                 <span class="model-name" id="name-model-3">RoBERTa</span>
-                <span class="model-weight" id="weight-model-3">Trọng số 37.5%</span>
+                <span class="model-weight" id="weight-model-3">Trọng số 10.0%</span>
               </div>
               <div class="model-mini-bar">
                 <div id="bar-roberta" class="model-mini-fill" style="width: 93%;"></div>
@@ -1357,9 +1357,10 @@
         <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 18px;">Sơ Đồ Kiến Trúc Hệ Thống (3-Tier Software Architecture)</h3>
         
         <div class="arch-layer-box">
-          <h4>1. TẦNG KHÁCH HÀNG (CLIENT APPLICATION LAYER)</h4>
+          <h4>1. TẦNG KHÁCH HÀNG ĐA NỀN TẢNG (CLIENT APPLICATION LAYER)</h4>
           <div class="arch-chips-row">
             <span class="arch-chip-item">Web Workspace SPA &amp; Showcase Editorial (/ &amp; /workspace)</span>
+            <span class="arch-chip-item">Mobile App Android/iOS (React Native + Expo SDK 58 · Camera OCR &amp; Quét QR PDF)</span>
             <span class="arch-chip-item">Chrome Extension v3.2 (Kiểm tra nhanh không cần đăng nhập &amp; Giải thích XAI)</span>
             <span class="arch-chip-item">CLI Interface (inference.py interactive &amp; benchmark)</span>
           </div>
@@ -1368,41 +1369,40 @@
         <div class="arch-arrow-divider">↓ HTTP / JSON RESTful Endpoints (FastAPI Non-blocking Threadpool)</div>
 
         <div class="arch-layer-box">
-          <h4>2. TẦNG DỊCH VỤ BACKEND &amp; PHÁP Y VĂN BẢN (FASTAPI GATEWAY)</h4>
+          <h4>2. TẦNG DỊCH VỤ BACKEND &amp; PHÁP Y VĂN BẢN (FASTAPI GATEWAY v4.0)</h4>
           <div class="arch-chips-row">
             <span class="arch-chip-item">Anti-Bypass &amp; Smart Academic Filter</span>
             <span class="arch-chip-item">Offline OCR Song Ngữ (PyMuPDF + EasyOCR)</span>
             <span class="arch-chip-item">Explainable AI (Burstiness • MATTR • Clichés)</span>
-            <span class="arch-chip-item">Classroom Batch (.ZIP → Excel .XLSX / .CSV)</span>
-            <span class="arch-chip-item">JWT + Bcrypt + Google OAuth 2.0 RBAC</span>
-            <span class="arch-chip-item">Microsoft SQL Server 2022 (VeriTextAI)</span>
+            <span class="arch-chip-item">Classroom Batch (.ZIP → Trùng lặp chéo ≥75% → Excel 3 sheet)</span>
+            <span class="arch-chip-item">JWT + Bcrypt + OTP + Google OAuth 2.0 RBAC</span>
+            <span class="arch-chip-item">Microsoft SQL Server 2022 (VeriTextAI · 4 bảng)</span>
             <span class="arch-chip-item">ReportLab PDF + Chữ ký số HMAC-SHA256 QR</span>
           </div>
         </div>
 
-        <div class="arch-arrow-divider">↓ Dynamic Language Router &amp; Sliding-Window Multi-Chunk Tensors (CUDA/CPU)</div>
+        <div class="arch-arrow-divider">↓ Dynamic Language Router &amp; HybridRuntime FP16 Offload (Đỉnh GPU 1,80 GB ≤ 2,50 GB)</div>
 
         <div class="arch-layer-box">
-          <h4>3. TẦNG SUY LUẬN TRÍ TUỆ NHÂN TẠO (SONG NGỮ EN v2 12K / VI v3.1 15K)</h4>
+          <h4>3. TẦNG SUY LUẬN TRÍ TUỆ NHÂN TẠO (HYBRID v4 — 8 MÔ HÌNH · ĐẠT 11/11 CỔNG UNSEEN LLM)</h4>
           <div class="arch-chips-row">
-            <span class="arch-chip-item">PhoBERT-base-v2 + PyVi (v3.1 · 15.000 mẫu Pre-2022 · 98.58% Acc)</span>
-            <span class="arch-chip-item">Ensemble Stacking + Temp Scaling EN (12.000 mẫu Đa miền · 95.08% Acc)</span>
-            <span class="arch-chip-item">BERT-base-uncased (512 context · 46.61% Weight)</span>
-            <span class="arch-chip-item">RoBERTa-base (512 context · 37.50% Weight)</span>
-            <span class="arch-chip-item">Longformer-base-4096 (1024 Sliding-Window · 15.89% Weight)</span>
+            <span class="arch-chip-item">EN Hybrid Stacking v4: BERT (53.7%) + Longformer-1024 (36.3%) + RoBERTa (10.0%) + GPT-2 (Acc 95.67% · FPR 1.67% · TOEFL 96.83%)</span>
+            <span class="arch-chip-item">VI Hybrid Blend v4: PhoBERT v4.4 (85.5%) + XLM-RoBERTa 512 (14.5%) + PhoBERT v3 Anchor + GPT-2 VI (Acc 98.04% · FPR 3.02%)</span>
+            <span class="arch-chip-item">Kiểm định Unseen 3rd-Party LLM (Qwen2.5 &amp; Phi-3.5): 11/11 cổng PASS (≥ 84.00%) trên 10.602 đầu vào</span>
+            <span class="arch-chip-item">Kiểm thử tự động: 38/38 hệ thống &amp; 68/68 mô hình PASS</span>
           </div>
         </div>
 
         <div style="margin-top: 32px;">
-          <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Bảng Đối So Sánh Hiệu Năng Thực Nghiệm (Scientific Benchmarks — Bản Nâng Cấp Đa Miền)</h3>
+          <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Bảng 1: Hiệu Năng Thực Nghiệm Trên Tập Kiểm Định Chuẩn (v4 CUDA FP16 — RTX 3050)</h3>
           <div class="table-wrapper">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Mô Hình / Chiến Lược</th>
-                  <th>Số Tham Số</th>
+                  <th>Kiến Trúc / Đặc Trưng</th>
                   <th>Ngữ Cảnh</th>
-                  <th>Test Accuracy</th>
+                  <th>Accuracy</th>
                   <th>Precision</th>
                   <th>Recall</th>
                   <th>F1-Score</th>
@@ -1411,75 +1411,114 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><b>BERT</b> (bert-base-uncased • EN v2 12K)</td>
-                  <td>110M</td>
+                  <td><b>BERT</b> (bert-base-uncased • EN v4)</td>
+                  <td>110M · T=0.99</td>
                   <td>512</td>
-                  <td>93.92%</td>
-                  <td>91.76%</td>
-                  <td>96.50%</td>
-                  <td>94.07%</td>
-                  <td>98.50%</td>
+                  <td>93.08%</td>
+                  <td>91.36%</td>
+                  <td>95.17%</td>
+                  <td>93.22%</td>
+                  <td>97.75%</td>
                 </tr>
                 <tr>
-                  <td><b>RoBERTa</b> (roberta-base • EN v2 12K)</td>
-                  <td>125M</td>
+                  <td><b>RoBERTa</b> (roberta-base • EN v4)</td>
+                  <td>125M · T=1.16</td>
                   <td>512</td>
-                  <td>92.33%</td>
-                  <td>88.72%</td>
-                  <td><b>97.00%</b></td>
-                  <td>92.68%</td>
-                  <td>96.70%</td>
+                  <td>92.42%</td>
+                  <td>89.95%</td>
+                  <td>95.50%</td>
+                  <td>92.64%</td>
+                  <td>97.47%</td>
                 </tr>
                 <tr>
-                  <td><b>Longformer</b> (allenai/longformer-4096 • EN v2 12K)</td>
-                  <td>149M</td>
+                  <td><b>Longformer</b> (allenai/longformer-4096 • EN v4)</td>
+                  <td>149M · T=1.18</td>
                   <td><b>1024</b></td>
-                  <td>90.83%</td>
-                  <td>86.57%</td>
-                  <td>96.67%</td>
-                  <td>91.34%</td>
-                  <td>98.30%</td>
-                </tr>
-                <tr>
-                  <td><b>Ensemble (Weighted Soft Voting • EN v2 12K)</b></td>
-                  <td>384M</td>
-                  <td>1024</td>
-                  <td>94.25%</td>
-                  <td>92.34%</td>
-                  <td>96.50%</td>
-                  <td>94.38%</td>
-                  <td>98.56%</td>
+                  <td>92.67%</td>
+                  <td>90.00%</td>
+                  <td>96.00%</td>
+                  <td>92.90%</td>
+                  <td>98.02%</td>
                 </tr>
                 <tr class="row-highlight-en">
-                  <td><b>Ensemble (Stacking + Temp Scaling • EN v2 12K)</b></td>
-                  <td><b>384M</b></td>
+                  <td><b>EN Hybrid Stacking v4 (3 PLMs + GPT-2 • 1.200 mẫu)</b></td>
+                  <td><b>HGB Calibrated · 31 feats</b></td>
                   <td><b>1024 (SW)</b></td>
-                  <td><b>95.08%</b></td>
-                  <td><b>93.98%</b></td>
-                  <td>96.33%</td>
-                  <td><b>95.14%</b></td>
-                  <td><b>98.60%</b></td>
+                  <td><b>95.67%</b></td>
+                  <td><b>98.24%</b></td>
+                  <td>93.00%</td>
+                  <td><b>95.55%</b></td>
+                  <td><b>98.74%</b></td>
                 </tr>
                 <tr>
-                  <td><b>Cross-Domain Zero-Shot TOEFL (252 Essays, th=0.5)</b></td>
-                  <td>384M</td>
+                  <td><b>TOEFL Zero-Shot OOD (252 bài luận ngoại miền)</b></td>
+                  <td>EN Hybrid v4 (FPR 6.35%)</td>
                   <td>1024</td>
-                  <td><b>83.33%</b></td>
-                  <td>75.00%</td>
-                  <td><b>100.0%</b></td>
-                  <td><b>85.71%</b></td>
-                  <td><b>96.82%</b></td>
+                  <td><b>96.83%</b></td>
+                  <td>94.03%</td>
+                  <td><b>100.00%</b></td>
+                  <td><b>96.92%</b></td>
+                  <td><b>99.76%</b></td>
+                </tr>
+                <tr>
+                  <td><b>PhoBERT v2 v4.4</b> (vinai/phobert-base-v2 • VI)</td>
+                  <td>135M · PyVi · T=1.14</td>
+                  <td>256 (SW)</td>
+                  <td>95.02%</td>
+                  <td>91.75%</td>
+                  <td>98.93%</td>
+                  <td>95.21%</td>
+                  <td>99.58%</td>
+                </tr>
+                <tr>
+                  <td><b>XLM-RoBERTa-base</b> (xlm-roberta-base • VI)</td>
+                  <td>278M · T=0.97</td>
+                  <td>512 (SW)</td>
+                  <td>83.42%</td>
+                  <td>75.25%</td>
+                  <td><b>99.56%</b></td>
+                  <td>85.71%</td>
+                  <td>97.62%</td>
                 </tr>
                 <tr class="row-highlight-vi">
-                  <td><b>PhoBERT v2 + PyVi (Tiếng Việt — v3.1 15K Pre-2022, 22 nhóm)</b></td>
-                  <td>135M</td>
-                  <td><b>256 (SW)</b></td>
-                  <td><b>98.58%</b></td>
-                  <td><b>97.89%</b></td>
-                  <td><b>99.29%</b></td>
-                  <td><b>98.59%</b></td>
-                  <td><b>99.89%</b></td>
+                  <td><b>VI Hybrid Blend v4 (Specialists + v4.6 • 2.250 mẫu)</b></td>
+                  <td><b>Dual-PLM + Anchor + GPT-2 VI (114 feats)</b></td>
+                  <td><b>512 (SW)</b></td>
+                  <td><b>98.04%</b></td>
+                  <td><b>97.04%</b></td>
+                  <td><b>99.11%</b></td>
+                  <td><b>98.06%</b></td>
+                  <td><b>99.83%</b></td>
                 </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top: 28px;">
+          <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 10px;">Bảng 2: Đối Chiếu Chống Mô Hình Unseen LLM Bên Thứ 3 — 11/11 Cổng Đạt (v3 vs v4 FP16)</h3>
+          <p style="font-size: 12.5px; color: var(--text-sub); margin-bottom: 12px;">
+            Đo trên 100% tập kiểm định (10.602 đầu vào). S1: AI diễn đạt lại bài AI · S2: AI viết lại bài người · BA: Balanced Accuracy · FPR: Tỷ lệ báo oan bài người.
+          </p>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Cổng Kiểm Định</th>
+                  <th>Chỉ Số</th>
+                  <th>v3 Baseline (5/11)</th>
+                  <th>v4 Hybrid FP16 (11/11)</th>
+                  <th>Mốc Yêu Cầu</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><b>EN Gốc (1.200)</b></td><td>Accuracy / FPR</td><td>95.00% / 6.33%</td><td><b>95.67% / 1.67%</b></td><td>≥ 95.00% / ≤ 5.00%</td></tr>
+                <tr><td><b>VI Gốc (2.250)</b></td><td>Accuracy / FPR</td><td>98.31% / 2.58%</td><td><b>98.04% / 3.02%</b></td><td>≥ 98.00% / ≤ 5.00%</td></tr>
+                <tr><td><b>TOEFL Zero-Shot (252)</b></td><td>Accuracy</td><td>83.33%</td><td><b>96.83%</b></td><td>≥ 84.00%</td></tr>
+                <tr><td><b>EN Qwen2.5 S1 / S2</b></td><td>Recall S1 · Recall / BA S2</td><td>99.50% · 84.17% / 88.92%</td><td><b>99.83% · 93.00% / 95.67%</b></td><td>≥ 84.00%</td></tr>
+                <tr><td><b>EN Phi-3.5 S1 / S2</b></td><td>Recall S1 · Recall / BA S2</td><td>97.50% · 83.67% / 88.67%</td><td><b>99.83% · 98.67% / 98.50%</b></td><td>≥ 84.00%</td></tr>
+                <tr class="row-highlight-vi"><td><b>VI Qwen2.5 S1 / S2</b></td><td>Recall S1 · Recall / BA S2</td><td>98.31% · 46.63% / 72.02%</td><td><b>99.29% · 84.90% / 90.94%</b></td><td>≥ 84.00%</td></tr>
+                <tr class="row-highlight-vi"><td><b>VI Phi-3.5 S1 / S2</b></td><td>Recall S1 · Recall / BA S2</td><td>62.19% · 24.42% / 60.92%</td><td><b>91.81% · 84.64% / 90.81%</b></td><td>≥ 84.00%</td></tr>
               </tbody>
             </table>
           </div>
@@ -1718,8 +1757,8 @@
           <input type="text" id="prof-fullname" class="auth-input" minlength="2" required>
         </div>
         <div class="auth-form-group">
-          <label for="prof-role">Vai trò sử dụng (Phân quyền RBAC):</label>
-          <select id="prof-role" class="auth-input">
+          <label for="prof-role">Vai trò sử dụng (Khóa theo phân quyền RBAC):</label>
+          <select id="prof-role" class="auth-input" disabled title="Vai trò được cố định theo chính sách bảo mật RBAC">
             <option value="student">Sinh viên (Quét cá nhân &amp; xem lịch sử riêng)</option>
             <option value="teacher">Giảng viên (Chấm cả lớp .ZIP, Xuất Excel &amp; xem toàn bộ)</option>
           </select>

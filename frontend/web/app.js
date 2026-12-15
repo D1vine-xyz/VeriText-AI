@@ -995,8 +995,8 @@ function renderResults(data) {
     verdictLangBadge.classList.toggle("lang-badge-vi", isVi);
     verdictLangBadge.classList.toggle("lang-badge-en", !isVi);
     verdictLangBadge.textContent = isVi
-      ? "Tiếng Việt (PhoBERT v2)"
-      : "Tiếng Anh (Ensemble 3 PLMs)";
+      ? "Tiếng Việt (Hybrid v4: PhoBERT + XLM-R + GPT-2)"
+      : "Tiếng Anh (Hybrid v4: 3 PLMs + GPT-2)";
   }
 
   verdictBanner.className = "verdict-header " + (isAI ? "verdict-ai" : "verdict-human");
@@ -1044,8 +1044,8 @@ function renderResults(data) {
   // 3. Model Breakdown
   if (modelsBoxTitle) {
     modelsBoxTitle.textContent = isVi
-      ? "Đánh giá từ Mô hình Chuyên biệt Tiếng Việt (PhoBERT v3.1 - 15K & PyVi):"
-      : "Đóng góp từ 3 Mô hình Nền tảng (Ensemble Stacking + Temp Scaling):";
+      ? "Đóng góp từ Cụm Mô hình Tiếng Việt Hybrid v4 (PhoBERT v4.4 + XLM-R + Anchor + GPT-2 VI):"
+      : "Đóng góp từ Cụm Mô hình Tiếng Anh Hybrid v4 (3 PLMs + GPT-2 Stacking):";
   }
 
   const animateBarFill = (barEl, widthStr) => {
@@ -1063,8 +1063,38 @@ function renderResults(data) {
   };
 
   if (isVi) {
+    const m = overall.model_breakdown && overall.model_breakdown.individual_models;
     const chunkInfo = overall.model_breakdown && overall.model_breakdown.chunk_analysis;
-    if (chunkInfo && chunkInfo.chunk_count > 1) {
+    if (m && m.phobert && m.xlmr) {
+      const pPho = ((Number(m.phobert.probability) || 0) * 100).toFixed(1);
+      const pXlmr = ((Number(m.xlmr.probability) || 0) * 100).toFixed(1);
+      const wPho = m.phobert.weight_pct || "85.5%";
+      const wXlmr = m.xlmr.weight_pct || "14.5%";
+      const chunkSuffix = chunkInfo && chunkInfo.chunk_count > 1 ? ` · ${chunkInfo.chunk_count} đoạn` : "";
+
+      if (nameModel1) nameModel1.textContent = "PhoBERT v4.4";
+      if (weightModel1) weightModel1.textContent = `Trụ cột (${wPho}${chunkSuffix})`;
+      probLongformer.textContent = `${pPho}%`;
+      animateBarFill(barLongformer, `${pPho}%`);
+
+      if (nameModel2) nameModel2.textContent = "XLM-RoBERTa 512";
+      if (weightModel2) weightModel2.textContent = `Đa ngữ (${wXlmr})`;
+      probBert.textContent = `${pXlmr}%`;
+      animateBarFill(barBert, `${pXlmr}%`);
+
+      if (m.phobert_v3 && typeof m.phobert_v3.probability === "number") {
+        const pAnchor = (m.phobert_v3.probability * 100).toFixed(1);
+        if (nameModel3) nameModel3.textContent = "PhoBERT Anchor";
+        if (weightModel3) weightModel3.textContent = "Neo FPR + GPT-2 VI";
+        probRoberta.textContent = `${pAnchor}%`;
+        animateBarFill(barRoberta, `${pAnchor}%`);
+      } else {
+        if (nameModel3) nameModel3.textContent = "GPT-2 VI + XAI";
+        if (weightModel3) weightModel3.textContent = "Hybrid Blend v4";
+        probRoberta.textContent = `${aiPct}%`;
+        animateBarFill(barRoberta, `${aiPct}%`);
+      }
+    } else if (chunkInfo && chunkInfo.chunk_count > 1) {
       const meanPct = (chunkInfo.mean_probability * 100).toFixed(1);
       const peakPct = (chunkInfo.peak_probability * 100).toFixed(1);
 
@@ -1084,7 +1114,7 @@ function renderResults(data) {
       animateBarFill(barRoberta, `${peakPct}%`);
     } else {
       if (nameModel1) nameModel1.textContent = "PhoBERT v2";
-      if (weightModel1) weightModel1.textContent = "Chuyên biệt 15K (100%)";
+      if (weightModel1) weightModel1.textContent = "Chuyên biệt VI";
       probLongformer.textContent = `${aiPct}%`;
       animateBarFill(barLongformer, `${aiPct}%`);
 
@@ -1100,9 +1130,9 @@ function renderResults(data) {
     }
   } else if (overall.model_breakdown && overall.model_breakdown.individual_models) {
     const m = overall.model_breakdown.individual_models;
-    const wLong = (m.longformer && m.longformer.weight_pct) || "15.9%";
-    const wBert = (m.bert && m.bert.weight_pct) || "46.6%";
-    const wRob = (m.roberta && m.roberta.weight_pct) || "37.5%";
+    const wLong = (m.longformer && m.longformer.weight_pct) || "36.3%";
+    const wBert = (m.bert && m.bert.weight_pct) || "53.7%";
+    const wRob = (m.roberta && m.roberta.weight_pct) || "10.0%";
 
     if (nameModel1) nameModel1.textContent = "Longformer";
     if (weightModel1) weightModel1.textContent = `1024 Tokens (${wLong})`;
@@ -2268,13 +2298,12 @@ function initProfileModal() {
     formProfInfo.addEventListener("submit", async (e) => {
       e.preventDefault();
       const fullName = document.getElementById("prof-fullname").value.trim();
-      const role = document.getElementById("prof-role").value;
       clearProfAlert();
       try {
         const res = await fetch(`${API_BASE}/api/v1/auth/profile`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-          body: JSON.stringify({ full_name: fullName, role }),
+          body: JSON.stringify({ full_name: fullName }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Không thể cập nhật hồ sơ.");
