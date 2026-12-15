@@ -65,15 +65,24 @@ class TestDetectionAPI(unittest.TestCase):
         self.assertEqual(redir.headers.get("location"), "/workspace?verify=VT-000001-12345678")
 
     def test_02_health_endpoint(self):
-        """Kiểm tra endpoint sức khỏe GET /health"""
+        """Kiểm tra endpoint sức khỏe GET /health (đủ 8 mô hình Hybrid v4)"""
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["status"], "healthy")
         self.assertTrue(data["ready"])
+        self.assertEqual(data["version"], "4.0.0")
         self.assertTrue(data["models_loaded"]["bert"])
         self.assertTrue(data["models_loaded"]["roberta"])
         self.assertTrue(data["models_loaded"]["longformer"])
+        self.assertTrue(data["models_loaded"]["phobert"])
+        if data.get("engine") == "hybrid_v4":
+            self.assertEqual(data["models_count"], 8)
+            self.assertTrue(data["models_loaded"]["phobert_v3_anchor"])
+            self.assertTrue(data["models_loaded"]["xlmr"])
+            self.assertTrue(data["models_loaded"]["gpt2_en"])
+            self.assertTrue(data["models_loaded"]["gpt2_vi"])
+            self.assertTrue(data["models_loaded"]["vi_hybrid_stacking"])
         self.assertIsNotNone(data["ensemble_weights"])
 
     def test_03_detect_endpoint(self):

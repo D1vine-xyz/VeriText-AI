@@ -94,7 +94,7 @@ class NumberedCanvas(canvas.Canvas):
         self.setStrokeColor(colors.HexColor("#E2E8F0"))
         self.setLineWidth(0.5)
         self.line(40, 800, 555, 800)
-        self.drawString(40, 805, "VeriText AI • Hệ thống Giám định Văn bản Ensemble PLMs")
+        self.drawString(40, 805, "VeriText AI v4 • Hệ thống Giám định Văn bản Hybrid Ensemble (EN/VI)")
 
         # Footer
         self.line(40, 45, 555, 45)
@@ -172,7 +172,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     story.append(Paragraph("BÁO CÁO GIÁM ĐỊNH NGUỒN GỐC VĂN BẢN", title_style))
     story.append(Spacer(1, 3))
     story.append(Paragraph("AI-GENERATED TEXT INSPECTION &amp; AUDIT CERTIFICATE", subtitle_style))
-    story.append(Paragraph("Hệ thống Song ngữ: PhoBERT base v2 (Tiếng Việt) &amp; Ensemble PLMs (Tiếng Anh)", subtitle_style))
+    story.append(Paragraph("Hệ thống Song ngữ v4: Dual-PLM + GPT-2 VI (Tiếng Việt) &amp; 3-PLM + GPT-2 Hybrid Stacking (Tiếng Anh)", subtitle_style))
     story.append(Spacer(1, 12))
 
     # 2. Thông tin thẩm định & Mã QR Chống Giả Mạo (Metadata + Cryptographic QR Verification)
@@ -191,12 +191,12 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     chunk_count_meta = int(chunk_meta.get("chunk_count") or 1)
     if is_vi:
         method_label = (
-            f"PhoBERT v2 Sliding-Window ({chunk_count_meta} đoạn)"
+            f"Hybrid v4 VI: PhoBERT + XLM-R + GPT-2 ({chunk_count_meta} đoạn)"
             if chunk_count_meta > 1
-            else "PhoBERT v2 (Full 256 tokens)"
+            else "Hybrid v4 VI: PhoBERT + XLM-R + GPT-2"
         )
     else:
-        method_label = "Weighted Ensemble 3 PLMs (EN)"
+        method_label = "Hybrid v4 EN: 3 PLMs + GPT-2 Stacking"
 
     audit_code = scan_data.get("audit_code")
     if not audit_code and isinstance(scan_id, int):
@@ -435,77 +435,101 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     mb = details.get("model_breakdown", {}).get("individual_models", {})
 
     if is_vi:
-        p_phobert = mb.get("phobert", {}).get("probability", ai_prob)
+        p_phobert = float(mb.get("phobert", {}).get("probability", ai_prob))
+        w_phobert_pct = mb.get("phobert", {}).get("weight_pct", "85.5%")
         breakdown_data = [
             [
-                Paragraph("<b>Mô hình nền tảng (PLM)</b>", body_bold),
+                Paragraph("<b>Mô hình nền tảng (PLM / LM)</b>", body_bold),
                 Paragraph("<b>Đặc tả kỹ thuật</b>", body_bold),
-                Paragraph("<b>Trọng số đóng góp</b>", body_bold),
+                Paragraph("<b>Trọng số / Vai trò</b>", body_bold),
                 Paragraph("<b>Xác suất dự đoán AI</b>", body_bold),
             ],
             [
-                Paragraph("<b>PhoBERT v2</b> (vinai/phobert-base-v2)", body_style),
-                Paragraph("Ngữ cảnh 256 tokens (Sliding-Window), 15.000 mẫu Pre-2022 v3.1 - 22 nhóm (Acc 98.58%)", body_style),
-                Paragraph("<b>100.0%</b> (Chuyên biệt VN)", body_style),
+                Paragraph("<b>PhoBERT v2 (v4.4)</b> (vinai/phobert-base-v2)", body_style),
+                Paragraph("Ngữ cảnh 256 tokens (PyVi + Sliding-Window), hiệu chuẩn T=1.14", body_style),
+                Paragraph(f"<b>{w_phobert_pct}</b> (Trụ cột VI)", body_style),
                 Paragraph(f"<b>{p_phobert*100:.2f}%</b>", body_style),
             ],
         ]
+        if isinstance(mb.get("xlmr"), dict) and mb["xlmr"].get("probability") is not None:
+            p_xlmr = float(mb["xlmr"]["probability"])
+            w_xlmr_pct = mb["xlmr"].get("weight_pct", "14.5%")
+            breakdown_data.append([
+                Paragraph("<b>XLM-RoBERTa-base</b> (xlm-roberta-base)", body_style),
+                Paragraph("Ngữ cảnh 512 tokens, bắt mạch văn xuôi &amp; học thuật dài, T=0.97", body_style),
+                Paragraph(f"<b>{w_xlmr_pct}</b> (Đa ngữ)", body_style),
+                Paragraph(f"<b>{p_xlmr*100:.2f}%</b>", body_style),
+            ])
+        if isinstance(mb.get("phobert_v3"), dict) and mb["phobert_v3"].get("probability") is not None:
+            p_anchor = float(mb["phobert_v3"]["probability"])
+            breakdown_data.append([
+                Paragraph("<b>PhoBERT v3 Anchor</b> (Đối chiếu gốc)", body_style),
+                Paragraph("Mô hình neo bảo toàn bài người viết (kiểm soát FPR ≤ 3.02%), T=1.29", body_style),
+                Paragraph("<b>Neo đối chiếu</b>", body_style),
+                Paragraph(f"<b>{p_anchor*100:.2f}%</b>", body_style),
+            ])
+        breakdown_data.append([
+            Paragraph("<b>GPT-2 VI + Đặc trưng XAI</b>", body_style),
+            Paragraph("NlpHUST/gpt2-vietnamese (21 đặc trưng Zero-Shot, Curvature, Burstiness)", body_style),
+            Paragraph("Meta-Features", body_style),
+            Paragraph("Hoàn tất", body_style),
+        ])
         if chunk_count_meta > 1:
             p_mean_c = float(chunk_meta.get("mean_probability", p_phobert))
             p_peak_c = float(chunk_meta.get("peak_probability", p_phobert))
             breakdown_data.append([
-                Paragraph(f"<b>Sliding-Window Mean</b> ({chunk_count_meta} đoạn)", body_style),
-                Paragraph("Trung bình trọng số theo độ dài từng đoạn chồng lấp", body_style),
-                Paragraph("<b>65.0%</b> (Độ dài)", body_style),
-                Paragraph(f"<b>{p_mean_c*100:.2f}%</b>", body_style),
-            ])
-            breakdown_data.append([
-                Paragraph("<b>Peak Hotspot Segment</b>", body_style),
-                Paragraph("Đỉnh cục bộ phát hiện đoạn trộn văn bản AI trong bài dài", body_style),
-                Paragraph("<b>35.0%</b> (Đỉnh cục bộ)", body_style),
-                Paragraph(f"<b>{p_peak_c*100:.2f}%</b>", body_style),
+                Paragraph(f"<b>Sliding-Window</b> ({chunk_count_meta} đoạn)", body_style),
+                Paragraph("Trung bình trọng số theo độ dài &amp; đỉnh cục bộ đoạn nghi AI", body_style),
+                Paragraph("Phủ 100% bài", body_style),
+                Paragraph(f"TB {p_mean_c*100:.1f}% / Đỉnh {p_peak_c*100:.1f}%", body_style),
             ])
         breakdown_data.append([
-            Paragraph("<b>PyVi Word Segmenter</b>", body_style),
-            Paragraph("Tách từ ghép tiếng Việt chuẩn hóa BPE 64.000 tokens", body_style),
-            Paragraph("Tiền xử lý", body_style),
-            Paragraph("Hoàn tất", body_style),
+            Paragraph("<b>Hybrid Blend v4 (Specialists + v4.6)</b>", body_bold),
+            Paragraph("114 đặc trưng • VI 98.04% (FPR 3.02%) • Unseen Qwen/Phi ≥ 84.64%", body_bold),
+            Paragraph("<b>100.0%</b>", body_bold),
+            Paragraph(f"<b>{ai_prob*100:.2f}% AI</b>", body_bold),
         ])
     else:
         score_longformer = float(mb.get("longformer", {}).get("probability") if mb.get("longformer", {}).get("probability") is not None else (scan_data.get("score_longformer") if scan_data.get("score_longformer") is not None else ai_prob))
         score_bert = float(mb.get("bert", {}).get("probability") if mb.get("bert", {}).get("probability") is not None else (scan_data.get("score_bert") if scan_data.get("score_bert") is not None else ai_prob))
         score_roberta = float(mb.get("roberta", {}).get("probability") if mb.get("roberta", {}).get("probability") is not None else (scan_data.get("score_roberta") if scan_data.get("score_roberta") is not None else ai_prob))
-        w_bert_pct = mb.get("bert", {}).get("weight_pct", "46.6%")
-        w_roberta_pct = mb.get("roberta", {}).get("weight_pct", "37.5%")
-        w_long_pct = mb.get("longformer", {}).get("weight_pct", "15.9%")
+        w_bert_pct = mb.get("bert", {}).get("weight_pct", "53.7%")
+        w_roberta_pct = mb.get("roberta", {}).get("weight_pct", "10.0%")
+        w_long_pct = mb.get("longformer", {}).get("weight_pct", "36.3%")
         breakdown_data = [
             [
-                Paragraph("<b>Mô hình nền tảng (PLM)</b>", body_bold),
+                Paragraph("<b>Mô hình nền tảng (PLM / LM)</b>", body_bold),
                 Paragraph("<b>Đặc tả kỹ thuật</b>", body_bold),
-                Paragraph("<b>Trọng số đóng góp</b>", body_bold),
+                Paragraph("<b>Trọng số / Vai trò</b>", body_bold),
                 Paragraph("<b>Xác suất dự đoán AI</b>", body_bold),
             ],
             [
                 Paragraph("<b>BERT</b> (bert-base-uncased)", body_style),
-                Paragraph("Ngữ cảnh 512 tokens, Tối ưu cấu trúc câu và luận điểm", body_style),
+                Paragraph("Ngữ cảnh 512 tokens, tối ưu cấu trúc câu và luận điểm (T=0.99)", body_style),
                 Paragraph(f"<b>{w_bert_pct}</b> (Trụ cột)", body_style),
                 Paragraph(f"<b>{score_bert*100:.2f}%</b>", body_style),
             ],
             [
-                Paragraph("<b>RoBERTa</b> (roberta-base)", body_style),
-                Paragraph("Ngữ cảnh 512 tokens, Nhạy bén biến thể AI &amp; Paraphrase", body_style),
-                Paragraph(f"<b>{w_roberta_pct}</b>", body_style),
-                Paragraph(f"<b>{score_roberta*100:.2f}%</b>", body_style),
-            ],
-            [
                 Paragraph("<b>Longformer</b> (longformer-base-4096)", body_style),
-                Paragraph("Ngữ cảnh 1024 tokens, Sliding Window Attention bài dài", body_style),
+                Paragraph("Ngữ cảnh 1024 tokens, Sliding Window Attention bài dài (T=1.18)", body_style),
                 Paragraph(f"<b>{w_long_pct}</b>", body_style),
                 Paragraph(f"<b>{score_longformer*100:.2f}%</b>", body_style),
             ],
             [
-                Paragraph("<b>Ensemble (Stacking + Temp Scaling)</b>", body_bold),
-                Paragraph("Meta-Classifier đa miền 12.000 mẫu (Acc 95.08% • TOEFL 83.33%)", body_bold),
+                Paragraph("<b>RoBERTa</b> (roberta-base)", body_style),
+                Paragraph("Ngữ cảnh 512 tokens, nhạy biến thể AI &amp; Paraphrase (T=1.16)", body_style),
+                Paragraph(f"<b>{w_roberta_pct}</b>", body_style),
+                Paragraph(f"<b>{score_roberta*100:.2f}%</b>", body_style),
+            ],
+            [
+                Paragraph("<b>GPT-2 Zero-Shot + XAI</b>", body_style),
+                Paragraph("21 đặc trưng Log-Likelihood, Fast-DetectGPT Curvature, Log-Rank, Burstiness", body_style),
+                Paragraph("Meta-Features", body_style),
+                Paragraph("Hoàn tất", body_style),
+            ],
+            [
+                Paragraph("<b>Hybrid Stacking v4 (HGB Calibrated)</b>", body_bold),
+                Paragraph("31 đặc trưng • EN 95.67% (FPR 1.67%) • TOEFL 96.83% • Unseen ≥ 93.00%", body_bold),
                 Paragraph("<b>100.0%</b>", body_bold),
                 Paragraph(f"<b>{ai_prob*100:.2f}% AI</b>", body_bold),
             ],

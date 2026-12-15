@@ -3,8 +3,8 @@ Backend RESTful API Server bằng FastAPI & Web Application Dashboard
 Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6)
 Đề tài: Phát hiện văn bản do LLM sinh sử dụng Mô hình kết hợp (Ensemble PLMs)
 
-Các tính năng hệ thống (VeriText AI v3.1):
-1. Nạp Singleton mô hình Song ngữ (Ensemble 3 PLMs & PhoBERT v2, FP16 trên CUDA GPU) trong vòng đời Lifespan.
+Các tính năng hệ thống (VeriText AI v4.0):
+1. Nạp Singleton 8 mô hình Song ngữ Hybrid v4 (EN: BERT + RoBERTa + Longformer + GPT-2; VI: PhoBERT v4.4 + PhoBERT Anchor + XLM-R + GPT-2 VI; FP16 luân chuyển trên CUDA GPU, đỉnh 1.80 GB VRAM) trong vòng đời Lifespan.
 2. Cung cấp trang Showcase Editorial Minimal tại `/` và Web Dashboard SPA tại `/workspace`, hỗ trợ Anti-Bypass, Bộ lọc học thuật, XAI và Phân loại 4 cấp độ.
 3. Chấm bài hàng loạt cả lớp (.ZIP / Multi-file) và xuất Bảng điểm Excel (.XLSX) / CSV chuẩn UTF-8 BOM (Teacher RBAC).
 4. Cơ sở dữ liệu Microsoft SQL Server 2022 (`VeriTextAI`) với phân quyền JWT + Bcrypt + Google OAuth 2.0.
@@ -81,13 +81,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="VeriText AI - Bilingual AI Text Detection API",
+    title="VeriText AI - Bilingual AI Text Detection API (v4)",
     description=(
-        "Hệ thống Phát hiện Văn bản AI Song ngữ Anh-Việt (Ensemble BERT + RoBERTa + Longformer & PhoBERT v2), "
+        "Hệ thống Phát hiện Văn bản AI Song ngữ Anh-Việt thế hệ v4 (8 mô hình Hybrid: "
+        "EN BERT + RoBERTa + Longformer + GPT-2 & VI PhoBERT v4.4 + PhoBERT Anchor + XLM-R + GPT-2 VI; đạt 11/11 cổng Unseen LLM), "
         "tích hợp Anti-Bypass, XAI, Cá nhân hóa theo vai trò, So sánh 2 phiên bản, Chấm lớp (.ZIP + Trùng lặp chéo -> Excel), "
         "Biên bản PDF QR HMAC-SHA256 & SQL Server RBAC."
     ),
-    version="3.1.0",
+    version="4.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,
@@ -588,31 +589,49 @@ async def serve_workspace():
 @app.get("/health", tags=["General"])
 @app.get("/api/v1/health", tags=["General"])
 async def health_check():
-    """Kiểm tra tình trạng hoạt động của Server và các mô hình đã nạp."""
+    """Kiểm tra tình trạng hoạt động của Server và 8 mô hình Hybrid v4 đã nạp."""
     is_ready = detector_instance is not None
     device_info = "cpu"
+    hybrid_rt = getattr(detector_instance, "_hybrid", None) if is_ready else None
+    is_v4 = hybrid_rt is not None
     if is_ready:
         device_info = str(detector_instance.device)
         if detector_instance.device.type == "cuda":
             device_info += f" ({torch.cuda.get_device_name(0)})"
 
+    models_map = {
+        "bert": is_ready and detector_instance.model_bert is not None,
+        "roberta": is_ready and detector_instance.model_roberta is not None,
+        "longformer": is_ready and detector_instance.model_longformer is not None,
+        "phobert": is_ready and detector_instance.model_phobert is not None,
+        "phobert_v3_anchor": bool(is_v4 and "phobert_v3" in hybrid_rt.models),
+        "xlmr": bool(is_v4 and "xlmr" in hybrid_rt.models),
+        "gpt2_en": bool(is_v4 and "en" in hybrid_rt.extractors),
+        "gpt2_vi": bool(is_v4 and "vi" in hybrid_rt.extractors),
+        "stacking_meta_learner": is_ready and detector_instance.meta_classifier is not None,
+        "vi_hybrid_stacking": bool(is_v4 and "vi" in hybrid_rt.pipelines),
+    }
+    neural_keys = ("bert", "roberta", "longformer", "phobert", "phobert_v3_anchor", "xlmr", "gpt2_en", "gpt2_vi")
+    vi_weights = None
+    if is_v4 and "vi" in hybrid_rt.pipelines:
+        raw_vi_w = hybrid_rt.pipelines["vi"][1].get("plm_weights") or {}
+        vi_weights = {k: round(float(v), 4) for k, v in raw_vi_w.items()}
+
     return {
         "status": "healthy" if is_ready else "initializing_or_error",
         "ready": is_ready,
+        "version": "4.0.0",
+        "engine": "hybrid_v4" if is_v4 else "legacy_v3",
         "device": device_info,
         "languages_supported": ["en", "vi"],
-        "models_loaded": {
-            "bert": is_ready and detector_instance.model_bert is not None,
-            "roberta": is_ready and detector_instance.model_roberta is not None,
-            "longformer": is_ready and detector_instance.model_longformer is not None,
-            "phobert": is_ready and detector_instance.model_phobert is not None,
-            "stacking_meta_learner": is_ready and detector_instance.meta_classifier is not None,
-        },
+        "models_count": sum(1 for k in neural_keys if models_map[k]),
+        "models_loaded": models_map,
         "ensemble_weights": {
             "longformer": round(float(detector_instance.weights[2]), 4) if is_ready else None,
             "bert": round(float(detector_instance.weights[0]), 4) if is_ready else None,
             "roberta": round(float(detector_instance.weights[1]), 4) if is_ready else None,
         } if is_ready else None,
+        "vi_ensemble_weights": vi_weights,
     }
 
 

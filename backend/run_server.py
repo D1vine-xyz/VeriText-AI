@@ -1,6 +1,6 @@
 """
 Script Khởi chạy Máy chủ và Tự động Bật Trình duyệt khi Mô hình Đã Sẵn Sàng
-Đồ án Chuyên ngành Kỹ thuật Phần mềm: VeriText AI (Ensemble PLMs & PhoBERT v2)
+Đồ án Chuyên ngành Kỹ thuật Phần mềm: VeriText AI v4 (Hybrid Ensemble EN/VI — 8 mô hình)
 """
 
 import os
@@ -60,10 +60,10 @@ def detect_lan_ipv4() -> Optional[str]:
                 pass
 
 
-def wait_and_open_browser(port: int = 8000, max_wait_sec: int = 60):
+def wait_and_open_browser(port: int = 8000, max_wait_sec: int = 90):
     """
     Tiến trình ngầm liên tục kiểm tra endpoint /health qua 127.0.0.1 (tránh proxy hệ thống / delay IPv6).
-    Chỉ khi 4 mô hình đã nạp xong vào GPU/RAM và server phản hồi ready=True, trình duyệt mới tự mở.
+    Chỉ khi toàn bộ 8 mô hình Hybrid v4 đã nạp xong và server phản hồi ready=True, trình duyệt mới tự mở.
     """
     display_url = f"http://localhost:{port}"
     health_url = f"http://127.0.0.1:{port}/health"
@@ -111,9 +111,9 @@ def main():
     host = os.environ.get("HOST", "0.0.0.0")
 
     print("\n" + "=" * 70)
-    print("  KHỞI ĐỘNG HỆ THỐNG VERITEXT AI (FASTAPI + SONG NGỮ EN / VI)")
+    print("  KHỞI ĐỘNG HỆ THỐNG VERITEXT AI v4 (FASTAPI + SONG NGỮ EN / VI)")
     print("======================================================================")
-    print("[*] Đang nạp 4 mô hình BERT, RoBERTa, Longformer & PhoBERT v2 (CUDA FP16 / CPU)...")
+    print("[*] Đang nạp 8 mô hình Hybrid v4 (EN: BERT/RoBERTa/Longformer/GPT-2; VI: PhoBERT/Anchor/XLM-R/GPT-2)...")
     print("[*] Chế độ khởi động Offline-Ready từ checkpoint cục bộ...")
     print("======================================================================\n")
 
