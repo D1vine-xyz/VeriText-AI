@@ -47,7 +47,7 @@ export const ProductCenterpiece = memo(function ProductCenterpiece({
                   : "text-[#666660] hover:text-[#111111]"
               }`}
             >
-              PHOBERT V2 (VI)
+              HYBRID V4 (VI)
             </button>
             <button
               type="button"
@@ -59,7 +59,7 @@ export const ProductCenterpiece = memo(function ProductCenterpiece({
                   : "text-[#666660] hover:text-[#111111]"
               }`}
             >
-              ENSEMBLE 3 PLMS (EN)
+              HYBRID V4 (EN)
             </button>
           </div>
 

@@ -76,7 +76,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
 
       <div className="flex items-end justify-between border-t border-[#F5F4F0]/15 pt-6">
         <span className="font-mono-hud text-xs uppercase tracking-[0.14em] text-[#F5F4F0]/60">
-          PHOBERT V2 · ENSEMBLE 3 PLMS
+          HYBRID V4 · 8 MODELS EN / VI · 11/11 GATES
         </span>
         <span
           ref={counterRef}
