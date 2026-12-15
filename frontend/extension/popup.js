@@ -497,8 +497,8 @@ function renderResults(fullResponse) {
 
   langModelPill.textContent =
     overall.language === "vi"
-      ? "Tiếng Việt • PhoBERT v2"
-      : "Tiếng Anh • Ensemble 3 PLMs";
+      ? "Tiếng Việt • Hybrid v4 (PhoBERT + XLM-R)"
+      : "Tiếng Anh • Hybrid v4 (3 PLMs + GPT-2)";
 
   const tier = fullResponse.authorship_tier;
   if (tier && tier.label_vi) {

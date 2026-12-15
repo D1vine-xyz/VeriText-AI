@@ -49,3 +49,32 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     );
   }
 });
+
+// Relay API requests from HTTPS content scripts through Service Worker (tránh bị Chrome PNA chặn localhost)
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || message.action !== "API_DETECT_SENTENCES") return;
+  const apiUrl = message.url || "http://localhost:8000/api/v1/detect/sentences";
+  fetch(apiUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(message.payload || {}),
+  })
+    .then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        sendResponse({
+          ok: false,
+          error: data.detail || `Lỗi máy chủ (HTTP ${res.status})`,
+        });
+        return;
+      }
+      sendResponse({ ok: true, data });
+    })
+    .catch(() => {
+      sendResponse({
+        ok: false,
+        error: "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!",
+      });
+    });
+  return true;
+});

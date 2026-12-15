@@ -269,7 +269,7 @@ async function triggerDetection(text, options = {}) {
     </div>
     <div class="ai-detect-loading">
       <div class="ai-detect-spinner"></div>
-      <span>Đang phân tích văn bản qua PhoBERT / Ensemble + Anti-Bypass + XAI...</span>
+      <span>Đang phân tích văn bản qua Hybrid v4 (8 mô hình) + Anti-Bypass + XAI...</span>
     </div>
   `;
   modal.classList.remove("hidden");
@@ -288,26 +288,60 @@ async function triggerDetection(text, options = {}) {
       ? `[Web] ${pageTitle}`.slice(0, 120)
       : `[Bôi đen] ${pageTitle}`.slice(0, 120);
 
-    const res = await fetch(`${API_BASE_URL}/api/v1/detect/sentences`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: text,
-        threshold: threshold,
-        title: scanTitle,
-        filter_quotes: Boolean(settings.filter_quotes),
-        filter_references: Boolean(settings.filter_references),
-      }),
-    });
+    const payload = {
+      text: text,
+      threshold: threshold,
+      title: scanTitle,
+      filter_quotes: Boolean(settings.filter_quotes),
+      filter_references:
+        settings.filter_references !== undefined ? Boolean(settings.filter_references) : true,
+    };
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(
-        errData.detail || "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!"
-      );
+    let data = null;
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+      const relayRes = await new Promise((resolve) => {
+        chrome.runtime.sendMessage(
+          {
+            action: "API_DETECT_SENTENCES",
+            url: `${API_BASE_URL}/api/v1/detect/sentences`,
+            payload,
+          },
+          (resp) => {
+            if (chrome.runtime.lastError || !resp) {
+              resolve(null);
+            } else {
+              resolve(resp);
+            }
+          }
+        );
+      });
+      if (relayRes) {
+        if (!relayRes.ok) {
+          throw new Error(
+            relayRes.error ||
+              "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!"
+          );
+        }
+        data = relayRes.data;
+      }
     }
 
-    const data = await res.json();
+    if (!data) {
+      const res = await fetch(`${API_BASE_URL}/api/v1/detect/sentences`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          errData.detail || "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!"
+        );
+      }
+
+      data = await res.json();
+    }
     renderModalResults(data);
   } catch (err) {
     showErrorModal(err.message || "Không thể phân tích văn bản.");
@@ -408,7 +442,8 @@ function renderModalResults(data) {
       .join("");
   }
 
-  const langTag = data.overall.language === "vi" ? "Tiếng Việt (PhoBERT)" : "Tiếng Anh (Ensemble)";
+  const langTag =
+    data.overall.language === "vi" ? "Tiếng Việt (Hybrid v4)" : "Tiếng Anh (Hybrid v4)";
 
   modal.innerHTML = `
     <div class="ai-detect-modal-header">
