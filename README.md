@@ -268,11 +268,22 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 ## Bộ Biểu Đồ Khoa Học 300 DPI (`docs/reports/figures/`)
 
-### Biểu đồ thế hệ v4 mới nhất (trích trực tiếp từ JSON/CSV kiểm định FP16)
+### Biểu đồ thế hệ v4 mới nhất (trích trực tiếp từ JSON/CSV kiểm định FP16 & codebase thật)
 1. `v4_11_gates_comparison.png` — Đối chiếu toàn bộ **11/11 cổng kiểm định** (v3 Baseline vs v4 Hybrid FP16 trên 10.602 đầu vào, gồm Qwen2.5 & Phi-3.5 S1/S2).
 2. `v4_ablation_and_fpr.png` — Phân tích **Ablation** (mô hình đơn lẻ vs Hybrid v4) và kiểm soát tỷ lệ báo oan **FPR** (EN 1,67%, VI 3,02%, TOEFL 6,35%).
 3. `v4_domain_unseen_heatmap.png` — Bản đồ nhiệt (Heatmap) độ bền vững theo **7 miền EN & 13 thể loại VI** trên tập gốc và Unseen LLM S2.
 4. `v4_runtime_vram_latency.png` — Đo đạc thực tế **VRAM FP16** (đỉnh toàn GPU 1,80 GB ≤ 2,50 GB) và độ trễ suy luận trên RTX 3050 Laptop.
+5. `v4_system_architecture.png` — Sơ đồ kiến trúc tổng thể 4 tầng đa nền tảng & lõi AI Hybrid Ensemble v4.
+6. `v4_database_erd.png` — Lược đồ thực thể liên kết (ERD) 4 bảng chuẩn hóa trên Microsoft SQL Server 2022 (`VeriTextAI`).
+
+---
+
+## Hồ Sơ Bảo Vệ, Slide Thuyết Trình & Hướng Dẫn Sử Dụng (`docs/`)
+
+- **Hướng dẫn cài đặt & sử dụng toàn hệ thống:** [`docs/HUONG_DAN_SU_DUNG.md`](docs/HUONG_DAN_SU_DUNG.md) (kèm bản Word in ấn cục bộ `docs/Huong_Dan_Su_Dung_VeriText_AI_v4.docx`).
+- **Bộ mẫu Demo v4 & Cẩm nang Phản biện (15 câu hỏi):** [`docs/KICH_BAN_DEMO_VA_PHAN_BIEN_V4.md`](docs/KICH_BAN_DEMO_VA_PHAN_BIEN_V4.md) và thư mục [`docs/demo_samples/`](docs/demo_samples/) (`8` tệp mẫu EN/VI/Anti-Bypass/OCR + `Lop_K16_TieuLuan_Demo_v4.zip` đã kiểm chứng với v4).
+- **Hệ thống Sơ đồ Kỹ thuật Mermaid & Quyển Báo cáo v4:** [`docs/SO_DO_KY_THUAT_V4.md`](docs/SO_DO_KY_THUAT_V4.md) và bản Word chuẩn 4 chương cục bộ `docs/Bao_Cao_Do_An_VeriText_AI_v4.docx`.
+- **Bộ 12 Slide Bảo vệ v4 (Canva + `.pptx` dự phòng):** [`docs/Slide_Bao_Ve_VeriText_AI_v4.pptx`](docs/Slide_Bao_Ve_VeriText_AI_v4.pptx) và kịch bản lời nói [`docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md`](docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md).
 
 ### Biểu đồ lưu trữ các đợt nền tảng (v1–v3)
 5. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
