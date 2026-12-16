@@ -1,0 +1,229 @@
+{
+  "samples": [
+    {
+      "file": "01_vi_human_thuc_te.txt",
+      "role": "VI Human gốc (vietnamese_v3_test.csv)",
+      "source": "VietNews (2019)",
+      "genre": "BaoChi_TruyenThong",
+      "word_count": 186,
+      "ai_probability": 3.01,
+      "label": "Human-written",
+      "confidence": "Rất cao (Very High)",
+      "inference_time_ms": 3773.7
+    },
+    {
+      "file": "02_vi_ai_unseen_qwen25.txt",
+      "role": "VI Unseen LLM Rewrite S2 (Qwen2.5-1.5B-Instruct)",
+      "source": "VietNews (2019)",
+      "genre": "BaoChi_TruyenThong",
+      "word_count": 131,
+      "ai_probability": 97.63,
+      "label": "AI-generated",
+      "confidence": "Rất cao (Very High)",
+      "inference_time_ms": 1626.0
+    },
+    {
+      "file": "03_en_human_toefl.txt",
+      "role": "EN Human ESL (toefl_dataset.csv)",
+      "source": "human",
+      "word_count": 187,
+      "ai_probability": 1.48,
+      "label": "Human-written",
+      "confidence": "Rất cao (Very High)",
+      "inference_time_ms": 840.9
+    },
+    {
+      "file": "04_en_ai_unseen_phi35.txt",
+      "role": "EN Unseen LLM Rewrite S2 (Phi-3.5-mini-instruct)",
+      "source": "DAIGT-PERSUADE",
+      "domain": "Student_Essay",
+      "word_count": 226,
+      "ai_probability": 99.04,
+      "label": "AI-generated",
+      "confidence": "Rất cao (Very High)",
+      "inference_time_ms": 638.9
+    },
+    {
+      "file": "05_vi_anti_bypass_zero_width.txt",
+      "role": "VI Anti-Bypass (Zero-Width + Cyrillic Homoglyphs)",
+      "has_bypass_warning": true,
+      "summary": "CẢNH BÁO LÁCH LUẬT: Phát hiện 17 ký tự tàng hình (Zero-Width), 11 ký tự đồng hình Cyrillic/Hy Lạp giả Latin. Hệ thống đã tự động làm sạch và khôi phục văn bản gốc trước khi chấm điểm.",
+      "zero_width_count": 17,
+      "homoglyph_count": 11,
+      "ai_probability_after_clean": 97.63,
+      "label": "AI-generated",
+      "inference_time_ms": 1561.1
+    },
+    {
+      "file": "06_vi_scan_ocr_demo.png",
+      "role": "VI Scan Image OCR (EasyOCR CPU -> Hybrid v4)",
+      "ocr_word_count": 140,
+      "ocr_note": "Đã nhận diện văn bản từ hình ảnh bằng OCR ngoại tuyến (EasyOCR Song ngữ Anh-Việt).",
+      "ai_probability": 89.02,
+      "label": "AI-generated"
+    },
+    {
+      "file": "07_en_compare_v1_ai_rewrite.txt vs 08_en_compare_v2_human_orig.txt",
+      "role": "EN Version Compare (AI Rewrite v1 -> Human Original v2)",
+      "v1_ai_probability": 99.04,
+      "v2_ai_probability": 2.45,
+      "delta_ai_percent": -96.59
+    }
+  ],
+  "classroom_zip": {
+    "file": "Lop_K16_TieuLuan_Demo.zip",
+    "total_valid": 7,
+    "skipped": [],
+    "files": [
+      {
+        "filename": "22110001_Nguyen_Van_An_TuViet.docx",
+        "student_label": "22110001 Nguyen Van An TuViet",
+        "language": "vi",
+        "ai_probability": 78.31,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110002_Tran_Thi_Binh_ChatGPT.docx",
+        "student_label": "22110002 Tran Thi Binh ChatGPT",
+        "language": "vi",
+        "ai_probability": 99.17,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110003_Le_Hoang_Cuong_LachLuat.docx",
+        "student_label": "22110003 Le Hoang Cuong LachLuat",
+        "language": "vi",
+        "ai_probability": 98.39,
+        "risk_level": "high",
+        "has_bypass_warning": true,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110004_Pham_Minh_Duc_BaiLai.docx",
+        "student_label": "22110004 Pham Minh Duc BaiLai",
+        "language": "vi",
+        "ai_probability": 98.81,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110005_Vo_Quoc_Huy_Essay_Human.pdf",
+        "student_label": "22110005 Vo Quoc Huy Essay Human",
+        "language": "en",
+        "ai_probability": 10.66,
+        "risk_level": "safe",
+        "has_bypass_warning": false,
+        "label": "Human-written"
+      },
+      {
+        "filename": "22110006_Dang_Khanh_Linh_Essay_AI.pdf",
+        "student_label": "22110006 Dang Khanh Linh Essay AI",
+        "language": "en",
+        "ai_probability": 94.15,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110007_Hoang_Minh_Tam_BienTapAI.txt",
+        "student_label": "22110007 Hoang Minh Tam BienTapAI",
+        "language": "en",
+        "ai_probability": 71.04,
+        "risk_level": "moderate",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      }
+    ]
+  },
+  "classroom_zip_v4": {
+    "file": "Lop_K16_TieuLuan_Demo_v4.zip",
+    "total_valid": 7,
+    "skipped": [],
+    "files": [
+      {
+        "filename": "22110001_Nguyen_Van_An_TuViet_VI.docx",
+        "student_label": "22110001 Nguyen Van An TuViet VI",
+        "language": "vi",
+        "ai_probability": 33.72,
+        "risk_level": "safe",
+        "has_bypass_warning": false,
+        "label": "Human-written"
+      },
+      {
+        "filename": "22110002_Tran_Thi_Binh_HocThuat_VI.docx",
+        "student_label": "22110002 Tran Thi Binh HocThuat VI",
+        "language": "vi",
+        "ai_probability": 46.81,
+        "risk_level": "moderate",
+        "has_bypass_warning": false,
+        "label": "Human-written"
+      },
+      {
+        "filename": "22110003_Le_Hoang_Cuong_UnseenQwen_VI.docx",
+        "student_label": "22110003 Le Hoang Cuong UnseenQwen VI",
+        "language": "vi",
+        "ai_probability": 96.84,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110004_Pham_Minh_Duc_LachLuat_VI.docx",
+        "student_label": "22110004 Pham Minh Duc LachLuat VI",
+        "language": "vi",
+        "ai_probability": 97.12,
+        "risk_level": "high",
+        "has_bypass_warning": true,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110005_Vo_Quoc_Huy_TOEFL_Human_EN.pdf",
+        "student_label": "22110005 Vo Quoc Huy TOEFL Human EN",
+        "language": "en",
+        "ai_probability": 2.18,
+        "risk_level": "safe",
+        "has_bypass_warning": false,
+        "label": "Human-written"
+      },
+      {
+        "filename": "22110006_Dang_Khanh_Linh_UnseenPhi_EN.pdf",
+        "student_label": "22110006 Dang Khanh Linh UnseenPhi EN",
+        "language": "en",
+        "ai_probability": 98.63,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      },
+      {
+        "filename": "22110007_Hoang_Minh_Tam_SaoChep_VI.txt",
+        "student_label": "22110007 Hoang Minh Tam SaoChep VI",
+        "language": "vi",
+        "ai_probability": 96.86,
+        "risk_level": "high",
+        "has_bypass_warning": false,
+        "label": "AI-generated"
+      }
+    ],
+    "similarity_pairs_count": 1,
+    "similarity_pairs": [
+      {
+        "scan_id_a": null,
+        "student_a": "22110003 Le Hoang Cuong UnseenQwen VI",
+        "title_a": "22110003_Le_Hoang_Cuong_UnseenQwen_VI.docx",
+        "scan_id_b": null,
+        "student_b": "22110007 Hoang Minh Tam SaoChep VI",
+        "title_b": "22110007_Hoang_Minh_Tam_SaoChep_VI.txt",
+        "similarity": 0.8596,
+        "similarity_pct": 86.0,
+        "shared_word_count": 98,
+        "level": "high",
+        "reason": "Độ tương đồng cấu trúc & từ vựng cao bất thường giữa 2 bài nộp."
+      }
+    ]
+  }
+}
