@@ -568,8 +568,9 @@ class AITextDetector:
         word_count = len(words)
         char_count = len(text)
 
-        # 1. Định tuyến ngôn ngữ (chuẩn hóa chữ thường & khoảng trắng)
-        lang = force_language.strip().lower() if force_language else detect_language(text)
+        # 1. Định tuyến ngôn ngữ (chuẩn hóa chữ thường & khoảng trắng; "auto" tự động nhận diện)
+        norm_force = (force_language or "").strip().lower()
+        lang = norm_force if norm_force in ("vi", "en") else detect_language(text)
 
         t0 = time.time()
         batch_text = [text]
@@ -829,7 +830,8 @@ class AITextDetector:
             sentences = [text.strip()]
 
         eval_sentences = sentences[:max_sentences]
-        lang = force_language.strip().lower() if force_language else detect_language(text)
+        norm_force = (force_language or "").strip().lower()
+        lang = norm_force if norm_force in ("vi", "en") else detect_language(text)
         if self._hybrid is not None:
             if not eval_sentences or not text.strip():
                 return []

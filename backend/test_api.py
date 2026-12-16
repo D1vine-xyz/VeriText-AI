@@ -1198,10 +1198,12 @@ class TestDetectionAPI(unittest.TestCase):
                 "Trí tuệ nhân tạo đang đóng vai trò then chốt trong bối cảnh chuyển đổi số giáo dục hiện nay. "
                 "Không thể phủ nhận rằng các mô hình ngôn ngữ lớn mang lại nhiều lợi ích vượt trội."
             ),
+            "language": "auto",
             "threshold": 0.5,
         })
         self.assertEqual(g_scan.status_code, 200)
         gd = g_scan.json()
+        self.assertEqual(gd["overall"]["language"], "vi")
         self.assertTrue(gd["guest_mode"])
         self.assertFalse(gd["saved_by_user"])
         self.assertIsNone(gd["scan_id"])
