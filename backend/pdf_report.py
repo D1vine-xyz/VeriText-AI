@@ -669,6 +669,26 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         ]))
         story.append(quote_table)
 
+    # 8. Lưu ý học thuật: kết quả chỉ mang tính tham khảo
+    story.append(Spacer(1, 10))
+    disclaimer_p = Paragraph(
+        "<b>Lưu ý học thuật (Chỉ mang tính tham khảo):</b> Kết quả phân tích trong biên bản này chỉ đóng vai trò "
+        "công cụ hỗ trợ sàng lọc ban đầu, không thay thế quyết định đánh giá của giảng viên và không nên dùng làm "
+        "căn cứ duy nhất để đánh giá hay kết luận toàn bộ bài làm của sinh viên. Vui lòng kết hợp xem xét ngữ cảnh "
+        "từng câu, tài liệu tham khảo và trao đổi trực tiếp khi cần thiết.",
+        body_style,
+    )
+    disclaimer_table = Table([[disclaimer_p]], colWidths=[515])
+    disclaimer_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFBEB")),
+        ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#D97706")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(disclaimer_table)
+
     # Build PDF
     doc.build(story, canvasmaker=NumberedCanvas)
     buffer.seek(0)
