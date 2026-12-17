@@ -843,6 +843,32 @@ textarea#text-input:focus {
   font-variant-numeric: tabular-nums;
 }
 
+/* Academic Reference-Only Advisory Notice */
+.ext-reference-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-yellow-bg);
+  border: 1px solid rgba(217, 119, 6, 0.30);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+
+.ext-reference-notice .ext-svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #B45309;
+  margin-top: 1px;
+}
+
+.ext-reference-notice strong {
+  color: #92400E;
+}
+
 /* Footer */
 .footer {
   display: flex;
