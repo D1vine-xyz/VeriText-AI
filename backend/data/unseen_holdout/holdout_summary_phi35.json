@@ -1,0 +1,27 @@
+{
+  "llm_model": "microsoft/Phi-3.5-mini-instruct",
+  "attn_implementation": "sdpa",
+  "use_cache": true,
+  "elapsed_sec": 15711.2,
+  "english": {
+    "total_rows": 1200,
+    "gen_ok_count": 1200,
+    "gen_ok_rate": 1.0,
+    "paraphrase_ai_ok": 600,
+    "rewrite_human_ok": 600,
+    "output_file": "/kaggle/working/en_test_holdout_phi35.csv"
+  },
+  "vietnamese": {
+    "total_rows": 2250,
+    "gen_ok_count": 2180,
+    "gen_ok_rate": 0.9689,
+    "paraphrase_ai_ok": 1079,
+    "rewrite_human_ok": 1101,
+    "output_file": "/kaggle/working/vi_test_holdout_phi35.csv"
+  },
+  "overall": {
+    "total_rows": 3450,
+    "gen_ok_count": 3380,
+    "gen_ok_rate": 0.9797
+  }
+}

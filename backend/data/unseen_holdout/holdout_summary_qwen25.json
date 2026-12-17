@@ -1,0 +1,25 @@
+{
+  "llm_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "elapsed_sec": 2750.1,
+  "english": {
+    "total_rows": 1200,
+    "gen_ok_count": 1200,
+    "gen_ok_rate": 1.0,
+    "paraphrase_ai_ok": 600,
+    "rewrite_human_ok": 600,
+    "output_file": "/kaggle/working/en_test_holdout_qwen25.csv"
+  },
+  "vietnamese": {
+    "total_rows": 2250,
+    "gen_ok_count": 2247,
+    "gen_ok_rate": 0.9987,
+    "paraphrase_ai_ok": 1123,
+    "rewrite_human_ok": 1124,
+    "output_file": "/kaggle/working/vi_test_holdout_qwen25.csv"
+  },
+  "overall": {
+    "total_rows": 3450,
+    "gen_ok_count": 3447,
+    "gen_ok_rate": 0.9991
+  }
+}
