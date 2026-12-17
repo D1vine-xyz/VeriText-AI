@@ -55,6 +55,9 @@ output/backup_*/
 output/*.db
 backend/output/*.db
 
+# Uploaded student submissions file storage (Hybrid Drive storage)
+backend/storage/submissions/
+
 # Office temp files
 ~$*.docx
 ~$*.xlsx
