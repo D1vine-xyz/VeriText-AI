@@ -845,3 +845,343 @@ def generate_history_excel_bytes(
     wb.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+# ==============================================================================
+# XUẤT BẢNG ĐIỂM ĐỢT NỘP BÀI TRỰC TUYẾN (CLASSROOM DRIVE: .XLSX & .CSV)
+# ==============================================================================
+
+SUBMISSION_STATUS_EXPORT_VI = {
+    "submitted": "Chờ duyệt",
+    "approved": "Đạt yêu cầu",
+    "revise": "Cần sửa lại",
+    "interview": "Mời trao đổi",
+}
+
+ACADEMIC_DISCLAIMER_VI = (
+    "LƯU Ý HỌC THUẬT: Xác suất AI chỉ mang tính tham khảo hỗ trợ giảng viên đọc duyệt, "
+    "không dùng làm căn cứ duy nhất để kết luận hay đánh giá toàn bộ bài làm của sinh viên."
+)
+
+
+def generate_assignment_csv_bytes(assignment_detail: Dict[str, Any]) -> bytes:
+    """Xuất danh sách bài nộp mới nhất của một Đợt bài tập ra CSV chuẩn UTF-8 BOM (chống Formula Injection)."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "STT",
+        "MSSV",
+        "Họ tên sinh viên",
+        "Lớp",
+        "Phiên bản",
+        "Tệp bài nộp gốc",
+        "Thời gian nộp",
+        "Tiến độ",
+        "Ngôn ngữ",
+        "Số từ",
+        "Xác suất AI (%)",
+        "Mức rủi ro",
+        "Anti-Bypass",
+        "Trạng thái duyệt",
+        "Điểm GV",
+        "Lời phê Giảng viên",
+        "Mã chứng thực",
+    ])
+
+    for idx, s in enumerate(assignment_detail.get("submissions") or [], start=1):
+        lang_txt = "Tiếng Việt" if s.get("language") == "vi" else "Tiếng Anh"
+        risk_txt = RISK_LABELS_VI.get(s.get("risk_level", "safe"), "An toàn")
+        bypass_txt = "CÓ (Lách luật)" if s.get("has_bypass_warning") else "Không"
+        status_txt = SUBMISSION_STATUS_EXPORT_VI.get(str(s.get("submission_status") or "submitted"), "Chờ duyệt")
+        timing_txt = "Nộp muộn" if s.get("is_late") else "Đúng hạn"
+        scan_id = int(s.get("scan_id") or 0)
+        audit_code = (
+            auth.compute_audit_code(
+                scan_id=scan_id,
+                ai_probability=float(s.get("ai_probability") or 0.0),
+                word_count=int(s.get("word_count") or 0),
+            )
+            if scan_id > 0
+            else ""
+        )
+        writer.writerow([
+            idx,
+            _escape_spreadsheet_cell(s.get("student_code") or ""),
+            _escape_spreadsheet_cell(s.get("student_name") or ""),
+            _escape_spreadsheet_cell(s.get("student_class") or ""),
+            f"v{int(s.get('version_number') or 1)}",
+            _escape_spreadsheet_cell(s.get("original_filename") or ""),
+            s.get("submitted_at") or "",
+            timing_txt,
+            lang_txt,
+            int(s.get("word_count") or 0),
+            f"{float(s.get('ai_probability') or 0.0) * 100:.2f}%",
+            risk_txt,
+            bypass_txt,
+            status_txt,
+            _escape_spreadsheet_cell(s.get("teacher_grade") or ""),
+            _escape_spreadsheet_cell(s.get("teacher_feedback") or ""),
+            audit_code,
+        ])
+
+    return ("\ufeff" + output.getvalue()).encode("utf-8")
+
+
+def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
+    """
+    Sinh báo cáo Excel (.xlsx) 4 sheet cho Đợt nộp bài trực tuyến:
+    - Sheet 1: Bang_Diem_Dot_Nop (MSSV, Họ tên, Phiên bản, % AI, Trạng thái duyệt, Điểm GV, Lời phê)
+    - Sheet 2: Chua_Nop_Bai (Danh sách sinh viên trong lớp chưa nộp bài)
+    - Sheet 3: Canh_Bao_Trung_Lap (Các cặp tương đồng chéo >= 75%)
+    - Sheet 4: Tong_Quan_Dot_Nop (Thống kê tổng hợp & lưu ý tham khảo học thuật)
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Bang_Diem_Dot_Nop"
+
+    title_font = Font(name="Arial", size=13, bold=True, color="0F172A")
+    meta_font = Font(name="Arial", size=10, italic=True, color="475569")
+    warn_font = Font(name="Arial", size=9.5, italic=True, color="92400E")
+    header_font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Arial", size=10, color="1E293B")
+    bold_font = Font(name="Arial", size=10, bold=True, color="0F172A")
+
+    header_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    fill_high = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+    fill_mod = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    fill_safe = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
+    fill_bypass = PatternFill(start_color="FECACA", end_color="FECACA", fill_type="solid")
+    fill_note = PatternFill(start_color="FFFBEB", end_color="FFFBEB", fill_type="solid")
+
+    thin = Side(style="thin", color="CBD5E1")
+    border_all = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    course_code = assignment_detail.get("course_code") or ""
+    course_name = assignment_detail.get("course_name") or ""
+    assign_title = assignment_detail.get("title") or "Đợt nộp bài"
+    submitted_cnt = int(assignment_detail.get("submitted_count") or 0)
+    enrolled_cnt = int(assignment_detail.get("enrolled_count") or 0)
+
+    ws.merge_cells("A1:Q1")
+    ws["A1"] = f"BẢNG TỔNG HỢP BÀI NỘP & RÀ SOÁT AI — {course_code} | {assign_title}"
+    ws["A1"].font = title_font
+    ws.row_dimensions[1].height = 26
+
+    ws.merge_cells("A2:Q2")
+    ws["A2"] = (
+        f"Lớp học phần: {course_name} (Mã mời: {assignment_detail.get('join_code', '')})  |  "
+        f"Giảng viên: {assignment_detail.get('teacher_name', '')}  |  "
+        f"Tiến độ: {submitted_cnt}/{enrolled_cnt} sinh viên đã nộp  |  "
+        f"Nguy cơ cao: {assignment_detail.get('high_risk_count', 0)} · "
+        f"Cần xem xét: {assignment_detail.get('moderate_risk_count', 0)} · "
+        f"An toàn: {assignment_detail.get('safe_count', 0)}"
+    )
+    ws["A2"].font = meta_font
+    ws.row_dimensions[2].height = 20
+
+    ws.merge_cells("A3:Q3")
+    ws["A3"] = ACADEMIC_DISCLAIMER_VI
+    ws["A3"].font = warn_font
+    ws["A3"].fill = fill_note
+    ws.row_dimensions[3].height = 20
+
+    headers = [
+        "STT", "MSSV", "Họ tên sinh viên", "Lớp", "Phiên bản",
+        "Tệp bài nộp gốc", "Thời gian nộp", "Tiến độ", "Ngôn ngữ", "Số từ",
+        "Xác suất AI (%)", "Mức rủi ro", "Anti-Bypass", "Trạng thái duyệt",
+        "Điểm GV", "Lời phê Giảng viên", "Mã chứng thực",
+    ]
+    header_row = 5
+    ws.row_dimensions[header_row].height = 24
+    for col_idx, text in enumerate(headers, start=1):
+        cell = ws.cell(row=header_row, column=col_idx, value=text)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border_all
+
+    for idx, s in enumerate(assignment_detail.get("submissions") or [], start=1):
+        row_idx = header_row + idx
+        risk = s.get("risk_level", "safe")
+        row_fill = fill_high if risk == "high" else fill_mod if risk == "moderate" else fill_safe
+        lang_txt = "Tiếng Việt" if s.get("language") == "vi" else "Tiếng Anh"
+        risk_txt = RISK_LABELS_VI.get(risk, "An toàn")
+        bypass_txt = "CÓ (Lách luật)" if s.get("has_bypass_warning") else "Không"
+        status_txt = SUBMISSION_STATUS_EXPORT_VI.get(str(s.get("submission_status") or "submitted"), "Chờ duyệt")
+        timing_txt = "Nộp muộn" if s.get("is_late") else "Đúng hạn"
+        scan_id = int(s.get("scan_id") or 0)
+        audit_code = (
+            auth.compute_audit_code(
+                scan_id=scan_id,
+                ai_probability=float(s.get("ai_probability") or 0.0),
+                word_count=int(s.get("word_count") or 0),
+            )
+            if scan_id > 0
+            else ""
+        )
+        vals = [
+            idx,
+            _escape_spreadsheet_cell(s.get("student_code") or ""),
+            _escape_spreadsheet_cell(s.get("student_name") or ""),
+            _escape_spreadsheet_cell(s.get("student_class") or ""),
+            f"v{int(s.get('version_number') or 1)}",
+            _escape_spreadsheet_cell(s.get("original_filename") or ""),
+            s.get("submitted_at") or "",
+            timing_txt,
+            lang_txt,
+            int(s.get("word_count") or 0),
+            round(float(s.get("ai_probability") or 0.0) * 100.0, 2),
+            risk_txt,
+            bypass_txt,
+            status_txt,
+            _escape_spreadsheet_cell(s.get("teacher_grade") or ""),
+            _escape_spreadsheet_cell(s.get("teacher_feedback") or ""),
+            audit_code,
+        ]
+        ws.row_dimensions[row_idx].height = 21
+        for col_idx, val in enumerate(vals, start=1):
+            c = ws.cell(row=row_idx, column=col_idx, value=val)
+            c.font = bold_font if col_idx in (2, 11, 12, 15) else body_font
+            c.fill = fill_bypass if (col_idx == 13 and s.get("has_bypass_warning")) else row_fill
+            c.border = border_all
+            c.alignment = Alignment(
+                horizontal="center" if col_idx in (1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17) else "left",
+                vertical="center",
+            )
+            if col_idx == 11:
+                c.number_format = '0.00"%"'
+
+    col_widths = [6, 15, 26, 14, 11, 28, 19, 12, 13, 9, 15, 14, 15, 16, 11, 34, 22]
+    for col_idx, w in enumerate(col_widths, start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = w
+    ws.freeze_panes = "A6"
+
+    # Sheet 2: Sinh viên chưa nộp bài
+    ws2 = wb.create_sheet(title="Chua_Nop_Bai")
+    not_sub = assignment_detail.get("not_submitted_students") or []
+    ws2.merge_cells("A1:E1")
+    ws2["A1"] = f"DANH SÁCH SINH VIÊN CHƯA NỘP BÀI ({len(not_sub)} sinh viên)"
+    ws2["A1"].font = title_font
+    ws2.row_dimensions[1].height = 24
+    ns_headers = ["STT", "MSSV", "Họ tên sinh viên", "Email", "Lớp"]
+    ws2.row_dimensions[3].height = 22
+    for col_idx, h in enumerate(ns_headers, start=1):
+        c = ws2.cell(row=3, column=col_idx, value=h)
+        c.font = header_font
+        c.fill = header_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border_all
+    if not not_sub:
+        ws2.merge_cells("A4:E4")
+        ws2["A4"] = "100% sinh viên trong lớp đã nộp bài cho đợt này."
+        ws2["A4"].font = body_font
+        ws2["A4"].fill = fill_safe
+        ws2["A4"].alignment = Alignment(horizontal="center", vertical="center")
+    else:
+        for idx, st in enumerate(not_sub, start=1):
+            r_idx = 3 + idx
+            row_vals = [
+                idx,
+                _escape_spreadsheet_cell(st.get("student_code") or ""),
+                _escape_spreadsheet_cell(st.get("student_name") or ""),
+                _escape_spreadsheet_cell(st.get("student_email") or ""),
+                _escape_spreadsheet_cell(st.get("student_class") or ""),
+            ]
+            for col_idx, val in enumerate(row_vals, start=1):
+                c = ws2.cell(row=r_idx, column=col_idx, value=val)
+                c.font = body_font
+                c.border = border_all
+                c.alignment = Alignment(horizontal="center" if col_idx in (1, 2, 5) else "left", vertical="center")
+    for col_idx, w in enumerate([6, 16, 28, 30, 16], start=1):
+        ws2.column_dimensions[get_column_letter(col_idx)].width = w
+
+    # Sheet 3: Trùng lặp chéo nội bộ
+    sim_pairs = assignment_detail.get("similarity_pairs") or []
+    ws3 = wb.create_sheet(title="Canh_Bao_Trung_Lap")
+    ws3.merge_cells("A1:G1")
+    ws3["A1"] = "CẢNH BÁO TRÙNG LẶP CHÉO TRONG ĐỢT BÀI TẬP (TF-IDF COSINE >= 75%)"
+    ws3["A1"].font = title_font
+    ws3.row_dimensions[1].height = 24
+    sim_headers = ["STT", "Sinh viên A", "Sinh viên B", "Độ tương đồng (%)", "Mức cảnh báo", "Từ chung", "Nhận định"]
+    ws3.row_dimensions[3].height = 22
+    for col_idx, h in enumerate(sim_headers, start=1):
+        c = ws3.cell(row=3, column=col_idx, value=h)
+        c.font = header_font
+        c.fill = header_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border_all
+    if not sim_pairs:
+        ws3.merge_cells("A4:G4")
+        ws3["A4"] = "Không phát hiện cặp bài nộp nào có độ tương đồng >= 75%."
+        ws3["A4"].font = body_font
+        ws3["A4"].fill = fill_safe
+        ws3["A4"].alignment = Alignment(horizontal="center", vertical="center")
+    else:
+        for p_idx, pair in enumerate(sim_pairs, start=1):
+            r_idx = 3 + p_idx
+            is_crit = pair.get("level") == "critical"
+            p_fill = fill_high if is_crit else fill_mod
+            p_vals = [
+                p_idx,
+                _escape_spreadsheet_cell(pair.get("student_a") or ""),
+                _escape_spreadsheet_cell(pair.get("student_b") or ""),
+                round(float(pair.get("similarity_pct") or 0.0), 1),
+                "Rất cao (>= 90%)" if is_crit else "Cao (>= 75%)",
+                int(pair.get("shared_word_count") or 0),
+                pair.get("reason") or "",
+            ]
+            for col_idx, val in enumerate(p_vals, start=1):
+                c = ws3.cell(row=r_idx, column=col_idx, value=val)
+                c.font = bold_font if col_idx in (4, 5) else body_font
+                c.fill = p_fill
+                c.border = border_all
+                c.alignment = Alignment(horizontal="center" if col_idx in (1, 4, 5, 6) else "left", vertical="center")
+                if col_idx == 4:
+                    c.number_format = '0.0"%"'
+    for col_idx, w in enumerate([6, 30, 30, 18, 18, 12, 42], start=1):
+        ws3.column_dimensions[get_column_letter(col_idx)].width = w
+
+    # Sheet 4: Tổng quan đợt nộp
+    ws4 = wb.create_sheet(title="Tong_Quan_Dot_Nop")
+    summary_rows = [
+        ("TỔNG QUAN ĐỢT NỘP BÀI TRỰC TUYẾN — VERITEXT AI v4", ""),
+        ("Mã lớp / Tên lớp học phần", f"{course_code} — {course_name}"),
+        ("Mã mời tham gia lớp", assignment_detail.get("join_code") or ""),
+        ("Tên đợt bài tập", assign_title),
+        ("Hạn nộp bài", assignment_detail.get("due_at") or "Không giới hạn"),
+        ("Giảng viên phụ trách", assignment_detail.get("teacher_name") or ""),
+        ("Ngưỡng / Preset chấm bài", f"{assignment_detail.get('threshold', 0.5)} ({assignment_detail.get('strictness_preset', 'balanced')})"),
+        ("Sĩ số đã ghi danh", enrolled_cnt),
+        ("Số sinh viên đã nộp bài", submitted_cnt),
+        ("Số sinh viên chưa nộp bài", int(assignment_detail.get("not_submitted_count") or 0)),
+        ("Số bài đã được Giảng viên phê duyệt", int(assignment_detail.get("reviewed_count") or 0)),
+        ("Nguy cơ cao (Đỏ)", int(assignment_detail.get("high_risk_count") or 0)),
+        ("Cần xem xét (Vàng)", int(assignment_detail.get("moderate_risk_count") or 0)),
+        ("An toàn (Xanh)", int(assignment_detail.get("safe_count") or 0)),
+        ("Cảnh báo Anti-Bypass", int(assignment_detail.get("bypass_count") or 0)),
+        ("Số cặp trùng lặp chéo (>= 75%)", len(sim_pairs)),
+        ("Xác suất AI trung bình (%)", round(float(assignment_detail.get("avg_ai_probability") or 0.0) * 100.0, 2)),
+        ("Lưu ý học thuật", ACADEMIC_DISCLAIMER_VI),
+    ]
+    for r_idx, (k, v) in enumerate(summary_rows, start=1):
+        c1 = ws4.cell(row=r_idx, column=1, value=k)
+        c2 = ws4.cell(row=r_idx, column=2, value=v)
+        if r_idx == 1:
+            ws4.merge_cells("A1:B1")
+            c1.font = title_font
+        else:
+            c1.font = bold_font
+            c2.font = body_font
+            c1.border = border_all
+            c2.border = border_all
+    ws4.column_dimensions["A"].width = 40
+    ws4.column_dimensions["B"].width = 56
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()

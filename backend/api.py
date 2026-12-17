@@ -15,6 +15,7 @@ Các tính năng hệ thống (VeriText AI v4.0):
 import os
 import json
 import time
+from datetime import datetime
 from urllib.parse import quote
 from typing import Dict, Any, List, Optional
 from contextlib import asynccontextmanager
@@ -29,6 +30,8 @@ from pydantic import BaseModel, Field
 
 from inference import AITextDetector
 import database as db
+import classroom_db as cdb
+import storage_manager as sm
 import auth
 import text_forensics as tfx
 import batch_processor as bp
@@ -289,6 +292,44 @@ class CompareVersionsRequest(BaseModel):
     new_text: Optional[str] = Field(default=None, max_length=MAX_INPUT_TEXT_CHARS, description="Nội dung Bản mới dán trực tiếp")
     threshold: float = Field(default=0.5, ge=0.05, le=0.95, description="Ngưỡng đánh giá câu AI")
     language: Optional[str] = Field(default=None, description="Ngôn ngữ ép buộc ('vi'/'en') nếu có")
+
+
+class CreateCourseRequest(BaseModel):
+    course_code: str = Field(..., min_length=2, max_length=60, description="Mã lớp học phần (VD: 23DTHD5)")
+    course_name: str = Field(..., min_length=2, max_length=255, description="Tên môn học / lớp học phần")
+    semester: str = Field(default="HK1 2026-2027", max_length=60, description="Học kỳ")
+    description: str = Field(default="", max_length=2000, description="Mô tả lớp học")
+
+
+class JoinCourseRequest(BaseModel):
+    join_code: str = Field(..., min_length=3, max_length=24, description="Mã mời tham gia lớp (VD: VT-23D5)")
+
+
+class CreateAssignmentRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=255, description="Tên đợt bài tập / tiểu luận")
+    instructions: str = Field(default="", max_length=4000, description="Yêu cầu chi tiết cho sinh viên")
+    due_at: Optional[str] = Field(default=None, description="Hạn nộp (YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM)")
+    threshold: float = Field(default=0.5, ge=0.05, le=0.95, description="Ngưỡng phát hiện AI áp dụng cho đợt bài")
+    strictness_preset: str = Field(default="balanced", description="Chế độ khắt khe: strict / balanced / lenient")
+    filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép")
+    filter_references: bool = Field(default=True, description="Bỏ qua mục Tài liệu tham khảo")
+    allow_student_see_ai: bool = Field(default=True, description="Cho phép sinh viên xem điểm % AI sau khi nộp")
+    allow_resubmit: bool = Field(default=True, description="Cho phép sinh viên nộp lại phiên bản v2+ trước khi đóng đợt")
+
+
+class UpdateAssignmentRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=255)
+    instructions: Optional[str] = Field(default=None, max_length=4000)
+    due_at: Optional[str] = Field(default=None)
+    status: Optional[str] = Field(default=None, description="open / closed")
+    allow_student_see_ai: Optional[bool] = Field(default=None)
+    allow_resubmit: Optional[bool] = Field(default=None)
+
+
+class ReviewSubmissionRequest(BaseModel):
+    submission_status: str = Field(default="approved", description="Trạng thái duyệt: submitted / approved / revise / interview")
+    teacher_grade: Optional[str] = Field(default="", max_length=30, description="Điểm tham khảo của Giảng viên (tùy chọn)")
+    teacher_feedback: Optional[str] = Field(default="", max_length=2000, description="Lời phê / nhận xét gửi tới sinh viên")
 
 
 # ==============================================================================
@@ -744,6 +785,7 @@ def _execute_full_analysis_and_save(
     student_label: Optional[str] = None,
     ocr_report: Optional[Dict[str, Any]] = None,
     class_code: Optional[str] = None,
+    override_whitelist: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Helper dùng chung: Tiền kiểm Anti-Bypass -> Lọc học thuật -> Suy luận Song ngữ (AI + Cấp câu)
@@ -751,9 +793,11 @@ def _execute_full_analysis_and_save(
     """
     t0 = time.time()
 
-    # Đọc trực tiếp Từ điển miễn trừ đã nạp sẵn trong current_user (tránh truy vấn lặp N+1 khi chấm lô .ZIP)
+    # Đọc trực tiếp Từ điển miễn trừ (ưu tiên Từ điển Giảng viên lớp học nếu có override_whitelist)
     user_whitelist: List[str] = []
-    if current_user:
+    if override_whitelist is not None:
+        user_whitelist = list(override_whitelist)
+    elif current_user:
         if isinstance(current_user.get("preferences"), dict):
             user_whitelist = list(current_user["preferences"].get("domain_whitelist") or [])
         elif current_user.get("id"):
@@ -1235,6 +1279,11 @@ def get_scan_detail(
     """Lấy thông tin chi tiết một lượt quét theo ID (yêu cầu đăng nhập)."""
     user_id = current_user["id"]
     role = current_user["role"]
+    if role == "student" and cdb.is_scan_ai_hidden_for_student(scan_id, user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Giảng viên đang tắt quyền xem điểm AI cho bài nộp này.",
+        )
     item = db.get_scan_by_id(scan_id, user_id=user_id, role=role)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét này hoặc bạn không có quyền xem.")
@@ -1443,6 +1492,11 @@ def export_pdf_report(
     """
     user_id = current_user["id"]
     role = current_user["role"]
+    if role == "student" and cdb.is_scan_ai_hidden_for_student(scan_id, user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Giảng viên đang tắt quyền xem biên bản điểm AI cho bài nộp này.",
+        )
     scan_data = db.get_scan_by_id(scan_id, user_id=user_id, role=role)
     if not scan_data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy dữ liệu lượt quét hoặc bạn không có quyền truy cập.")
@@ -1746,6 +1800,569 @@ def export_classroom_batch_grades(
 
     xlsx_bytes = bp.generate_batch_excel_bytes(batch_detail)
     fname = f"Bang_Diem_Kiem_Dinh_Lop_{batch_id:04d}.xlsx"
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )
+
+
+# ==============================================================================
+# 5. CLASSROOM & SUBMISSION DRIVE ENDPOINTS (OPTION A — SINH VIÊN <-> GIẢNG VIÊN)
+# ==============================================================================
+
+@app.post("/api/v1/courses", tags=["Classroom Drive"])
+def create_course_endpoint(
+    req: CreateCourseRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên tạo lớp học phần mới và tự sinh mã mời tham gia lớp (VD: VT-XXXXX)."""
+    try:
+        course = cdb.create_course(
+            teacher_id=current_user["id"],
+            course_code=req.course_code,
+            course_name=req.course_name,
+            semester=req.semester,
+            description=req.description,
+        )
+        return {"success": True, "course": course}
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@app.get("/api/v1/courses", tags=["Classroom Drive"])
+def list_courses_endpoint(
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Lấy danh sách lớp học theo vai trò (Giảng viên xem lớp tạo; Sinh viên xem lớp đã tham gia)."""
+    courses = cdb.list_courses_for_user(user_id=current_user["id"], role=current_user["role"])
+    return {"total": len(courses), "courses": courses}
+
+
+@app.post("/api/v1/courses/join", tags=["Classroom Drive"])
+def join_course_endpoint(
+    req: JoinCourseRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["student"])),
+):
+    """Sinh viên nhập mã mời (VD: VT-23D5) để tham gia lớp học phần."""
+    try:
+        course, already = cdb.join_course_by_code(student_id=current_user["id"], join_code=req.join_code)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lớp học với mã mời này. Vui lòng kiểm tra lại với Giảng viên.",
+        )
+    return {
+        "success": True,
+        "already_enrolled": already,
+        "message": "Bạn đã ở trong lớp học này rồi." if already else f"Đã tham gia lớp {course['course_code']} thành công!",
+        "course": course,
+    }
+
+
+@app.get("/api/v1/courses/{course_id}", tags=["Classroom Drive"])
+def get_course_detail_endpoint(
+    course_id: int,
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Chi tiết lớp học phần, danh sách đợt bài tập và sĩ số (chống IDOR)."""
+    detail = cdb.get_course_detail(course_id=course_id, user_id=current_user["id"], role=current_user["role"])
+    if not detail:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lớp học hoặc bạn chưa tham gia lớp này.",
+        )
+    return detail
+
+
+@app.delete("/api/v1/courses/{course_id}", tags=["Classroom Drive"])
+def delete_course_endpoint(
+    course_id: int,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên xóa lớp học phần kèm toàn bộ thư mục bài nộp vật lý."""
+    ok = cdb.delete_course(course_id=course_id, teacher_id=current_user["id"], role=current_user["role"])
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lớp học để xóa.")
+    return {"success": True, "deleted_course_id": course_id}
+
+
+@app.post("/api/v1/courses/{course_id}/assignments", tags=["Classroom Drive"])
+def create_assignment_endpoint(
+    course_id: int,
+    req: CreateAssignmentRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên mở một Thư mục Đợt nộp bài mới trong lớp học phần."""
+    try:
+        assign = cdb.create_assignment(
+            course_id=course_id,
+            teacher_id=current_user["id"],
+            title=req.title,
+            instructions=req.instructions,
+            due_at=req.due_at,
+            threshold=req.threshold,
+            strictness_preset=req.strictness_preset,
+            filter_quotes=req.filter_quotes,
+            filter_references=req.filter_references,
+            allow_student_see_ai=req.allow_student_see_ai,
+            allow_resubmit=req.allow_resubmit,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    if not assign:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lớp học hoặc bạn không phải Giảng viên phụ trách lớp này.",
+        )
+    return {"success": True, "assignment": assign}
+
+
+@app.get("/api/v1/assignments/{assignment_id}", tags=["Classroom Drive"])
+def get_assignment_detail_endpoint(
+    assignment_id: int,
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """
+    Chi tiết Đợt bài tập theo đúng vai trò:
+    - Giảng viên: Bảng toàn bộ bài nộp mới nhất, sinh viên chưa nộp, trùng lặp chéo, KPI.
+    - Sinh viên: Yêu cầu đề bài, lịch sử các phiên bản đã nộp (v1, v2...), lời phê GV và kết quả (theo cấu hình GV).
+    """
+    detail = cdb.get_assignment_detail(
+        assignment_id=assignment_id,
+        user_id=current_user["id"],
+        role=current_user["role"],
+    )
+    if not detail:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy đợt bài tập hoặc bạn không có quyền truy cập.",
+        )
+
+    # Gắn mã chứng thực HMAC-SHA256 cho các bài nộp có scan_id (khi được phép xem điểm AI)
+    def _attach_audit_codes(items: List[Dict[str, Any]]) -> None:
+        for s in items:
+            sid = s.get("scan_id")
+            ai_p = s.get("ai_probability")
+            if sid and ai_p is not None:
+                s["audit_code"] = auth.compute_audit_code(
+                    scan_id=int(sid),
+                    ai_probability=float(ai_p),
+                    word_count=int(s.get("word_count") or 0),
+                )
+            else:
+                s["audit_code"] = None
+
+    if "submissions" in detail:
+        _attach_audit_codes(detail["submissions"])
+    if "my_submissions" in detail:
+        _attach_audit_codes(detail["my_submissions"])
+
+    detail["disclaimer"] = bp.ACADEMIC_DISCLAIMER_VI
+    return detail
+
+
+@app.patch("/api/v1/assignments/{assignment_id}", tags=["Classroom Drive"])
+def update_assignment_endpoint(
+    assignment_id: int,
+    req: UpdateAssignmentRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên cập nhật cấu hình đợt bài tập (đóng/mở đợt nộp, bật/tắt quyền xem điểm AI, hạn nộp)."""
+    try:
+        updated = cdb.update_assignment(
+            assignment_id=assignment_id,
+            teacher_id=current_user["id"],
+            patch=req.model_dump(exclude_unset=True),
+            role=current_user["role"],
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt bài tập để cập nhật.")
+    return {"success": True, "assignment": updated}
+
+
+@app.delete("/api/v1/assignments/{assignment_id}", tags=["Classroom Drive"])
+def delete_assignment_endpoint(
+    assignment_id: int,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên xóa đợt bài tập kèm thư mục tệp nộp vật lý."""
+    ok = cdb.delete_assignment(assignment_id=assignment_id, teacher_id=current_user["id"], role=current_user["role"])
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt bài tập để xóa.")
+    return {"success": True, "deleted_assignment_id": assignment_id}
+
+
+@app.post("/api/v1/assignments/{assignment_id}/submit", tags=["Classroom Drive"])
+async def submit_assignment_endpoint(
+    assignment_id: int,
+    file: Optional[UploadFile] = File(default=None),
+    text: Optional[str] = Form(default=None),
+    title: Optional[str] = Form(default=None),
+    current_user: Dict[str, Any] = Depends(require_role(["student"])),
+):
+    """
+    Sinh viên nộp bài trực tiếp vào Thư mục Đợt bài tập (hỗ trợ tệp .DOCX/.DOC/.PDF/.TXT/ảnh hoặc dán văn bản):
+    - Kiểm tra đã tham gia lớp, đợt bài còn mở và chính sách nộp lại (v1 -> v2...).
+    - Lưu nguyên bản tệp gốc vào Hybrid Storage (`backend/storage/submissions/`).
+    - Tự động áp cấu hình ngưỡng, lọc học thuật và Từ điển thuật ngữ chuyên ngành của Giảng viên lớp đó.
+    - Tự động chạy AI v4 + Anti-Bypass + XAI + cập nhật quét Trùng lặp chéo nội bộ lớp (TF-IDF CPU).
+    """
+    if detector_instance is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Mô hình AI chưa sẵn sàng.")
+
+    ctx = cdb.get_assignment_context_for_submit(assignment_id)
+    if not ctx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt bài tập này.")
+
+    if not cdb.is_user_in_course(ctx["course_id"], current_user["id"], "student"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn chưa tham gia lớp học phần này nên không thể nộp bài.",
+        )
+
+    if ctx["status"] != "open":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Đợt bài tập này đã được Giảng viên đóng, không nhận thêm bài nộp mới.",
+        )
+
+    already_submitted = cdb.has_student_submitted_assignment(assignment_id, current_user["id"])
+    if already_submitted and not ctx["allow_resubmit"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Đợt bài tập này chỉ cho phép nộp 1 lần duy nhất (Giảng viên đã tắt nộp lại).",
+        )
+
+    raw_bytes: bytes = b""
+    orig_filename = "bai_nop.txt"
+    extracted_text = ""
+    ocr_report: Optional[Dict[str, Any]] = None
+
+    if file is not None and (file.filename or "").strip():
+        orig_filename = file.filename.strip()
+        raw_bytes = await _read_upload_bounded(
+            file,
+            sm.MAX_SUBMISSION_FILE_BYTES,
+            f"Tệp '{orig_filename}' vượt quá giới hạn tối đa {sm.MAX_SUBMISSION_FILE_BYTES // (1024 * 1024)} MB.",
+        )
+        try:
+            meta_extract = await run_in_threadpool(extract_text_with_meta, orig_filename, raw_bytes)
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Không thể đọc nội dung tệp '{orig_filename}': {str(exc)}")
+        extracted_text = str(meta_extract.get("text") or "").strip()
+        if meta_extract.get("ocr_used"):
+            ocr_report = {
+                "ocr_used": True,
+                "source_extension": meta_extract.get("extension", ""),
+                "ocr_pages": int(meta_extract.get("ocr_pages", 0)),
+                "ocr_total_pages": int(meta_extract.get("ocr_total_pages", 0)),
+                "ocr_note": meta_extract.get("ocr_note", ""),
+            }
+    elif text is not None and text.strip():
+        extracted_text = text.strip()
+        safe_stem = sm._sanitize_filename_stem(title or ctx["title"] or "bai_nop", "bai_nop")
+        orig_filename = f"{safe_stem}.txt"
+        raw_bytes = extracted_text.encode("utf-8")
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng chọn tệp bài làm (.DOCX, .PDF, .TXT, ảnh) hoặc dán nội dung văn bản để nộp.",
+        )
+
+    if len(extracted_text) < 30:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nội dung trích xuất từ bài nộp quá ngắn (cần tối thiểu 30 ký tự có nghĩa).",
+        )
+    if len(extracted_text) > MAX_INPUT_TEXT_CHARS:
+        extracted_text = extracted_text[:MAX_INPUT_TEXT_CHARS]
+
+    # Lưu tệp vật lý gốc vào Hybrid Storage
+    try:
+        file_meta = sm.save_submission_file(
+            course_id=ctx["course_id"],
+            assignment_id=assignment_id,
+            student_id=current_user["id"],
+            original_filename=orig_filename,
+            raw_bytes=raw_bytes,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    # Xác định nộp muộn hay đúng hạn
+    is_late = False
+    due_val = ctx.get("due_at")
+    if isinstance(due_val, datetime):
+        is_late = datetime.now() > due_val
+
+    acode = (current_user.get("academic_code") or "").strip()
+    sname = (current_user.get("full_name") or "Sinh viên").strip()
+    student_label = f"{acode} — {sname}" if acode else sname
+    scan_title = f"[{ctx['course_code']}] {ctx['title']} — {orig_filename}"[:250]
+
+    def _run_submit_pipeline() -> Dict[str, Any]:
+        analysis = _execute_full_analysis_and_save(
+            clean_text=extracted_text,
+            threshold=ctx["threshold"],
+            title=scan_title,
+            filename=orig_filename,
+            language=None,
+            strictness_preset=ctx["strictness_preset"],
+            filter_quotes=ctx["filter_quotes"],
+            filter_references=ctx["filter_references"],
+            current_user=current_user,
+            student_label=student_label,
+            ocr_report=ocr_report,
+            class_code=ctx["course_code"],
+            override_whitelist=ctx["teacher_domain_whitelist"],
+        )
+        sub_rec = cdb.create_submission(
+            assignment_id=assignment_id,
+            student_id=current_user["id"],
+            scan_id=analysis["scan_id"],
+            file_meta=file_meta,
+            is_late=is_late,
+        )
+
+        # Cập nhật tự động cảnh báo trùng lặp chéo nội bộ trong đợt bài (CPU TF-IDF, 0 tốn VRAM)
+        try:
+            sim_docs = cdb.get_latest_submissions_for_similarity(assignment_id)
+            sim_pairs = bp.detect_cross_student_similarity(sim_docs, threshold=0.75)
+            cdb.update_assignment_similarity(assignment_id, sim_pairs)
+        except Exception:
+            pass
+
+        return {"submission": sub_rec, "analysis": analysis}
+
+    try:
+        res_pack = await run_in_threadpool(_run_submit_pipeline)
+    except Exception as exc:
+        sm.delete_submission_file(file_meta.get("stored_rel_path"))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi phân tích bài nộp: {str(exc)}",
+        )
+
+    sub_rec = res_pack["submission"]
+    analysis = res_pack["analysis"]
+    allow_see = bool(ctx["allow_student_see_ai"])
+
+    resp: Dict[str, Any] = {
+        "success": True,
+        "message": f"Đã nộp bài phiên bản v{sub_rec['version_number']} thành công!" + (" (Nộp sau hạn)" if is_late else ""),
+        "submission": sub_rec,
+        "ai_hidden_by_teacher": not allow_see,
+        "disclaimer": bp.ACADEMIC_DISCLAIMER_VI,
+    }
+    if allow_see:
+        resp["analysis"] = {
+            "scan_id": analysis["scan_id"],
+            "audit_code": analysis["audit_code"],
+            "ai_probability": analysis["overall"]["ai_probability"],
+            "human_probability": analysis["overall"]["human_probability"],
+            "verdict": analysis["overall"]["label"],
+            "language": analysis["overall"].get("language", "vi"),
+            "risk_level": analysis["risk_level"],
+            "has_bypass_warning": analysis["bypass_report"]["has_bypass_warning"],
+            "word_count": len(extracted_text.split()),
+            "total_processing_time_ms": analysis["total_processing_time_ms"],
+        }
+    return resp
+
+
+@app.get("/api/v1/submissions/{submission_id}/download", tags=["Classroom Drive"])
+def download_submission_original_file(
+    submission_id: int,
+    current_user: Dict[str, Any] = Depends(auth.get_required_user_from_header_or_query),
+):
+    """Tải về nguyên bản tệp bài nộp (.DOCX/.PDF/.TXT/Ảnh) của sinh viên (chống IDOR)."""
+    sub = cdb.get_submission_with_access(
+        submission_id=submission_id,
+        user_id=current_user["id"],
+        role=current_user["role"],
+    )
+    if not sub:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bài nộp hoặc bạn không có quyền tải tệp này.",
+        )
+    try:
+        raw_bytes, _ = sm.read_submission_file(sub["stored_rel_path"])
+    except FileNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tệp gốc không còn tồn tại trên máy chủ.")
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    orig_name = sub["original_filename"] or f"submission_{submission_id}.bin"
+    ascii_fallback = sm._sanitize_filename_stem(orig_name, f"submission_{submission_id}") + (os.path.splitext(orig_name)[1] or "")
+    encoded_utf8 = quote(orig_name, safe="")
+    return Response(
+        content=raw_bytes,
+        media_type=sub.get("mime_type") or "application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_utf8}",
+        },
+    )
+
+
+@app.get("/api/v1/submissions/{submission_id}/diff-previous", tags=["Classroom Drive"])
+def diff_submission_with_previous(
+    submission_id: int,
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """So sánh tự động bài nộp phiên bản hiện tại (v_n) với phiên bản ngay trước đó (v_{n-1}) của cùng sinh viên."""
+    role = current_user["role"]
+    sub = cdb.get_submission_with_access(
+        submission_id=submission_id,
+        user_id=current_user["id"],
+        role=role,
+    )
+    if not sub:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bài nộp hoặc bạn không có quyền xem.",
+        )
+    if role == "student" and not sub["allow_student_see_ai"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Giảng viên đang tắt quyền xem đối chiếu điểm AI cho đợt bài này.",
+        )
+
+    prev = cdb.get_previous_submission(submission_id)
+    if not prev:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bài nộp này là phiên bản đầu tiên (v1), chưa có phiên bản trước để đối chiếu.",
+        )
+
+    cur_scan = db.get_scan_by_id(sub["scan_id"], user_id=current_user["id"], role=role) if sub.get("scan_id") else None
+    prev_scan = db.get_scan_by_id(prev["scan_id"], user_id=current_user["id"], role=role) if prev.get("scan_id") else None
+    if not cur_scan or not prev_scan:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Thiếu dữ liệu phân tích cấp câu để đối chiếu hai phiên bản.",
+        )
+
+    old_sents = (prev_scan.get("details") or {}).get("sentences") or []
+    new_sents = (cur_scan.get("details") or {}).get("sentences") or []
+    comparison = tfx.compare_document_versions(
+        old_sentences=old_sents,
+        new_sentences=new_sents,
+        old_ai_prob=float(prev_scan.get("ai_probability") or 0.0),
+        new_ai_prob=float(cur_scan.get("ai_probability") or 0.0),
+        old_word_count=int(prev_scan.get("word_count") or 0),
+        new_word_count=int(cur_scan.get("word_count") or 0),
+        threshold=0.5,
+    )
+    return {
+        "success": True,
+        "student_name": sub["student_name"],
+        "student_code": sub["student_code"],
+        "old_version": {
+            "submission_id": prev["id"],
+            "scan_id": prev["scan_id"],
+            "version_number": prev["version_number"],
+            "filename": prev["original_filename"],
+            "submitted_at": prev["submitted_at"],
+            "ai_probability": float(prev_scan.get("ai_probability") or 0.0),
+            "word_count": int(prev_scan.get("word_count") or 0),
+        },
+        "new_version": {
+            "submission_id": sub["id"],
+            "scan_id": sub["scan_id"],
+            "version_number": sub["version_number"],
+            "filename": sub["original_filename"],
+            "submitted_at": sub["submitted_at"],
+            "ai_probability": float(cur_scan.get("ai_probability") or 0.0),
+            "word_count": int(cur_scan.get("word_count") or 0),
+        },
+        "comparison": comparison,
+    }
+
+
+@app.patch("/api/v1/submissions/{submission_id}/review", tags=["Classroom Drive"])
+def review_submission_endpoint(
+    submission_id: int,
+    req: ReviewSubmissionRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """Giảng viên phê duyệt, ghi điểm & lời phê cho bài nộp -> tự động đồng bộ sang Biên bản PDF QR."""
+    org_parts = [p for p in [current_user.get("department_name"), current_user.get("school_name")] if p]
+    reviewer_org = " — ".join(org_parts)
+    try:
+        updated = cdb.review_submission(
+            submission_id=submission_id,
+            teacher_id=current_user["id"],
+            reviewer_name=current_user.get("full_name") or "Giảng viên",
+            reviewer_org=reviewer_org,
+            submission_status=req.submission_status,
+            teacher_grade=req.teacher_grade,
+            teacher_feedback=req.teacher_feedback,
+            role=current_user["role"],
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    if not updated:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bài nộp hoặc bạn không phải Giảng viên phụ trách lớp này.",
+        )
+    return {
+        "success": True,
+        "message": "Đã lưu phê duyệt & lời phê (tự động đồng bộ vào Biên bản PDF QR)!",
+        "review": updated,
+    }
+
+
+@app.get("/api/v1/assignments/{assignment_id}/export", tags=["Classroom Drive"])
+def export_assignment_endpoint(
+    assignment_id: int,
+    format: str = Query("xlsx", pattern="^(xlsx|csv|zip)$"),
+    current_user: Optional[Dict[str, Any]] = Depends(auth.get_current_user_from_header_or_query),
+):
+    """
+    Xuất dữ liệu Đợt nộp bài trực tuyến (dành riêng cho Giảng viên):
+    - `format=xlsx`: Bảng điểm Excel 4 sheet (Bài nộp + Chưa nộp + Trùng lặp chéo + Tổng quan).
+    - `format=csv`: Bảng điểm CSV chuẩn UTF-8 BOM.
+    - `format=zip`: Nén toàn bộ tệp gốc mới nhất của sinh viên trong đợt thành 1 file .ZIP.
+    """
+    if not current_user or current_user.get("role") not in ("teacher", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ tài khoản Giảng viên mới có quyền xuất bảng điểm hoặc tải tệp bài nộp của lớp!",
+        )
+    detail = cdb.get_assignment_detail(
+        assignment_id=assignment_id,
+        user_id=current_user["id"],
+        role=current_user["role"],
+    )
+    if not detail:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt bài tập này.")
+
+    safe_code = sm._sanitize_filename_stem(detail.get("course_code") or f"Lop{assignment_id}", "Lop")
+    if format == "zip":
+        zip_bytes = sm.build_assignment_submissions_zip(detail.get("submissions") or [])
+        fname = f"BaiNop_{safe_code}_Dot{assignment_id:03d}.zip"
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f"attachment; filename={fname}"},
+        )
+    if format == "csv":
+        csv_bytes = bp.generate_assignment_csv_bytes(detail)
+        fname = f"BangDiem_{safe_code}_Dot{assignment_id:03d}.csv"
+        return Response(
+            content=csv_bytes,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename={fname}"},
+        )
+    xlsx_bytes = bp.generate_assignment_excel_bytes(detail)
+    fname = f"BangDiem_{safe_code}_Dot{assignment_id:03d}.xlsx"
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

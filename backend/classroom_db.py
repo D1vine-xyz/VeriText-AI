@@ -1072,6 +1072,33 @@ def get_previous_submission(submission_id: int) -> Optional[Dict[str, Any]]:
         }
 
 
+def is_scan_ai_hidden_for_student(scan_id: int, student_id: int) -> bool:
+    """Kiểm tra lượt quét có thuộc đợt bài tập đang ẩn kết quả AI với sinh viên hay không (chống lách qua /history hoặc /report/pdf)."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT TOP 1 1
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            WHERE s.scan_id = ? AND s.student_id = ? AND a.allow_student_see_ai = 0;
+            """,
+            (int(scan_id), int(student_id)),
+        )
+        return cursor.fetchone() is not None
+
+
+def has_student_submitted_assignment(assignment_id: int, student_id: int) -> bool:
+    """Kiểm tra sinh viên đã có ít nhất 1 bản nộp cho đợt bài tập này chưa (phục vụ kiểm tra quyền nộp lại allow_resubmit)."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT TOP 1 1 FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?;",
+            (int(assignment_id), int(student_id)),
+        )
+        return cursor.fetchone() is not None
+
+
 def review_submission(
     submission_id: int,
     teacher_id: int,
