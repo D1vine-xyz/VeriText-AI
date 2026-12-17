@@ -7385,6 +7385,66 @@ tr.row-is-pinned td {
   color: var(--text-sub);
 }
 
+/* Academic Reference Disclaimer Notice (Flat Clean Product UI) */
+.reference-disclaimer-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  border-radius: var(--radius-md);
+  background: rgba(217, 119, 6, 0.08);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .reference-disclaimer-banner {
+  background: rgba(245, 158, 11, 0.10);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.reference-disclaimer-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(217, 119, 6, 0.14);
+  color: #B45309;
+  margin-top: 1px;
+}
+
+[data-theme="dark"] .reference-disclaimer-icon {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FBBF24;
+}
+
+.reference-disclaimer-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.reference-disclaimer-body strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #92400E;
+  margin-bottom: 3px;
+}
+
+[data-theme="dark"] .reference-disclaimer-body strong {
+  color: #FCD34D;
+}
+
+.reference-disclaimer-body p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-sub);
+}
+
 /* 8. Accessibility: Respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   .scan-laser-beam,

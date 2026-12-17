@@ -856,6 +856,7 @@ async function runTextAnalysis() {
       }
 
       renderResults(data);
+      showToast("Hoàn tất phân tích — Lưu ý: Kết quả chỉ mang tính tham khảo, không dùng để đánh giá toàn bộ bài của sinh viên.", "info", 5200);
     } catch (err) {
       console.error("Lỗi upload:", err);
       if (err.message.includes("Failed to fetch") || err.message.includes("NetworkError")) {
@@ -901,6 +902,7 @@ async function runTextAnalysis() {
     const data = await res.json();
     currentScanId = data.scan_id;
     renderResults(data);
+    showToast("Hoàn tất phân tích — Lưu ý: Kết quả chỉ mang tính tham khảo, không dùng để đánh giá toàn bộ bài của sinh viên.", "info", 5200);
   } catch (err) {
     showToast("Lỗi thẩm định văn bản: " + err.message, "error", 4800);
   } finally {
@@ -3059,7 +3061,7 @@ async function runClassroomBatchScan() {
     renderSelectedBatchFiles();
     renderBatchDetail(data.batch, data.skipped_files || []);
     loadSavedBatches();
-    showToast(`Hoàn tất chấm lớp: ${data.batch.total_files} bài nộp!`, "success", 3600);
+    showToast(`Hoàn tất chấm lớp: ${data.batch.total_files} bài nộp! Lưu ý: Kết quả chỉ mang tính tham khảo hỗ trợ giảng viên sàng lọc.`, "success", 5200);
   } catch (err) {
     showToast("Lỗi chấm bài lớp học: " + err.message, "error", 5000);
   } finally {

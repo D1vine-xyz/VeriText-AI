@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.38">
+  <link rel="stylesheet" href="/static/style.css?v=3.39">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -629,6 +629,17 @@
           </div>
         </div>
 
+        <!-- Academic Reference Disclaimer Notice -->
+        <div id="result-reference-disclaimer" class="reference-disclaimer-banner" role="note" aria-label="Lưu ý kết quả chỉ mang tính tham khảo">
+          <div class="reference-disclaimer-icon" aria-hidden="true">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          </div>
+          <div class="reference-disclaimer-body">
+            <strong>Lưu ý học thuật — Kết quả chỉ mang tính tham khảo</strong>
+            <p>Kết quả phân tích của VeriText AI chỉ đóng vai trò công cụ hỗ trợ sàng lọc ban đầu. Không nên chỉ dựa vào tỷ lệ % AI này để đánh giá hay kết luận toàn bộ bài làm của sinh viên; vui lòng kết hợp xem ngữ cảnh từng câu, nguồn tài liệu và trao đổi trực tiếp khi cần.</p>
+          </div>
+        </div>
+
         <!-- Anti-Bypass Alert Banner (Hidden unless anomalies found) -->
         <div id="bypass-warning-banner" class="bypass-warning-banner hidden">
           <div class="bypass-banner-head">
@@ -1149,6 +1160,17 @@
               <div class="batch-kpi-box kpi-sim">
                 <span class="batch-kpi-label">Trùng lặp chéo</span>
                 <strong id="bkpi-similarity">0</strong>
+              </div>
+            </div>
+
+            <!-- Academic Reference Disclaimer for Classroom Batch Grading -->
+            <div id="batch-reference-disclaimer" class="reference-disclaimer-banner" role="note" aria-label="Lưu ý chấm bài lớp học chỉ mang tính tham khảo">
+              <div class="reference-disclaimer-icon" aria-hidden="true">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              </div>
+              <div class="reference-disclaimer-body">
+                <strong>Lưu ý học thuật — Kết quả chấm lớp chỉ mang tính tham khảo</strong>
+                <p>Bảng xếp hạng rủi ro AI chỉ hỗ trợ giảng viên sàng lọc nhanh các bài cần chú ý, không phải căn cứ duy nhất để chấm điểm hay kết luận toàn bộ bài làm của sinh viên. Hãy xem chi tiết từng câu, ngữ cảnh học thuật và trao đổi trực tiếp trước khi đưa ra quyết định cuối cùng.</p>
               </div>
             </div>
 
@@ -1975,6 +1997,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.38"></script>
+  <script src="/static/app.js?v=3.39"></script>
 </body>
 </html>
