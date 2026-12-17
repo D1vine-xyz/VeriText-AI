@@ -293,9 +293,121 @@ def init_db(force: bool = False):
                 CREATE INDEX IX_password_reset_otps_email ON password_reset_otps(email, id DESC);
             END
         """)
+
+        # 6. Bảng Lớp học phần (courses — Classroom Drive)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='courses' AND xtype='U')
+            BEGIN
+                CREATE TABLE courses (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    teacher_id INT NOT NULL FOREIGN KEY REFERENCES users(id),
+                    course_code NVARCHAR(60) NOT NULL,
+                    course_name NVARCHAR(255) NOT NULL,
+                    semester NVARCHAR(60) NOT NULL DEFAULT N'HK1 2026-2027',
+                    join_code NVARCHAR(20) NOT NULL UNIQUE,
+                    description NVARCHAR(MAX) NULL,
+                    is_archived BIT NOT NULL DEFAULT 0,
+                    created_at DATETIME2 NOT NULL DEFAULT GETDATE()
+                );
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_courses_teacher_id' AND object_id = OBJECT_ID(N'courses'))
+            BEGIN
+                CREATE INDEX IX_courses_teacher_id ON courses(teacher_id, id DESC);
+            END
+        """)
+
+        # 7. Bảng Ghi danh sinh viên vào lớp (course_enrollments)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='course_enrollments' AND xtype='U')
+            BEGIN
+                CREATE TABLE course_enrollments (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    course_id INT NOT NULL FOREIGN KEY REFERENCES courses(id) ON DELETE CASCADE,
+                    student_id INT NOT NULL FOREIGN KEY REFERENCES users(id),
+                    enrolled_at DATETIME2 NOT NULL DEFAULT GETDATE(),
+                    CONSTRAINT UQ_course_enrollments_pair UNIQUE (course_id, student_id)
+                );
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_course_enrollments_student' AND object_id = OBJECT_ID(N'course_enrollments'))
+            BEGIN
+                CREATE INDEX IX_course_enrollments_student ON course_enrollments(student_id, course_id);
+            END
+        """)
+
+        # 8. Bảng Đợt bài tập / Thư mục thu bài (assignments)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='assignments' AND xtype='U')
+            BEGIN
+                CREATE TABLE assignments (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    course_id INT NOT NULL FOREIGN KEY REFERENCES courses(id) ON DELETE CASCADE,
+                    teacher_id INT NOT NULL FOREIGN KEY REFERENCES users(id),
+                    title NVARCHAR(255) NOT NULL,
+                    instructions NVARCHAR(MAX) NULL,
+                    due_at DATETIME2 NULL,
+                    threshold FLOAT NOT NULL DEFAULT 0.5,
+                    strictness_preset NVARCHAR(30) NOT NULL DEFAULT 'balanced',
+                    filter_quotes BIT NOT NULL DEFAULT 0,
+                    filter_references BIT NOT NULL DEFAULT 1,
+                    allow_student_see_ai BIT NOT NULL DEFAULT 1,
+                    allow_resubmit BIT NOT NULL DEFAULT 1,
+                    similarity_report NVARCHAR(MAX) NULL,
+                    status NVARCHAR(20) NOT NULL DEFAULT 'open',
+                    created_at DATETIME2 NOT NULL DEFAULT GETDATE()
+                );
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_assignments_course_id' AND object_id = OBJECT_ID(N'assignments'))
+            BEGIN
+                CREATE INDEX IX_assignments_course_id ON assignments(course_id, id DESC);
+            END
+        """)
+
+        # 9. Bảng Kho bài nộp đa phiên bản của sinh viên (assignment_submissions)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='assignment_submissions' AND xtype='U')
+            BEGIN
+                CREATE TABLE assignment_submissions (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    assignment_id INT NOT NULL FOREIGN KEY REFERENCES assignments(id) ON DELETE CASCADE,
+                    student_id INT NOT NULL FOREIGN KEY REFERENCES users(id),
+                    scan_id INT NULL FOREIGN KEY REFERENCES detection_history(id) ON DELETE SET NULL,
+                    version_number INT NOT NULL DEFAULT 1,
+                    original_filename NVARCHAR(255) NOT NULL,
+                    stored_rel_path NVARCHAR(500) NOT NULL,
+                    file_size_bytes BIGINT NOT NULL DEFAULT 0,
+                    file_sha256 NVARCHAR(64) NOT NULL DEFAULT '',
+                    mime_type NVARCHAR(120) NOT NULL DEFAULT 'application/octet-stream',
+                    is_late BIT NOT NULL DEFAULT 0,
+                    submission_status NVARCHAR(30) NOT NULL DEFAULT 'submitted',
+                    teacher_grade NVARCHAR(30) NULL,
+                    teacher_feedback NVARCHAR(MAX) NULL,
+                    reviewed_by NVARCHAR(255) NULL,
+                    reviewed_at DATETIME2 NULL,
+                    is_latest BIT NOT NULL DEFAULT 1,
+                    submitted_at DATETIME2 NOT NULL DEFAULT GETDATE()
+                );
+            END;
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_submissions_assign_student' AND object_id = OBJECT_ID(N'assignment_submissions'))
+            BEGIN
+                CREATE INDEX IX_submissions_assign_student ON assignment_submissions(assignment_id, student_id, version_number DESC);
+            END
+        """)
         conn.commit()
 
     seed_sample_users()
+    try:
+        import classroom_db
+        classroom_db.seed_sample_classroom()
+    except Exception:
+        pass
     _db_initialized = True
 
 

@@ -1,0 +1,1246 @@
+"""
+Module CSDL Nghiệp vụ Lớp học & Kho Nộp Bài Trực Tuyến (VeriText AI Classroom Drive)
+Hỗ trợ vòng khép kín Sinh viên <-> Giảng viên trên Microsoft SQL Server 2022:
+- Giảng viên tạo lớp (kèm mã tham gia lớp duy nhất) và mở các Thư mục Đợt nộp bài.
+- Sinh viên nhập mã tham gia lớp, nộp tệp bài làm đa phiên bản (v1, v2...), tự áp ngưỡng & Từ điển của Giảng viên.
+- Giảng viên xem bảng bài nộp, quét trùng lặp chéo nội bộ, đối chiếu v1 -> v2, tải tệp gốc, phê duyệt & ghi lời phê đồng bộ sang PDF QR.
+"""
+
+import json
+import secrets
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
+
+import database as db
+import storage_manager as sm
+
+_JOIN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+VALID_SUBMISSION_STATUSES = {"submitted", "approved", "revise", "interview"}
+VALID_ASSIGNMENT_STATUSES = {"open", "closed"}
+
+
+def _fmt_dt(val: Any) -> str:
+    if not val:
+        return ""
+    if hasattr(val, "strftime"):
+        return val.strftime("%Y-%m-%d %H:%M:%S")
+    return str(val)
+
+
+def _parse_due_at(raw_due: Optional[str]) -> Optional[datetime]:
+    if not raw_due:
+        return None
+    txt = str(raw_due).strip()
+    if not txt:
+        return None
+    for fmt in (
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+    ):
+        try:
+            dt = datetime.strptime(txt[:19], fmt)
+            if fmt == "%Y-%m-%d":
+                dt = dt.replace(hour=23, minute=59, second=0)
+            return dt
+        except ValueError:
+            continue
+    raise ValueError("Định dạng hạn nộp không hợp lệ (hỗ trợ YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM).")
+
+
+def _generate_unique_join_code(cursor, preferred: Optional[str] = None) -> str:
+    if preferred:
+        clean = "".join(ch for ch in str(preferred).upper() if ch.isalnum() or ch == "-")[:16]
+        if len(clean) >= 4:
+            cursor.execute("SELECT 1 FROM courses WHERE join_code = ?;", (clean,))
+            if not cursor.fetchone():
+                return clean
+    for _ in range(30):
+        code = "VT-" + "".join(secrets.choice(_JOIN_ALPHABET) for _ in range(5))
+        cursor.execute("SELECT 1 FROM courses WHERE join_code = ?;", (code,))
+        if not cursor.fetchone():
+            return code
+    return "VT-" + secrets.token_hex(3).upper()
+
+
+def _parse_json_list(raw_val: Any) -> List[Dict[str, Any]]:
+    if not raw_val:
+        return []
+    if isinstance(raw_val, list):
+        return raw_val
+    try:
+        parsed = json.loads(str(raw_val))
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+# ==============================================================================
+# 1. QUẢN LÝ LỚP HỌC (COURSES & ENROLLMENTS)
+# ==============================================================================
+
+def create_course(
+    teacher_id: int,
+    course_code: str,
+    course_name: str,
+    semester: str = "HK1 2026-2027",
+    description: str = "",
+    preferred_join_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    clean_code = str(course_code or "").strip()[:60]
+    clean_name = str(course_name or "").strip()[:255]
+    clean_sem = str(semester or "HK1 2026-2027").strip()[:60]
+    clean_desc = str(description or "").strip()[:2000]
+    if not clean_code or not clean_name:
+        raise ValueError("Vui lòng nhập đầy đủ Mã lớp và Tên lớp học phần.")
+
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        join_code = _generate_unique_join_code(cursor, preferred=preferred_join_code)
+        cursor.execute(
+            """
+            INSERT INTO courses (teacher_id, course_code, course_name, semester, join_code, description)
+            OUTPUT INSERTED.id, INSERTED.created_at
+            VALUES (?, ?, ?, ?, ?, ?);
+            """,
+            (int(teacher_id), clean_code, clean_name, clean_sem, join_code, clean_desc or None),
+        )
+        row = cursor.fetchone()
+        course_id = int(row[0])
+        created_at = _fmt_dt(row[1])
+        conn.commit()
+
+    teacher = db.get_user_by_id(int(teacher_id)) or {}
+    return {
+        "id": course_id,
+        "teacher_id": int(teacher_id),
+        "teacher_name": teacher.get("full_name", "Giảng viên"),
+        "teacher_email": teacher.get("email", ""),
+        "course_code": clean_code,
+        "course_name": clean_name,
+        "semester": clean_sem,
+        "join_code": join_code,
+        "description": clean_desc,
+        "is_archived": False,
+        "student_count": 0,
+        "assignment_count": 0,
+        "submission_count": 0,
+        "created_at": created_at,
+    }
+
+
+def list_courses_for_user(user_id: int, role: str) -> List[Dict[str, Any]]:
+    """Liệt kê lớp học theo đúng vai trò: Giảng viên xem lớp mình tạo, Sinh viên xem lớp đã tham gia."""
+    is_teacher = role in ("teacher", "admin")
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role == "admin":
+            cursor.execute(
+                """
+                SELECT c.id, c.teacher_id, u.full_name, u.email, c.course_code, c.course_name,
+                       c.semester, c.join_code, c.description, c.is_archived, c.created_at,
+                       (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) AS student_count,
+                       (SELECT COUNT(*) FROM assignments a WHERE a.course_id = c.id) AS assignment_count,
+                       (SELECT COUNT(*) FROM assignment_submissions s
+                        INNER JOIN assignments a2 ON s.assignment_id = a2.id
+                        WHERE a2.course_id = c.id AND s.is_latest = 1) AS submission_count
+                FROM courses c
+                LEFT JOIN users u ON c.teacher_id = u.id
+                WHERE c.is_archived = 0
+                ORDER BY c.id DESC;
+                """
+            )
+        elif is_teacher:
+            cursor.execute(
+                """
+                SELECT c.id, c.teacher_id, u.full_name, u.email, c.course_code, c.course_name,
+                       c.semester, c.join_code, c.description, c.is_archived, c.created_at,
+                       (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) AS student_count,
+                       (SELECT COUNT(*) FROM assignments a WHERE a.course_id = c.id) AS assignment_count,
+                       (SELECT COUNT(*) FROM assignment_submissions s
+                        INNER JOIN assignments a2 ON s.assignment_id = a2.id
+                        WHERE a2.course_id = c.id AND s.is_latest = 1) AS submission_count
+                FROM courses c
+                LEFT JOIN users u ON c.teacher_id = u.id
+                WHERE c.teacher_id = ? AND c.is_archived = 0
+                ORDER BY c.id DESC;
+                """,
+                (int(user_id),),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT c.id, c.teacher_id, u.full_name, u.email, c.course_code, c.course_name,
+                       c.semester, c.join_code, c.description, c.is_archived, c.created_at,
+                       (SELECT COUNT(*) FROM course_enrollments ce2 WHERE ce2.course_id = c.id) AS student_count,
+                       (SELECT COUNT(*) FROM assignments a WHERE a.course_id = c.id) AS assignment_count,
+                       (SELECT COUNT(*) FROM assignment_submissions s
+                        INNER JOIN assignments a2 ON s.assignment_id = a2.id
+                        WHERE a2.course_id = c.id AND s.student_id = ? AND s.is_latest = 1) AS my_submitted_count
+                FROM courses c
+                INNER JOIN course_enrollments ce ON ce.course_id = c.id
+                LEFT JOIN users u ON c.teacher_id = u.id
+                WHERE ce.student_id = ? AND c.is_archived = 0
+                ORDER BY ce.enrolled_at DESC, c.id DESC;
+                """,
+                (int(user_id), int(user_id)),
+            )
+
+        rows = cursor.fetchall()
+        results: List[Dict[str, Any]] = []
+        for r in rows:
+            results.append({
+                "id": int(r[0]),
+                "teacher_id": int(r[1]),
+                "teacher_name": r[2] or "Giảng viên",
+                "teacher_email": r[3] or "",
+                "course_code": r[4] or "",
+                "course_name": r[5] or "",
+                "semester": r[6] or "",
+                "join_code": r[7] or "",
+                "description": r[8] or "",
+                "is_archived": bool(r[9]),
+                "created_at": _fmt_dt(r[10]),
+                "student_count": int(r[11] or 0),
+                "assignment_count": int(r[12] or 0),
+                "submission_count": int(r[13] or 0),
+            })
+        return results
+
+
+def join_course_by_code(student_id: int, join_code: str) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Sinh viên nhập mã tham gia lớp (không phân biệt hoa thường). Trả về (course_dict, already_enrolled)."""
+    clean = str(join_code or "").strip().upper()
+    if not clean:
+        raise ValueError("Vui lòng nhập mã tham gia lớp học.")
+
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT c.id, c.teacher_id, u.full_name, u.email, c.course_code, c.course_name,
+                   c.semester, c.join_code, c.description, c.created_at
+            FROM courses c
+            LEFT JOIN users u ON c.teacher_id = u.id
+            WHERE UPPER(c.join_code) = ? AND c.is_archived = 0;
+            """,
+            (clean,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None, False
+
+        course_id = int(row[0])
+        cursor.execute(
+            "SELECT id FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
+            (course_id, int(student_id)),
+        )
+        already = cursor.fetchone() is not None
+        if not already:
+            cursor.execute(
+                "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
+                (course_id, int(student_id)),
+            )
+            conn.commit()
+
+        return (
+            {
+                "id": course_id,
+                "teacher_id": int(row[1]),
+                "teacher_name": row[2] or "Giảng viên",
+                "teacher_email": row[3] or "",
+                "course_code": row[4] or "",
+                "course_name": row[5] or "",
+                "semester": row[6] or "",
+                "join_code": row[7] or "",
+                "description": row[8] or "",
+                "created_at": _fmt_dt(row[9]),
+            },
+            already,
+        )
+
+
+def is_user_in_course(course_id: int, user_id: int, role: str) -> bool:
+    if role == "admin":
+        return True
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role == "teacher":
+            cursor.execute("SELECT 1 FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(user_id)))
+            return cursor.fetchone() is not None
+        cursor.execute(
+            "SELECT 1 FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
+            (int(course_id), int(user_id)),
+        )
+        return cursor.fetchone() is not None
+
+
+def get_course_detail(course_id: int, user_id: int, role: str) -> Optional[Dict[str, Any]]:
+    if not is_user_in_course(course_id, user_id, role):
+        return None
+
+    is_teacher = role in ("teacher", "admin")
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT c.id, c.teacher_id, u.full_name, u.email, c.course_code, c.course_name,
+                   c.semester, c.join_code, c.description, c.is_archived, c.created_at
+            FROM courses c
+            LEFT JOIN users u ON c.teacher_id = u.id
+            WHERE c.id = ?;
+            """,
+            (int(course_id),),
+        )
+        c = cursor.fetchone()
+        if not c:
+            return None
+
+        # Danh sách sinh viên đã ghi danh
+        cursor.execute(
+            """
+            SELECT u.id, u.full_name, u.email, u.academic_code, u.class_name, ce.enrolled_at
+            FROM course_enrollments ce
+            INNER JOIN users u ON ce.student_id = u.id
+            WHERE ce.course_id = ?
+            ORDER BY u.full_name ASC;
+            """,
+            (int(course_id),),
+        )
+        students = [
+            {
+                "id": int(s[0]),
+                "full_name": s[1] or "",
+                "email": s[2] or "",
+                "academic_code": s[3] or "",
+                "class_name": s[4] or "",
+                "enrolled_at": _fmt_dt(s[5]),
+            }
+            for s in cursor.fetchall()
+        ]
+
+        # Danh sách đợt bài tập của lớp
+        cursor.execute(
+            """
+            SELECT a.id, a.title, a.instructions, a.due_at, a.threshold, a.strictness_preset,
+                   a.filter_quotes, a.filter_references, a.allow_student_see_ai, a.allow_resubmit,
+                   a.status, a.created_at, a.similarity_report
+            FROM assignments a
+            WHERE a.course_id = ?
+            ORDER BY a.id DESC;
+            """,
+            (int(course_id),),
+        )
+        a_rows = cursor.fetchall()
+        assignments: List[Dict[str, Any]] = []
+        for a in a_rows:
+            aid = int(a[0])
+            allow_see_ai = bool(a[8])
+            sim_pairs = _parse_json_list(a[12])
+            a_item: Dict[str, Any] = {
+                "id": aid,
+                "course_id": int(course_id),
+                "title": a[1] or "",
+                "instructions": a[2] or "",
+                "due_at": _fmt_dt(a[3]),
+                "threshold": float(a[4] or 0.5),
+                "strictness_preset": a[5] or "balanced",
+                "filter_quotes": bool(a[6]),
+                "filter_references": bool(a[7]),
+                "allow_student_see_ai": allow_see_ai,
+                "allow_resubmit": bool(a[9]),
+                "status": a[10] or "open",
+                "created_at": _fmt_dt(a[11]),
+                "similarity_pair_count": len(sim_pairs),
+            }
+
+            if is_teacher:
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS total_sub,
+                           SUM(CASE WHEN dh.risk_level = 'high' THEN 1 ELSE 0 END) AS high_cnt,
+                           SUM(CASE WHEN s.submission_status IN ('approved', 'revise', 'interview') THEN 1 ELSE 0 END) AS reviewed_cnt
+                    FROM assignment_submissions s
+                    LEFT JOIN detection_history dh ON s.scan_id = dh.id
+                    WHERE s.assignment_id = ? AND s.is_latest = 1;
+                    """,
+                    (aid,),
+                )
+                stat = cursor.fetchone()
+                a_item["submitted_count"] = int(stat[0] or 0)
+                a_item["high_risk_count"] = int(stat[1] or 0)
+                a_item["reviewed_count"] = int(stat[2] or 0)
+                a_item["enrolled_count"] = len(students)
+            else:
+                cursor.execute(
+                    """
+                    SELECT TOP 1 s.id, s.version_number, s.original_filename, s.is_late,
+                                 s.submission_status, s.teacher_grade, s.teacher_feedback,
+                                 s.submitted_at, s.scan_id, dh.ai_probability, dh.risk_level
+                    FROM assignment_submissions s
+                    LEFT JOIN detection_history dh ON s.scan_id = dh.id
+                    WHERE s.assignment_id = ? AND s.student_id = ? AND s.is_latest = 1
+                    ORDER BY s.version_number DESC;
+                    """,
+                    (aid, int(user_id)),
+                )
+                ms = cursor.fetchone()
+                if ms:
+                    a_item["my_submission"] = {
+                        "id": int(ms[0]),
+                        "version_number": int(ms[1] or 1),
+                        "original_filename": ms[2] or "",
+                        "is_late": bool(ms[3]),
+                        "submission_status": ms[4] or "submitted",
+                        "teacher_grade": ms[5] or "",
+                        "teacher_feedback": ms[6] or "",
+                        "submitted_at": _fmt_dt(ms[7]),
+                        "scan_id": int(ms[8]) if ms[8] else None,
+                        "ai_probability": float(ms[9]) if (allow_see_ai and ms[9] is not None) else None,
+                        "risk_level": (ms[10] or "") if allow_see_ai else "",
+                        "ai_hidden_by_teacher": not allow_see_ai,
+                    }
+                else:
+                    a_item["my_submission"] = None
+
+            assignments.append(a_item)
+
+        return {
+            "id": int(c[0]),
+            "teacher_id": int(c[1]),
+            "teacher_name": c[2] or "Giảng viên",
+            "teacher_email": c[3] or "",
+            "course_code": c[4] or "",
+            "course_name": c[5] or "",
+            "semester": c[6] or "",
+            "join_code": c[7] or "",
+            "description": c[8] or "",
+            "is_archived": bool(c[9]),
+            "created_at": _fmt_dt(c[10]),
+            "student_count": len(students),
+            "students": students if is_teacher else [],
+            "assignments": assignments,
+        }
+
+
+def delete_course(course_id: int, teacher_id: int, role: str = "teacher") -> bool:
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role == "admin":
+            cursor.execute("SELECT id FROM courses WHERE id = ?;", (int(course_id),))
+        else:
+            cursor.execute("SELECT id FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(teacher_id)))
+        if not cursor.fetchone():
+            return False
+        cursor.execute("DELETE FROM courses WHERE id = ?;", (int(course_id),))
+        conn.commit()
+    sm.delete_course_folder(int(course_id))
+    return True
+
+
+# ==============================================================================
+# 2. QUẢN LÝ ĐỢT BÀI TẬP (ASSIGNMENTS)
+# ==============================================================================
+
+def create_assignment(
+    course_id: int,
+    teacher_id: int,
+    title: str,
+    instructions: str = "",
+    due_at: Optional[str] = None,
+    threshold: float = 0.5,
+    strictness_preset: str = "balanced",
+    filter_quotes: bool = False,
+    filter_references: bool = True,
+    allow_student_see_ai: bool = True,
+    allow_resubmit: bool = True,
+) -> Optional[Dict[str, Any]]:
+    clean_title = str(title or "").strip()[:255]
+    if not clean_title:
+        raise ValueError("Vui lòng nhập tên đợt bài tập.")
+    clean_inst = str(instructions or "").strip()[:4000]
+    due_dt = _parse_due_at(due_at)
+    preset = str(strictness_preset or "balanced").strip().lower()
+    if preset not in ("strict", "balanced", "lenient"):
+        preset = "balanced"
+    eff_threshold = max(0.05, min(0.95, float(threshold or 0.5)))
+
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(teacher_id)))
+        if not cursor.fetchone():
+            return None
+
+        cursor.execute(
+            """
+            INSERT INTO assignments (
+                course_id, teacher_id, title, instructions, due_at,
+                threshold, strictness_preset, filter_quotes, filter_references,
+                allow_student_see_ai, allow_resubmit, status
+            )
+            OUTPUT INSERTED.id, INSERTED.created_at
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open');
+            """,
+            (
+                int(course_id),
+                int(teacher_id),
+                clean_title,
+                clean_inst or None,
+                due_dt,
+                eff_threshold,
+                preset,
+                1 if filter_quotes else 0,
+                1 if filter_references else 0,
+                1 if allow_student_see_ai else 0,
+                1 if allow_resubmit else 0,
+            ),
+        )
+        row = cursor.fetchone()
+        aid = int(row[0])
+        created_at = _fmt_dt(row[1])
+        conn.commit()
+
+    return {
+        "id": aid,
+        "course_id": int(course_id),
+        "teacher_id": int(teacher_id),
+        "title": clean_title,
+        "instructions": clean_inst,
+        "due_at": _fmt_dt(due_dt),
+        "threshold": eff_threshold,
+        "strictness_preset": preset,
+        "filter_quotes": bool(filter_quotes),
+        "filter_references": bool(filter_references),
+        "allow_student_see_ai": bool(allow_student_see_ai),
+        "allow_resubmit": bool(allow_resubmit),
+        "status": "open",
+        "created_at": created_at,
+    }
+
+
+def update_assignment(assignment_id: int, teacher_id: int, patch: Dict[str, Any], role: str = "teacher") -> Optional[Dict[str, Any]]:
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role == "admin":
+            cursor.execute("SELECT id, course_id FROM assignments WHERE id = ?;", (int(assignment_id),))
+        else:
+            cursor.execute("SELECT id, course_id FROM assignments WHERE id = ? AND teacher_id = ?;", (int(assignment_id), int(teacher_id)))
+        if not cursor.fetchone():
+            return None
+
+        sets: List[str] = []
+        params: List[Any] = []
+        if "title" in patch and patch["title"] is not None:
+            t = str(patch["title"]).strip()[:255]
+            if not t:
+                raise ValueError("Tên đợt bài tập không được để trống.")
+            sets.append("title = ?")
+            params.append(t)
+        if "instructions" in patch and patch["instructions"] is not None:
+            sets.append("instructions = ?")
+            params.append(str(patch["instructions"]).strip()[:4000] or None)
+        if "due_at" in patch:
+            due_dt = _parse_due_at(patch["due_at"])
+            sets.append("due_at = ?")
+            params.append(due_dt)
+        if "status" in patch and patch["status"] is not None:
+            st = str(patch["status"]).strip().lower()
+            if st not in VALID_ASSIGNMENT_STATUSES:
+                raise ValueError("Trạng thái đợt bài chỉ chấp nhận 'open' hoặc 'closed'.")
+            sets.append("status = ?")
+            params.append(st)
+        if "allow_student_see_ai" in patch and patch["allow_student_see_ai"] is not None:
+            sets.append("allow_student_see_ai = ?")
+            params.append(1 if patch["allow_student_see_ai"] else 0)
+        if "allow_resubmit" in patch and patch["allow_resubmit"] is not None:
+            sets.append("allow_resubmit = ?")
+            params.append(1 if patch["allow_resubmit"] else 0)
+
+        if sets:
+            params.append(int(assignment_id))
+            cursor.execute(f"UPDATE assignments SET {', '.join(sets)} WHERE id = ?;", tuple(params))
+            conn.commit()
+
+    return get_assignment_detail(int(assignment_id), int(teacher_id), role)
+
+
+def delete_assignment(assignment_id: int, teacher_id: int, role: str = "teacher") -> bool:
+    course_id = None
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role == "admin":
+            cursor.execute("SELECT course_id FROM assignments WHERE id = ?;", (int(assignment_id),))
+        else:
+            cursor.execute(
+                "SELECT course_id FROM assignments WHERE id = ? AND teacher_id = ?;",
+                (int(assignment_id), int(teacher_id)),
+            )
+        row = cursor.fetchone()
+        if not row:
+            return False
+        course_id = int(row[0])
+        cursor.execute("DELETE FROM assignments WHERE id = ?;", (int(assignment_id),))
+        conn.commit()
+    sm.delete_assignment_folder(course_id, int(assignment_id))
+    return True
+
+
+def get_assignment_context_for_submit(assignment_id: int) -> Optional[Dict[str, Any]]:
+    """Lấy đầy đủ cấu hình chấm bài + Từ điển thuật ngữ chuyên ngành của Giảng viên phụ trách lớp."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT a.id, a.course_id, a.teacher_id, a.title, a.due_at, a.threshold,
+                   a.strictness_preset, a.filter_quotes, a.filter_references,
+                   a.allow_student_see_ai, a.allow_resubmit, a.status,
+                   c.course_code, c.course_name, u.preferences, u.default_preset
+            FROM assignments a
+            INNER JOIN courses c ON a.course_id = c.id
+            LEFT JOIN users u ON a.teacher_id = u.id
+            WHERE a.id = ?;
+            """,
+            (int(assignment_id),),
+        )
+        r = cursor.fetchone()
+        if not r:
+            return None
+        prefs = db._parse_user_preferences(r[14], r[15] or "balanced")
+        return {
+            "id": int(r[0]),
+            "course_id": int(r[1]),
+            "teacher_id": int(r[2]),
+            "title": r[3] or "",
+            "due_at": r[4],
+            "threshold": float(r[5] or 0.5),
+            "strictness_preset": r[6] or "balanced",
+            "filter_quotes": bool(r[7]),
+            "filter_references": bool(r[8]),
+            "allow_student_see_ai": bool(r[9]),
+            "allow_resubmit": bool(r[10]),
+            "status": r[11] or "open",
+            "course_code": r[12] or "",
+            "course_name": r[13] or "",
+            "teacher_domain_whitelist": list(prefs.get("domain_whitelist") or []),
+        }
+
+
+def update_assignment_similarity(assignment_id: int, similarity_pairs: List[Dict[str, Any]]) -> None:
+    sim_json = json.dumps(similarity_pairs or [], ensure_ascii=False) if similarity_pairs else None
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE assignments SET similarity_report = ? WHERE id = ?;",
+            (sim_json, int(assignment_id)),
+        )
+        conn.commit()
+
+
+def get_latest_submissions_for_similarity(assignment_id: int) -> List[Dict[str, Any]]:
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT s.id, s.scan_id, s.original_filename, u.full_name, u.academic_code,
+                   COALESCE(dh.full_text, dh.text_snippet) AS body_text
+            FROM assignment_submissions s
+            INNER JOIN users u ON s.student_id = u.id
+            LEFT JOIN detection_history dh ON s.scan_id = dh.id
+            WHERE s.assignment_id = ? AND s.is_latest = 1;
+            """,
+            (int(assignment_id),),
+        )
+        docs = []
+        for r in cursor.fetchall():
+            txt = str(r[5] or "").strip()
+            if not txt:
+                continue
+            code = (r[4] or "").strip()
+            name = (r[3] or "Sinh viên").strip()
+            label = f"{code} — {name}" if code else name
+            docs.append({
+                "submission_id": int(r[0]),
+                "scan_id": int(r[1]) if r[1] else None,
+                "filename": r[2] or "",
+                "student_label": label,
+                "text": txt,
+            })
+        return docs
+
+
+def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Optional[Dict[str, Any]]:
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT a.id, a.course_id, a.teacher_id, a.title, a.instructions, a.due_at,
+                   a.threshold, a.strictness_preset, a.filter_quotes, a.filter_references,
+                   a.allow_student_see_ai, a.allow_resubmit, a.similarity_report, a.status, a.created_at,
+                   c.course_code, c.course_name, c.join_code, u.full_name
+            FROM assignments a
+            INNER JOIN courses c ON a.course_id = c.id
+            LEFT JOIN users u ON a.teacher_id = u.id
+            WHERE a.id = ?;
+            """,
+            (int(assignment_id),),
+        )
+        a = cursor.fetchone()
+        if not a:
+            return None
+
+        course_id = int(a[1])
+        teacher_id = int(a[2])
+        is_teacher = role in ("teacher", "admin")
+        if role == "teacher" and teacher_id != int(user_id):
+            return None
+        if role == "student":
+            cursor.execute(
+                "SELECT 1 FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
+                (course_id, int(user_id)),
+            )
+            if not cursor.fetchone():
+                return None
+
+        allow_see_ai = bool(a[10])
+        sim_pairs = _parse_json_list(a[12])
+        base = {
+            "id": int(a[0]),
+            "course_id": course_id,
+            "teacher_id": teacher_id,
+            "teacher_name": a[18] or "Giảng viên",
+            "course_code": a[15] or "",
+            "course_name": a[16] or "",
+            "join_code": a[17] or "",
+            "title": a[3] or "",
+            "instructions": a[4] or "",
+            "due_at": _fmt_dt(a[5]),
+            "threshold": float(a[6] or 0.5),
+            "strictness_preset": a[7] or "balanced",
+            "filter_quotes": bool(a[8]),
+            "filter_references": bool(a[9]),
+            "allow_student_see_ai": allow_see_ai,
+            "allow_resubmit": bool(a[11]),
+            "status": a[13] or "open",
+            "created_at": _fmt_dt(a[14]),
+        }
+
+        if is_teacher:
+            # Danh sách toàn bộ bài nộp mới nhất của từng sinh viên
+            cursor.execute(
+                """
+                SELECT s.id, s.student_id, u.full_name, u.email, u.academic_code, u.class_name,
+                       s.scan_id, s.version_number, s.original_filename, s.stored_rel_path,
+                       s.file_size_bytes, s.file_sha256, s.is_late, s.submission_status,
+                       s.teacher_grade, s.teacher_feedback, s.reviewed_by, s.reviewed_at, s.submitted_at,
+                       dh.language, dh.label, dh.ai_probability, dh.human_probability, dh.confidence,
+                       dh.word_count, dh.perplexity_score, dh.burstiness_score,
+                       dh.has_bypass_warning, dh.authorship_tier, dh.risk_level, dh.inference_time_ms
+                FROM assignment_submissions s
+                INNER JOIN users u ON s.student_id = u.id
+                LEFT JOIN detection_history dh ON s.scan_id = dh.id
+                WHERE s.assignment_id = ? AND s.is_latest = 1
+                ORDER BY COALESCE(dh.has_bypass_warning, 0) DESC, COALESCE(dh.ai_probability, 0) DESC, s.submitted_at DESC;
+                """,
+                (int(assignment_id),),
+            )
+            sub_rows = cursor.fetchall()
+            submissions: List[Dict[str, Any]] = []
+            submitted_student_ids = set()
+            high_cnt = mod_cnt = safe_cnt = bp_cnt = rev_cnt = 0
+            ai_sum = 0.0
+
+            for r in sub_rows:
+                sid = int(r[1])
+                submitted_student_ids.add(sid)
+                ai_prob = float(r[21] or 0.0)
+                has_bp = bool(r[27])
+                r_level = r[29] or ("high" if (ai_prob >= 0.75 or has_bp) else "moderate" if ai_prob >= 0.45 else "safe")
+                if r_level == "high":
+                    high_cnt += 1
+                elif r_level == "moderate":
+                    mod_cnt += 1
+                else:
+                    safe_cnt += 1
+                if has_bp:
+                    bp_cnt += 1
+                st_val = r[13] or "submitted"
+                if st_val in ("approved", "revise", "interview"):
+                    rev_cnt += 1
+                ai_sum += ai_prob
+
+                ver_num = int(r[7] or 1)
+                submissions.append({
+                    "id": int(r[0]),
+                    "student_id": sid,
+                    "student_name": r[2] or "Sinh viên",
+                    "student_email": r[3] or "",
+                    "student_code": r[4] or "",
+                    "student_class": r[5] or "",
+                    "scan_id": int(r[6]) if r[6] else None,
+                    "version_number": ver_num,
+                    "has_previous_version": ver_num > 1,
+                    "original_filename": r[8] or "",
+                    "stored_rel_path": r[9] or "",
+                    "file_size_bytes": int(r[10] or 0),
+                    "file_sha256": r[11] or "",
+                    "is_late": bool(r[12]),
+                    "submission_status": st_val,
+                    "teacher_grade": r[14] or "",
+                    "teacher_feedback": r[15] or "",
+                    "reviewed_by": r[16] or "",
+                    "reviewed_at": _fmt_dt(r[17]),
+                    "submitted_at": _fmt_dt(r[18]),
+                    "language": r[19] or "vi",
+                    "verdict": r[20] or "",
+                    "ai_probability": round(ai_prob, 4),
+                    "human_probability": round(float(r[22] if r[22] is not None else (1.0 - ai_prob)), 4),
+                    "confidence": r[23] or "",
+                    "word_count": int(r[24] or 0),
+                    "perplexity_score": r[25],
+                    "burstiness_score": r[26],
+                    "has_bypass_warning": has_bp,
+                    "authorship_tier": r[28] or "",
+                    "risk_level": r_level,
+                    "inference_time_ms": float(r[30] or 0.0),
+                })
+
+            # Danh sách sinh viên đã tham gia lớp nhưng chưa nộp bài
+            cursor.execute(
+                """
+                SELECT u.id, u.full_name, u.email, u.academic_code, u.class_name
+                FROM course_enrollments ce
+                INNER JOIN users u ON ce.student_id = u.id
+                WHERE ce.course_id = ?
+                ORDER BY u.full_name ASC;
+                """,
+                (course_id,),
+            )
+            all_enrolled = cursor.fetchall()
+            not_submitted = [
+                {
+                    "student_id": int(st[0]),
+                    "student_name": st[1] or "",
+                    "student_email": st[2] or "",
+                    "student_code": st[3] or "",
+                    "student_class": st[4] or "",
+                }
+                for st in all_enrolled
+                if int(st[0]) not in submitted_student_ids
+            ]
+
+            total_sub = len(submissions)
+            base.update({
+                "enrolled_count": len(all_enrolled),
+                "submitted_count": total_sub,
+                "not_submitted_count": len(not_submitted),
+                "high_risk_count": high_cnt,
+                "moderate_risk_count": mod_cnt,
+                "safe_count": safe_cnt,
+                "bypass_count": bp_cnt,
+                "reviewed_count": rev_cnt,
+                "avg_ai_probability": round(ai_sum / total_sub, 4) if total_sub > 0 else 0.0,
+                "similarity_pairs": sim_pairs,
+                "similarity_pair_count": len(sim_pairs),
+                "submissions": submissions,
+                "not_submitted_students": not_submitted,
+            })
+            return base
+
+        # Góc nhìn Sinh viên: chỉ trả các phiên bản bài nộp của chính sinh viên đó
+        cursor.execute(
+            """
+            SELECT s.id, s.scan_id, s.version_number, s.original_filename, s.file_size_bytes,
+                   s.file_sha256, s.is_late, s.submission_status, s.teacher_grade,
+                   s.teacher_feedback, s.reviewed_by, s.reviewed_at, s.is_latest, s.submitted_at,
+                   dh.language, dh.label, dh.ai_probability, dh.human_probability,
+                   dh.confidence, dh.word_count, dh.has_bypass_warning, dh.authorship_tier, dh.risk_level
+            FROM assignment_submissions s
+            LEFT JOIN detection_history dh ON s.scan_id = dh.id
+            WHERE s.assignment_id = ? AND s.student_id = ?
+            ORDER BY s.version_number DESC;
+            """,
+            (int(assignment_id), int(user_id)),
+        )
+        my_subs: List[Dict[str, Any]] = []
+        for r in cursor.fetchall():
+            ver_num = int(r[2] or 1)
+            ai_prob = float(r[16]) if r[16] is not None else None
+            my_subs.append({
+                "id": int(r[0]),
+                "scan_id": int(r[1]) if r[1] else None,
+                "version_number": ver_num,
+                "has_previous_version": ver_num > 1,
+                "original_filename": r[3] or "",
+                "file_size_bytes": int(r[4] or 0),
+                "file_sha256": r[5] or "",
+                "is_late": bool(r[6]),
+                "submission_status": r[7] or "submitted",
+                "teacher_grade": r[8] or "",
+                "teacher_feedback": r[9] or "",
+                "reviewed_by": r[10] or "",
+                "reviewed_at": _fmt_dt(r[11]),
+                "is_latest": bool(r[12]),
+                "submitted_at": _fmt_dt(r[13]),
+                "language": r[14] or "vi",
+                "word_count": int(r[19] or 0),
+                "verdict": (r[15] or "") if allow_see_ai else "",
+                "ai_probability": round(ai_prob, 4) if (allow_see_ai and ai_prob is not None) else None,
+                "human_probability": round(float(r[17]), 4) if (allow_see_ai and r[17] is not None) else None,
+                "confidence": (r[18] or "") if allow_see_ai else "",
+                "has_bypass_warning": bool(r[20]) if allow_see_ai else False,
+                "authorship_tier": (r[21] or "") if allow_see_ai else "",
+                "risk_level": (r[22] or "") if allow_see_ai else "",
+                "ai_hidden_by_teacher": not allow_see_ai,
+            })
+
+        base.update({
+            "my_submissions": my_subs,
+            "latest_submission": my_subs[0] if my_subs else None,
+        })
+        return base
+
+
+# ==============================================================================
+# 3. KHO BÀI NỘP ĐA PHIÊN BẢN, ĐỐI CHIẾU v1->v2 & PHÊ DUYỆT
+# ==============================================================================
+
+def create_submission(
+    assignment_id: int,
+    student_id: int,
+    scan_id: Optional[int],
+    file_meta: Dict[str, Any],
+    is_late: bool = False,
+) -> Dict[str, Any]:
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COALESCE(MAX(version_number), 0) FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?;",
+            (int(assignment_id), int(student_id)),
+        )
+        next_ver = int(cursor.fetchone()[0] or 0) + 1
+
+        # Hạ cờ is_latest của các bản nộp trước đó của sinh viên này
+        cursor.execute(
+            "UPDATE assignment_submissions SET is_latest = 0 WHERE assignment_id = ? AND student_id = ?;",
+            (int(assignment_id), int(student_id)),
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO assignment_submissions (
+                assignment_id, student_id, scan_id, version_number,
+                original_filename, stored_rel_path, file_size_bytes, file_sha256, mime_type,
+                is_late, submission_status, is_latest
+            )
+            OUTPUT INSERTED.id, INSERTED.submitted_at
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', 1);
+            """,
+            (
+                int(assignment_id),
+                int(student_id),
+                int(scan_id) if scan_id else None,
+                next_ver,
+                file_meta["original_filename"],
+                file_meta["stored_rel_path"],
+                int(file_meta["file_size_bytes"]),
+                file_meta["file_sha256"],
+                file_meta["mime_type"],
+                1 if is_late else 0,
+            ),
+        )
+        row = cursor.fetchone()
+        sub_id = int(row[0])
+        submitted_at = _fmt_dt(row[1])
+        conn.commit()
+
+    return {
+        "id": sub_id,
+        "assignment_id": int(assignment_id),
+        "student_id": int(student_id),
+        "scan_id": int(scan_id) if scan_id else None,
+        "version_number": next_ver,
+        "has_previous_version": next_ver > 1,
+        "original_filename": file_meta["original_filename"],
+        "file_size_bytes": int(file_meta["file_size_bytes"]),
+        "file_sha256": file_meta["file_sha256"],
+        "is_late": bool(is_late),
+        "submission_status": "submitted",
+        "is_latest": True,
+        "submitted_at": submitted_at,
+    }
+
+
+def get_submission_with_access(submission_id: int, user_id: int, role: str) -> Optional[Dict[str, Any]]:
+    """Lấy bài nộp kèm kiểm tra quyền sở hữu chặt chẽ (chính SV nộp hoặc GV dạy lớp)."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT s.id, s.assignment_id, s.student_id, s.scan_id, s.version_number,
+                   s.original_filename, s.stored_rel_path, s.file_size_bytes, s.file_sha256,
+                   s.mime_type, s.is_late, s.submission_status, s.teacher_grade,
+                   s.teacher_feedback, s.reviewed_by, s.reviewed_at, s.submitted_at,
+                   a.teacher_id, a.course_id, a.allow_student_see_ai, a.title,
+                   c.course_code, c.course_name, u.full_name, u.academic_code
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            INNER JOIN courses c ON a.course_id = c.id
+            INNER JOIN users u ON s.student_id = u.id
+            WHERE s.id = ?;
+            """,
+            (int(submission_id),),
+        )
+        r = cursor.fetchone()
+        if not r:
+            return None
+
+        student_id = int(r[2])
+        teacher_id = int(r[17])
+        if role == "student" and student_id != int(user_id):
+            return None
+        if role == "teacher" and teacher_id != int(user_id):
+            return None
+
+        return {
+            "id": int(r[0]),
+            "assignment_id": int(r[1]),
+            "student_id": student_id,
+            "scan_id": int(r[3]) if r[3] else None,
+            "version_number": int(r[4] or 1),
+            "original_filename": r[5] or "",
+            "stored_rel_path": r[6] or "",
+            "file_size_bytes": int(r[7] or 0),
+            "file_sha256": r[8] or "",
+            "mime_type": r[9] or "application/octet-stream",
+            "is_late": bool(r[10]),
+            "submission_status": r[11] or "submitted",
+            "teacher_grade": r[12] or "",
+            "teacher_feedback": r[13] or "",
+            "reviewed_by": r[14] or "",
+            "reviewed_at": _fmt_dt(r[15]),
+            "submitted_at": _fmt_dt(r[16]),
+            "teacher_id": teacher_id,
+            "course_id": int(r[18]),
+            "allow_student_see_ai": bool(r[19]),
+            "assignment_title": r[20] or "",
+            "course_code": r[21] or "",
+            "course_name": r[22] or "",
+            "student_name": r[23] or "Sinh viên",
+            "student_code": r[24] or "",
+        }
+
+
+def get_previous_submission(submission_id: int) -> Optional[Dict[str, Any]]:
+    """Tìm bản nộp ngay trước đó (v_{n-1}) của cùng sinh viên trong cùng đợt bài tập để đối chiếu v1 -> v2."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT assignment_id, student_id, version_number FROM assignment_submissions WHERE id = ?;",
+            (int(submission_id),),
+        )
+        cur_row = cursor.fetchone()
+        if not cur_row:
+            return None
+        aid, sid, ver = int(cur_row[0]), int(cur_row[1]), int(cur_row[2] or 1)
+        if ver <= 1:
+            return None
+
+        cursor.execute(
+            """
+            SELECT TOP 1 s.id, s.scan_id, s.version_number, s.original_filename, s.submitted_at,
+                         dh.ai_probability, COALESCE(dh.full_text, dh.text_snippet)
+            FROM assignment_submissions s
+            LEFT JOIN detection_history dh ON s.scan_id = dh.id
+            WHERE s.assignment_id = ? AND s.student_id = ? AND s.version_number < ?
+            ORDER BY s.version_number DESC;
+            """,
+            (aid, sid, ver),
+        )
+        prev = cursor.fetchone()
+        if not prev:
+            return None
+        return {
+            "id": int(prev[0]),
+            "scan_id": int(prev[1]) if prev[1] else None,
+            "version_number": int(prev[2] or 1),
+            "original_filename": prev[3] or "",
+            "submitted_at": _fmt_dt(prev[4]),
+            "ai_probability": float(prev[5]) if prev[5] is not None else None,
+            "text": str(prev[6] or ""),
+        }
+
+
+def review_submission(
+    submission_id: int,
+    teacher_id: int,
+    reviewer_name: str,
+    reviewer_org: str = "",
+    submission_status: str = "approved",
+    teacher_grade: Optional[str] = None,
+    teacher_feedback: Optional[str] = None,
+    role: str = "teacher",
+) -> Optional[Dict[str, Any]]:
+    """Giảng viên phê duyệt, ghi điểm & lời phê cho bài nộp -> đồng bộ hai chiều sang detection_history (PDF QR)."""
+    st = str(submission_status or "approved").strip().lower()
+    if st not in VALID_SUBMISSION_STATUSES:
+        raise ValueError("Trạng thái duyệt không hợp lệ (chấp nhận: submitted, approved, revise, interview).")
+
+    clean_grade = str(teacher_grade or "").strip()[:30]
+    clean_fb = str(teacher_feedback or "").strip()[:2000]
+    clean_reviewer = str(reviewer_name or "Giảng viên").strip()[:255]
+
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT s.id, s.scan_id, a.teacher_id, c.course_code, a.title
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            INNER JOIN courses c ON a.course_id = c.id
+            WHERE s.id = ?;
+            """,
+            (int(submission_id),),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        if role != "admin" and int(row[2]) != int(teacher_id):
+            return None
+
+        scan_id = int(row[1]) if row[1] else None
+        course_code = row[3] or ""
+        assign_title = row[4] or ""
+
+        cursor.execute(
+            """
+            UPDATE assignment_submissions
+            SET submission_status = ?,
+                teacher_grade = ?,
+                teacher_feedback = ?,
+                reviewed_by = ?,
+                reviewed_at = GETDATE()
+            WHERE id = ?;
+            """,
+            (st, clean_grade or None, clean_fb or None, clean_reviewer, int(submission_id)),
+        )
+        conn.commit()
+
+    # Đồng bộ lời phê & trạng thái sang detection_history để xuất Biên bản PDF QR có đầy đủ thông tin!
+    if scan_id:
+        pdf_note_parts = []
+        if assign_title:
+            pdf_note_parts.append(f"[{course_code} • {assign_title}]")
+        if clean_grade:
+            pdf_note_parts.append(f"Điểm GV: {clean_grade}")
+        if clean_fb:
+            pdf_note_parts.append(clean_fb)
+        combined_note = " — ".join(pdf_note_parts) if pdf_note_parts else ""
+        mapped_review_status = st if st in ("approved", "revise", "interview") else ""
+        try:
+            db.update_scan_review(
+                scan_id=scan_id,
+                reviewer_name=clean_reviewer,
+                reviewer_org=reviewer_org,
+                review_status=mapped_review_status,
+                teacher_note=combined_note,
+                class_code=course_code,
+            )
+        except Exception:
+            pass
+
+    return {
+        "submission_id": int(submission_id),
+        "scan_id": scan_id,
+        "submission_status": st,
+        "teacher_grade": clean_grade,
+        "teacher_feedback": clean_fb,
+        "reviewed_by": clean_reviewer,
+        "reviewed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+# ==============================================================================
+# 4. SEED LỚP HỌC & ĐỢT BÀI TẬP MẪU IDEMPOTENT (SẴN SÀNG DEMO NGAY)
+# ==============================================================================
+
+def seed_sample_classroom() -> None:
+    """Tạo sẵn 1 lớp mẫu '23DTHD5' (mã VT-23D5) + 2 đợt bài tập đang mở và ghi danh sinh viên mẫu (idempotent)."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM users WHERE email = ?;", ("giangvien@veritext.ai",))
+        t_row = cursor.fetchone()
+        cursor.execute("SELECT id, academic_code, class_name FROM users WHERE email = ?;", ("sinhvien@veritext.ai",))
+        s_row = cursor.fetchone()
+        if not t_row:
+            return
+
+        teacher_id = int(t_row[0])
+        student_id = int(s_row[0]) if s_row else None
+
+        # Bổ sung MSSV / Lớp thực tế cho tài khoản sinh viên mẫu nếu đang trống
+        if s_row and (not s_row[1] or not s_row[2]):
+            cursor.execute(
+                """
+                UPDATE users
+                SET academic_code = COALESCE(NULLIF(academic_code, ''), N'2380601838'),
+                    class_name = COALESCE(NULLIF(class_name, ''), N'23DTHD5'),
+                    school_name = COALESCE(NULLIF(school_name, ''), N'Đại học Công nghệ TP.HCM (HUTECH)'),
+                    department_name = COALESCE(NULLIF(department_name, ''), N'Khoa Công nghệ Thông tin')
+                WHERE id = ?;
+                """,
+                (student_id,),
+            )
+
+        cursor.execute("SELECT id FROM courses WHERE join_code = ?;", ("VT-23D5",))
+        c_row = cursor.fetchone()
+        if c_row:
+            course_id = int(c_row[0])
+        else:
+            cursor.execute(
+                """
+                INSERT INTO courses (teacher_id, course_code, course_name, semester, join_code, description)
+                OUTPUT INSERTED.id
+                VALUES (?, N'23DTHD5', N'Công nghệ Phần mềm & AI Ứng dụng', N'HK1 2026-2027', N'VT-23D5',
+                        N'Không gian thu bài tiểu luận và kiểm định liêm chính học thuật (VeriText AI v4).');
+                """,
+                (teacher_id,),
+            )
+            course_id = int(cursor.fetchone()[0])
+
+        # Ghi danh sinh viên mẫu vào lớp mẫu nếu chưa ghi danh
+        if student_id:
+            cursor.execute(
+                "SELECT 1 FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
+                (course_id, student_id),
+            )
+            if not cursor.fetchone():
+                cursor.execute(
+                    "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
+                    (course_id, student_id),
+                )
+
+        # Tạo 2 đợt bài tập mẫu nếu lớp chưa có đợt nào
+        cursor.execute("SELECT COUNT(*) FROM assignments WHERE course_id = ?;", (course_id,))
+        if int(cursor.fetchone()[0] or 0) == 0:
+            due1 = datetime.now() + timedelta(days=14)
+            due2 = datetime.now() + timedelta(days=21)
+            cursor.execute(
+                """
+                INSERT INTO assignments (
+                    course_id, teacher_id, title, instructions, due_at,
+                    threshold, strictness_preset, filter_quotes, filter_references,
+                    allow_student_see_ai, allow_resubmit, status
+                )
+                VALUES
+                    (?, ?, N'Tiểu luận Giữa kỳ — Liêm chính Học thuật & AI',
+                     N'Nộp tệp tiểu luận (.DOCX hoặc .PDF, tối thiểu 150 từ). Hệ thống sẽ tự động rà soát AI và cho phép nộp lại bản sửa trước hạn nếu cần.',
+                     ?, 0.50, 'balanced', 0, 1, 1, 1, 'open'),
+                    (?, ?, N'Báo cáo Thực hành — Kiến trúc Phần mềm Song ngữ',
+                     N'Sinh viên nộp báo cáo cá nhân dạng .DOCX, .PDF hoặc .TXT. Kết quả AI chỉ mang tính tham khảo hỗ trợ giảng viên đọc duyệt.',
+                     ?, 0.50, 'balanced', 0, 1, 1, 1, 'open');
+                """,
+                (course_id, teacher_id, due1, course_id, teacher_id, due2),
+            )
+        conn.commit()
