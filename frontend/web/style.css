@@ -7538,7 +7538,7 @@ tr.row-is-pinned td {
 }
 
 .drive-join-input {
-  width: 215px;
+  width: 255px;
   height: 38px;
   font-family: var(--font-mono);
   font-size: 13px;

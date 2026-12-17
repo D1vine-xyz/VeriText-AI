@@ -161,7 +161,7 @@ Nhấp đúp **`start_mobile.bat`** tại thư mục gốc `c:\DoAn\`:
 - **Tab Quét (Scan):** Dán văn bản, chọn tệp tài liệu, hoặc bấm **Chụp ảnh / Chọn ảnh OCR** để chụp trực tiếp trang tiểu luận giấy -> EasyOCR trích xuất chữ và lõi v4 chấm điểm từng câu.
 - **Tab Lịch sử & So sánh:** Đồng bộ trực tiếp với SQL Server `VeriTextAI` (bài chấm trên Web hiện ngay trên Mobile và ngược lại).
 - **Tab Xác thực QR:** Mở camera quét thẳng **mã QR trên Biên bản PDF** để xác nhận biên bản thật/giả ngay tại chỗ.
-- **Tab Lớp học (Giảng viên):** Xem nhanh danh sách các lô bài `.ZIP`, thống kê bài nguy cơ cao và cặp sao chép chéo.
+- **Tab Lớp học & Nộp bài (Sinh viên & Giảng viên):** Nhập mã mời (`VT-23D5`), nộp trực tiếp tệp `.DOCX`/`.PDF`/`.TXT` vào thư mục đợt bài tập, xem lời phê của Giảng viên; Giảng viên theo dõi tiến độ nộp bài, cảnh báo trùng lặp chéo và duyệt nhanh ngay trên điện thoại (đồng bộ tức thì với Web & Biên bản PDF QR).
 
 ---
 
@@ -179,7 +179,7 @@ Nhấp đúp **`start_mobile.bat`** tại thư mục gốc `c:\DoAn\`:
 
 | Mục đích | Lệnh chạy chuẩn trên PowerShell (từ `c:\DoAn`) | Kết quả chuẩn |
 | --- | --- | --- |
-| Chạy 38 test hệ thống (API, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v` | `38/38 PASS` |
+| Chạy 40 test hệ thống (Classroom Drive, API, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v` | `40/40 PASS` |
 | Kiểm tra TypeScript & Unit Test của Mobile App | `Set-Location c:\DoAn\frontend\mobile ; npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs` | `0` lỗi TS, `13/13 PASS` |
 | Kiểm tra VRAM FP16 & độ trễ 8 mô hình trên RTX 3050 | `.\venv\Scripts\python.exe backend\verify_v4_runtime.py --models_dir backend\output --report backend\output\v4_candidate\recheck_vram.json` | Đỉnh `<= 2,50 GB` (thực đo `1,80 GB`) |
 | Tái kiểm định trọn bộ 11 cổng trên 10.602 đầu vào *(chỉ chạy khi GPU rảnh)* | `.\venv\Scripts\python.exe backend\evaluate_full_unseen_gate.py --mode v4_candidate --models_dir backend\output --holdout_dir backend\data\unseen_holdout --device cuda --batch_size 2 --longformer_batch_size 2 --output_json backend\output\v4_candidate\recheck.json --error_csv backend\output\v4_candidate\recheck_errors.csv` | `11/11 PASS` (~15 phút) |
@@ -201,4 +201,4 @@ Nhấp đúp **`start_mobile.bat`** tại thư mục gốc `c:\DoAn\`:
 | Quên mật khẩu không nhận được email OTP | Chưa cấu hình SMTP Gmail hoặc phòng bảo vệ chặn cổng `587` | Xem ngay cửa sổ terminal của `start_server.bat` — hệ thống tự động in mã OTP 6 số (Local Demo Fallback) |
 | Tải ảnh/PDF scan báo không đọc được chữ | Ảnh chụp quá mờ, chữ bị xoay ngược hoặc trang PDF trắng | Chụp rõ thẳng trang tài liệu dưới đủ ánh sáng; thử đối chiếu với mẫu chuẩn `docs/demo_samples/06_vi_scan_ocr_demo.png` |
 | Báo `CUDA Out of Memory` khi chạy script đánh giá | Vẫn đang để `start_server.bat` mở chiếm GPU | Tắt `start_server.bat` để giải phóng hoàn toàn GPU RTX 3050 rồi chạy lại |
-| Không thấy nút **Chấm bài Lớp học** | Đang đăng nhập bằng tài khoản `student` hoặc ở chế độ `Guest` | Đăng xuất và đăng nhập bằng tài khoản Giảng viên `giangvien@veritext.ai` / `123456` |
+| Không thấy công cụ tạo lớp / chấm `.ZIP` | Đang đăng nhập bằng tài khoản `student` hoặc ở chế độ `Guest` | Sinh viên dùng tab **Lớp Học & Nộp Bài** để nhập mã `VT-23D5` nộp bài; để tạo lớp & chấm `.ZIP`, đăng nhập tài khoản Giảng viên `giangvien@veritext.ai` / `123456` |

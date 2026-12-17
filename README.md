@@ -36,8 +36,8 @@ Các mô hình nằm trên RAM và lần lượt chuyển lên GPU khi cần. Tr
 | Vai trò | Phạm vi & Tính năng được phép |
 | :--- | :--- |
 | **Khách (Chưa đăng nhập) & Chrome Extension `v3.2`** | Kiểm tra nhanh văn bản & tệp (`.DOCX`, `.PDF`/OCR, `.DOC`, `.TXT`, ảnh) kèm `% AI`, tô màu câu, Anti-Bypass, bằng chứng XAI (*Vì sao hệ thống kết luận như vậy?*) và xác thực công khai mã QR PDF (`VT-...`). **Không lưu vào SQL Server**; các API lịch sử/so sánh/PDF/lớp học trả `401 Unauthorized` và hiện cổng đăng nhập sạch trên UI. |
-| **Sinh viên (`student`)** | Mở khóa toàn bộ không gian tự rà soát: lưu & cô lập lịch sử cá nhân trên SQL Server (`WHERE user_id = ?`), lọc đa chiều, ghim bài, xuất lịch sử cá nhân `.XLSX`/`.CSV`, **Bản đồ Chương/Mục**, **Đọc hiểu & Trích dẫn**, **So sánh 2 phiên bản (Version Diff)**, **Student Coach** gợi ý sửa bài, **Từ điển miễn trừ (Domain Whitelist)** và xuất **Biên bản PDF + QR**. Bị chặn `403` ở phân hệ Chấm lớp `.ZIP` & Phê duyệt Giảng viên. |
-| **Giảng viên (`teacher`)** | Toàn quyền hệ thống: xem & lọc toàn bộ lịch sử, **Chấm bài cả lớp `.ZIP`** (tới 100 tệp/đợt), phát hiện **Trùng lặp chéo nội bộ lớp $\ge 75\%$**, xuất **Excel 3 sheet (`.XLSX`) / `.CSV`**, quản lý danh sách lớp học phần, và **Phê duyệt / Ghi lời phê chính thức** in trực tiếp lên **Biên bản PDF ký số HMAC-SHA256 + QR**. |
+| **Sinh viên (`student`)** | Mở khóa toàn bộ không gian học tập: **vào lớp bằng mã mời (`VT-23D5`)**, **nộp trực tiếp tệp bài tập (`.DOCX`/`.PDF`/`.TXT`) đa phiên bản (`v1 → v2`) kiểu Google Classroom/Drive**, xem trạng thái duyệt & lời phê Giảng viên, đối chiếu `v1 → v2`, lưu & cô lập lịch sử cá nhân trên SQL Server, lọc đa chiều, ghim bài, **Student Coach**, **Từ điển miễn trừ** và xuất **Biên bản PDF + QR** (tôn trọng quyền bật/tắt xem `% AI` của Giảng viên). Bị chặn `403` ở phân hệ Tạo lớp, Chấm `.ZIP` & Phê duyệt. |
+| **Giảng viên (`teacher`)** | Toàn quyền hệ thống: **Tạo lớp & sinh mã mời**, mở **Thư mục Đợt nộp bài trực tuyến** (tự áp ngưỡng & Từ điển chuyên ngành cho cả lớp, xem sinh viên chưa nộp, quét trùng lặp chéo $\ge 75\%$, đối chiếu bản sửa `v1 → v2`, tải tệp gốc từng bài hoặc cả đợt `.ZIP`, xuất **Excel 4 sheet**), đồng thời giữ nguyên công cụ **Chấm nhanh tệp `.ZIP` từ LMS** (tới 100 tệp/đợt) và **Phê duyệt / Ghi điểm & Lời phê** đồng bộ hai chiều lên **Biên bản PDF ký số HMAC-SHA256 + QR**. |
 
 ---
 
@@ -52,9 +52,9 @@ DoAn/
 ├── frontend/                          # Tầng Giao diện Người dùng (Client-Side)
 │   ├── showcase/                      # Trang Giới thiệu Điện ảnh tại `/` (Vite + React 19 + TS + Tailwind v4 + GSAP + Lenis)
 │   ├── web/                           # Trạm làm việc Web Workspace SPA tại `/workspace` (HTML5, CSS, Vanilla JS)
-│   │   ├── index.html                 # 3 Tab chính (Thẩm định, Chấm lớp .ZIP, Lịch sử), Thanh trái (Hồ sơ/Lớp/Tiện ích/Gần đây/Kiến trúc) & Ctrl+K
+│   │   ├── index.html                 # 3 Tab chính (Thẩm định, Lớp học & Nộp bài trực tuyến/ZIP, Lịch sử), Thanh trái & Ctrl+K
 │   │   ├── style.css                  # Minimalist Paper & Graphite Dark/Light Mode (View Transitions API, Responsive)
-│   │   └── app.js                     # Logic suy luận, Guest Mode (0 lỗi 401), Anti-Bypass, XAI, Version Diff, Batch Excel, Google GIS
+│   │   └── app.js                     # Logic suy luận, Classroom Drive (SV nộp bài/GV chấm duyệt), Anti-Bypass, XAI, Version Diff, Batch Excel
 │   ├── extension/                     # Tiện ích trình duyệt Chrome Extension Manifest v3 (v3.2.0 — Tinh gọn không cần đăng nhập)
 │   │   ├── manifest.json              # Khai báo quyền, Service Worker, Context Menus & web_accessible_resources (v3.2.0)
 │   │   ├── background.js              # Menu chuột phải: Quét đoạn bôi đen & Quét toàn trang web
@@ -62,8 +62,8 @@ DoAn/
 │   │   ├── content_script.js          # Nút nổi bôi đen gắn logo VeriText AI & Modal kết quả XAI trực tiếp trên trang
 │   │   └── icons/                     # Bộ biểu tượng logo VeriText AI đồng bộ (16/32/48/128px)
 │   ├── mobile/                        # Ứng dụng Di động Android/iOS (React Native + Expo SDK 58 + TypeScript Strict)
-│   │   ├── app/(tabs)/                # 4 Tab: Quét AI & Camera OCR, Camera Quét QR PDF, Lịch sử đồng bộ, Tài khoản & Server IP
-│   │   ├── app/                       # Stack chi tiết: auth (OTP), scan/[id] (Lời phê GV/Coach/PDF), compare, classroom/[id]
+│   │   ├── app/(tabs)/                # 4 Tab: Quét AI & Camera OCR, Camera Quét QR PDF, Lịch sử & Lớp học, Tài khoản & Server IP
+│   │   ├── app/                       # Stack chi tiết: courses, assignment/[id], auth (OTP), scan/[id], compare, classroom/[id]
 │   │   ├── src/                       # Typed API Client (0 lỗi 401), Zustand + SecureStore, TanStack Query, 13 Unit tests
 │   │   └── assets/                    # Bộ icon, adaptive-icon & splash đồng bộ từ logo VeriText AI
 │   └── README.md                      # Hướng dẫn cài đặt và sử dụng Frontend
@@ -79,10 +79,13 @@ DoAn/
 │   ├── text_forensics.py              # Anti-Bypass, Bộ lọc học thuật, XAI, Whitelist, Bản đồ Chương/Mục, Đọc hiểu, Version Diff
 │   ├── batch_processor.py             # Giải nén .ZIP an toàn (chống Zip Slip/Bomb), Trùng lặp chéo >=75% & Xuất Excel/CSV
 │   ├── auth.py                        # Xác thực JWT, Bcrypt (12 rounds), OTP quên mật khẩu, RBAC 3 tầng & Google OAuth 2.0
-│   ├── database.py                    # Quản trị CSDL Microsoft SQL Server 2022 (VeriTextAI), Index tối ưu & HMAC-SHA256
+│   ├── database.py                    # Quản trị CSDL SQL Server 2022 (8 bảng: users, detection_history, courses, assignments, submissions...)
+│   ├── classroom_db.py                # Nghiệp vụ CSDL Lớp học & Kho nộp bài đa phiên bản (v1->v2, phê duyệt đồng bộ PDF QR, seed VT-23D5)
+│   ├── storage_manager.py             # Hybrid File Storage kiểu Drive (backend/storage/submissions/, SHA-256, chống Path Traversal, nén .ZIP)
 │   ├── file_parser.py                 # Trích xuất đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf, ảnh OCR)
 │   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN + Lời phê GV + QR Code + XAI)
 │   ├── models.py                      # BERT, RoBERTa, Longformer, PhoBERT và XLM-R
+│   ├── test_classroom_drive.py        # Integration tests khép kín Lớp học, Nộp tệp v1->v2, Trùng lặp chéo, Excel/ZIP & Anti-IDOR
 │   ├── test_forensics.py              # 10 Unit tests cho Anti-Bypass, Lọc học thuật, XAI, Whitelist, Chương/Mục & Version Diff
 │   ├── test_batch.py                  # 5 Unit tests cho .ZIP, bảng .DOCX, OCR ảnh/PDF scan, Trùng lặp chéo & Xuất Excel/CSV
 │   ├── test_api.py                    # 23 Integration tests E2E (Song ngữ, OCR, QR Verify, OTP, Diff, Similarity & RBAC Phương án 2)
@@ -110,7 +113,7 @@ DoAn/
 
 ### 1. Cài đặt môi trường & CSDL
 - **Python:** Khuyến nghị Python 3.10+ (môi trường ảo tại `c:\DoAn\venv`).
-- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, 4 bảng `users`, `detection_history`, `classroom_batches`, `password_reset_otps`, chỉ mục tối ưu và 2 tài khoản mẫu ngay lần chạy đầu tiên).
+- **CSDL:** Microsoft SQL Server 2022 + `ODBC Driver 17 for SQL Server` (hệ thống tự khởi tạo database `VeriTextAI`, 8 bảng chuẩn hóa gồm `users`, `detection_history`, `classroom_batches`, `password_reset_otps`, `courses`, `course_enrollments`, `assignments`, `assignment_submissions`, 2 tài khoản mẫu và lớp học mẫu `23DTHD5` mã mời `VT-23D5` ngay lần chạy đầu tiên).
 
 ```powershell
 # Tạo và kích hoạt môi trường ảo (Windows PowerShell)

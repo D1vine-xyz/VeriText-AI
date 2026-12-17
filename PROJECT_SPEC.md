@@ -152,15 +152,15 @@ stateDiagram-v2
 
 ## 6. Lộ Trình Triển Khai 3 Đợt Gọn & An Toàn (Vertical Slices)
 
-- [ ] **Đợt 1 — Tầng CSDL SQL Server + Kho File Storage + Toàn bộ REST API & Kiểm thử RBAC:**
-  - Thêm `backend/storage_manager.py`, mở rộng `init_db()` thêm 4 bảng mới trong `backend/database.py`, thêm dữ liệu seed idempotent (1 lớp mẫu `23DTHD5` + 2 đợt bài tập sẵn sàng demo).
-  - Bổ sung nhóm API `/api/v1/courses`, `/api/v1/assignments`, `/api/v1/submissions` (kèm xuất Excel & tải `.ZIP` tệp gốc) vào `backend/api.py`.
-  - Viết bộ test mới `backend/test_classroom_drive.py` kiểm chứng toàn bộ luồng Sinh viên nộp -> Giảng viên chấm -> Tải file gốc -> Chống IDOR/RBAC `401/403` -> Chạy xanh 100% cùng `38/38` test cũ.
-- [ ] **Đợt 2 — Giao Diện Web Workspace "Dễ Thao Tác Nhất" (`frontend/web/`):**
-  - Nâng cấp tab `Lớp Học & Nộp Bài` với 2 góc nhìn tách bạch siêu trực quan:
-    - **Giao diện Sinh viên:** Ô nhập Mã lớp 1 chạm -> Thẻ lớp -> Thẻ đợt bài tập -> Khung kéo thả nộp bài kiểu Drive -> Hiện rõ trạng thái duyệt, lời phê GV, nút tải lại bài gốc và nút nộp bản sửa `v2`.
-    - **Giao diện Giảng viên:** Tab con 1 (*Lớp Học & Thu Bài Trực Tuyến*: Tạo lớp + nút Copy mã lớp, Tạo đợt bài, Bảng bài nộp có nút Xem XAI / Tải file gốc / Duyệt nhanh 1 chạm / Xuất Excel / Tải toàn bộ `.ZIP`) và Tab con 2 (*Chấm nhanh tệp .ZIP từ LMS* giữ nguyên).
-  - Tự kiểm tra trực quan trên trình duyệt (Sáng/Tối, 0 tràn ngang, 0 lỗi console, 0 emoji 3D).
-- [ ] **Đợt 3 — Đồng Bộ Mobile App (`frontend/mobile/`) & Cập Nhật Tài Liệu Bảo Vệ:**
-  - Thêm màn hình **Lớp học & Nộp bài** gọn đẹp trên Mobile App (Sinh viên nhập mã lớp, chọn tệp/chụp ảnh OCR nộp thẳng vào đợt bài tập, xem lời phê GV; Giảng viên xem danh sách bài nộp và duyệt ngay trên điện thoại).
-  - Kiểm thử `npx tsc --noEmit` + unit test Mobile + đồng bộ sơ đồ ERD & hướng dẫn sử dụng, giữ sạch `origin/main`.
+- [x] **Đợt 1 — Tầng CSDL SQL Server + Kho File Storage + Toàn bộ REST API & Kiểm thử RBAC:**
+  - Thêm `backend/storage_manager.py`, mở rộng `init_db()` thêm 4 bảng mới (`courses`, `course_enrollments`, `assignments`, `assignment_submissions`) trong `backend/database.py` + `backend/classroom_db.py`, kèm seed idempotent lớp mẫu `23DTHD5` (mã mời `VT-23D5`) và 2 đợt bài tập sẵn sàng demo.
+  - Bổ sung 14 REST API `/api/v1/courses`, `/api/v1/assignments`, `/api/v1/submissions` (kèm đối chiếu tự động `v1 → v2`, xuất Excel 4 sheet, CSV UTF-8 BOM & tải `.ZIP` tệp gốc) vào `backend/api.py` & `backend/batch_processor.py`.
+  - Viết bộ test mới `backend/test_classroom_drive.py` kiểm chứng toàn bộ luồng Sinh viên nộp -> Giảng viên chấm -> Đồng bộ PDF QR -> Tải file gốc -> Chống IDOR/RBAC `401/403` -> Chạy xanh **40/40 PASS** cùng `38/38` test cũ.
+- [x] **Đợt 2 — Giao Diện Web Workspace "Dễ Thao Tác Nhất" (`frontend/web/`):**
+  - Nâng cấp tab **`Lớp Học & Nộp Bài`** với 2 góc nhìn tách bạch siêu trực quan:
+    - **Giao diện Sinh viên:** Ô nhập Mã lớp 1 chạm -> Thẻ lớp -> Thẻ đợt bài tập -> Khung kéo thả nộp bài kiểu Drive -> Hiện rõ trạng thái duyệt, lời phê GV, đối chiếu `v1 → v2`, nút tải lại bài gốc, Biên bản PDF QR và nút nộp bản sửa `v2`.
+    - **Giao diện Giảng viên:** Tab con 1 (*Lớp Học & Thu Bài Trực Tuyến*: Tạo lớp + nút Copy mã lớp, Tạo đợt bài, Bảng bài nộp có nút Xem XAI / Tải file gốc / So sánh `v1→v2` / Duyệt nhanh / Xuất Excel 4 sheet / Tải toàn bộ `.ZIP`) và Tab con 2 (*Chấm nhanh tệp .ZIP từ LMS* giữ nguyên 100%).
+  - Đã kiểm duyệt trực quan trên trình duyệt (1440×900 & 1280×800, Sáng/Tối, `0px` tràn ngang, `0` lỗi console, `0` emoji 3D).
+- [x] **Đợt 3 — Đồng Bộ Mobile App (`frontend/mobile/`) & Cập Nhật Tài Liệu Bảo Vệ:**
+  - Thêm màn hình **Lớp học & Nộp bài** (`app/courses.tsx`, `app/assignment/[id].tsx`, `src/api/courses.ts`) trên Mobile App (Sinh viên nhập mã lớp, chọn tệp `.DOCX/.PDF/.TXT` nộp thẳng vào đợt bài tập, xem lời phê GV; Giảng viên xem KPI, trùng lặp chéo và duyệt nhanh ngay trên điện thoại).
+  - Đã kiểm thử `npx tsc --noEmit` (`0` lỗi TypeScript Strict) + `13/13` unit test Mobile PASS + đồng bộ tài liệu hướng dẫn & `README.md` lên `origin/main`.
