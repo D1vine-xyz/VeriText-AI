@@ -2897,18 +2897,68 @@ function isTeacherRole(user) {
 }
 
 function syncClassroomAccessUI() {
+  const isLoggedIn = Boolean(currentUser && currentUser.id);
   const isTeacher = isTeacherRole(currentUser);
-  if (classroomTeacherGate) classroomTeacherGate.classList.toggle("hidden", isTeacher);
-  if (classroomWorkspace) classroomWorkspace.classList.toggle("hidden", !isTeacher);
-  if (isTeacher) {
-    loadSavedBatches();
-  } else {
+  const authShell = document.getElementById("classroom-auth-shell");
+  const modeBar = document.getElementById("classroom-mode-bar");
+  const driveHub = document.getElementById("classroom-drive-hub");
+
+  if (classroomTeacherGate) classroomTeacherGate.classList.toggle("hidden", isLoggedIn);
+  if (authShell) authShell.classList.toggle("hidden", !isLoggedIn);
+
+  if (!isLoggedIn) {
     activeBatchDetail = null;
     if (batchResultPanel) batchResultPanel.classList.add("hidden");
+    if (typeof resetClassroomDriveState === "function") resetClassroomDriveState();
+    return;
+  }
+
+  if (modeBar) modeBar.classList.toggle("hidden", !isTeacher);
+
+  if (!isTeacher) {
+    // Sinh viên luôn ở chế độ Lớp học & Nộp bài (ẩn tab chấm .ZIP của Giảng viên)
+    window.__classroomSubMode = "drive";
+    if (driveHub) driveHub.classList.remove("hidden");
+    if (classroomWorkspace) classroomWorkspace.classList.add("hidden");
+    activeBatchDetail = null;
+    if (batchResultPanel) batchResultPanel.classList.add("hidden");
+  } else {
+    const mode = window.__classroomSubMode || "drive";
+    applyClassroomSubMode(mode);
+    loadSavedBatches();
+  }
+
+  if (typeof syncClassroomDriveUI === "function") {
+    syncClassroomDriveUI();
+  }
+}
+
+function applyClassroomSubMode(mode) {
+  const safeMode = mode === "zip" && isTeacherRole(currentUser) ? "zip" : "drive";
+  window.__classroomSubMode = safeMode;
+  const driveHub = document.getElementById("classroom-drive-hub");
+  const btnDrive = document.getElementById("btn-mode-drive");
+  const btnZip = document.getElementById("btn-mode-zip");
+  if (driveHub) driveHub.classList.toggle("hidden", safeMode !== "drive");
+  if (classroomWorkspace) classroomWorkspace.classList.toggle("hidden", safeMode !== "zip");
+  if (btnDrive) {
+    btnDrive.classList.toggle("active", safeMode === "drive");
+    btnDrive.setAttribute("aria-selected", String(safeMode === "drive"));
+  }
+  if (btnZip) {
+    btnZip.classList.toggle("active", safeMode === "zip");
+    btnZip.setAttribute("aria-selected", String(safeMode === "zip"));
   }
 }
 
 function initClassroomBatchUI() {
+  const btnGateStudentLogin = document.getElementById("btn-gate-student-login");
+  if (btnGateStudentLogin) {
+    btnGateStudentLogin.addEventListener("click", async () => {
+      await handleLogin("sinhvien@veritext.ai", "123456");
+      syncClassroomAccessUI();
+    });
+  }
   if (btnGateTeacherLogin) {
     btnGateTeacherLogin.addEventListener("click", async () => {
       await handleLogin("giangvien@veritext.ai", "123456");
@@ -2917,6 +2967,17 @@ function initClassroomBatchUI() {
   }
   if (btnGateOpenModal) {
     btnGateOpenModal.addEventListener("click", () => showAuthModal("login"));
+  }
+  document.getElementById("btn-mode-drive")?.addEventListener("click", () => {
+    applyClassroomSubMode("drive");
+    if (typeof syncClassroomDriveUI === "function") syncClassroomDriveUI();
+  });
+  document.getElementById("btn-mode-zip")?.addEventListener("click", () => {
+    applyClassroomSubMode("zip");
+    loadSavedBatches();
+  });
+  if (typeof initClassroomDriveUI === "function") {
+    initClassroomDriveUI();
   }
 
   if (batchDropZone && batchFileInput) {
@@ -5528,3 +5589,1100 @@ function initCommandPalette() {
     }
   });
 }
+
+
+// ==============================================================================
+// 14. LỚP HỌC & KHO NỘP BÀI TRỰC TUYẾN (CLASSROOM DRIVE — OPTION A)
+// ==============================================================================
+
+let _driveInitialized = false;
+let _driveCourses = [];
+let _driveActiveCourse = null;
+let _driveActiveAssignment = null;
+let _driveSelectedFile = null;
+let _driveLastLoadedUserKey = "";
+let _driveDeleteArmedCourseId = null;
+
+const DRIVE_SUBMISSION_STATUS_META = {
+  submitted: { label: "Chờ duyệt", cls: "status-pending" },
+  approved: { label: "Đạt yêu cầu", cls: "status-approved" },
+  revise: { label: "Cần sửa lại", cls: "status-revise" },
+  interview: { label: "Mời trao đổi", cls: "status-interview" },
+};
+
+const DRIVE_PRESET_THRESHOLD = {
+  strict: 0.3,
+  balanced: 0.5,
+  lenient: 0.7,
+};
+
+function resetClassroomDriveState() {
+  _driveCourses = [];
+  _driveActiveCourse = null;
+  _driveActiveAssignment = null;
+  _driveSelectedFile = null;
+  _driveLastLoadedUserKey = "";
+  _driveDeleteArmedCourseId = null;
+  setDriveView("courses");
+}
+
+function setDriveView(viewName) {
+  const vCourses = document.getElementById("drive-view-courses");
+  const vCourse = document.getElementById("drive-view-course-detail");
+  const vAssign = document.getElementById("drive-view-assignment-detail");
+  if (vCourses) vCourses.classList.toggle("hidden", viewName !== "courses");
+  if (vCourse) vCourse.classList.toggle("hidden", viewName !== "course");
+  if (vAssign) vAssign.classList.toggle("hidden", viewName !== "assignment");
+}
+
+function openDriveModal(modalId) {
+  const el = document.getElementById(modalId);
+  if (el) el.classList.remove("hidden");
+}
+
+function closeDriveModal(modalId) {
+  const el = document.getElementById(modalId);
+  if (el) el.classList.add("hidden");
+}
+
+function formatBytesHuman(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function initClassroomDriveUI() {
+  if (_driveInitialized) return;
+  _driveInitialized = true;
+
+  // Đóng modal bằng nút × hoặc bấm nền mờ
+  document.querySelectorAll("[data-close-drive-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeDriveModal(btn.dataset.closeDriveModal));
+  });
+  ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal"].forEach((mid) => {
+    const overlay = document.getElementById(mid);
+    if (overlay) {
+      overlay.addEventListener("click", (e) => {
+        if (e.target === overlay) closeDriveModal(mid);
+      });
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal"].forEach(closeDriveModal);
+    }
+  });
+
+  // Làm mới & điều hướng Breadcrumb
+  document.getElementById("btn-drive-refresh-courses")?.addEventListener("click", () => loadDriveCourses(true));
+  document.getElementById("btn-drive-back-courses")?.addEventListener("click", () => {
+    _driveActiveCourse = null;
+    _driveActiveAssignment = null;
+    setDriveView("courses");
+    loadDriveCourses(false);
+  });
+  document.getElementById("btn-drive-back-courses-2")?.addEventListener("click", () => {
+    _driveActiveCourse = null;
+    _driveActiveAssignment = null;
+    setDriveView("courses");
+    loadDriveCourses(false);
+  });
+  document.getElementById("btn-drive-back-course-detail")?.addEventListener("click", () => {
+    if (_driveActiveCourse?.id) {
+      openDriveCourse(_driveActiveCourse.id);
+    } else if (_driveActiveAssignment?.course_id) {
+      openDriveCourse(_driveActiveAssignment.course_id);
+    } else {
+      setDriveView("courses");
+    }
+  });
+
+  // Sinh viên nhập mã mời tham gia lớp
+  document.getElementById("drive-join-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("drive-join-code-input");
+    const btn = document.getElementById("btn-drive-join-submit");
+    const code = (input?.value || "").trim().toUpperCase();
+    if (!code) {
+      showToast("Vui lòng nhập mã mời lớp học (VD: VT-23D5).", "warning");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ join_code: code }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể tham gia lớp.");
+      showToast(data.message || "Đã tham gia lớp học thành công!", "success");
+      if (input) input.value = "";
+      await loadDriveCourses(true);
+      if (data.course?.id) {
+        openDriveCourse(data.course.id);
+      }
+    } catch (err) {
+      showToast(err.message || "Lỗi tham gia lớp học.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Giảng viên mở modal Tạo lớp học
+  document.getElementById("btn-drive-open-create-course")?.addEventListener("click", () => {
+    document.getElementById("drive-create-course-form")?.reset();
+    const semEl = document.getElementById("drive-input-course-sem");
+    if (semEl) semEl.value = "HK1 2026-2027";
+    openDriveModal("drive-course-modal");
+  });
+
+  document.getElementById("drive-create-course-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-drive-submit-course");
+    const payload = {
+      course_code: (document.getElementById("drive-input-course-code")?.value || "").trim(),
+      course_name: (document.getElementById("drive-input-course-name")?.value || "").trim(),
+      semester: (document.getElementById("drive-input-course-sem")?.value || "HK1 2026-2027").trim(),
+      description: (document.getElementById("drive-input-course-desc")?.value || "").trim(),
+    };
+    if (!payload.course_code || !payload.course_name) {
+      showToast("Vui lòng nhập Mã lớp và Tên lớp học phần.", "warning");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể tạo lớp học.");
+      closeDriveModal("drive-course-modal");
+      showToast(`Đã tạo lớp ${data.course.course_code} — Mã mời: ${data.course.join_code}`, "success");
+      await loadDriveCourses(true);
+      if (data.course?.id) openDriveCourse(data.course.id);
+    } catch (err) {
+      showToast(err.message || "Lỗi tạo lớp học.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Sao chép mã mời lớp
+  document.getElementById("btn-drive-copy-join-code")?.addEventListener("click", async () => {
+    const code = _driveActiveCourse?.join_code || "";
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`Đã sao chép mã mời lớp: ${code}`, "success");
+    } catch (err) {
+      showToast(`Mã mời lớp: ${code}`, "info");
+    }
+  });
+
+  // Xóa lớp học (xác nhận 2 bước trực tiếp trên nút — không dùng window.confirm)
+  document.getElementById("btn-drive-delete-course")?.addEventListener("click", async () => {
+    const cid = _driveActiveCourse?.id;
+    if (!cid) return;
+    const btn = document.getElementById("btn-drive-delete-course");
+    if (_driveDeleteArmedCourseId !== cid) {
+      _driveDeleteArmedCourseId = cid;
+      if (btn) btn.querySelector("span").textContent = "Nhấn lần nữa để xác nhận xóa";
+      showToast("Nhấn nút 'Xóa lớp' lần nữa trong 5 giây để xác nhận xóa toàn bộ lớp và bài nộp.", "warning");
+      setTimeout(() => {
+        if (_driveDeleteArmedCourseId === cid) {
+          _driveDeleteArmedCourseId = null;
+          if (btn) btn.querySelector("span").textContent = "Xóa lớp";
+        }
+      }, 5000);
+      return;
+    }
+    _driveDeleteArmedCourseId = null;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses/${cid}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể xóa lớp học.");
+      showToast("Đã xóa lớp học phần và dọn sạch kho tệp bài nộp.", "success");
+      _driveActiveCourse = null;
+      setDriveView("courses");
+      loadDriveCourses(true);
+    } catch (err) {
+      showToast(err.message || "Lỗi xóa lớp.", "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.querySelector("span").textContent = "Xóa lớp";
+      }
+    }
+  });
+
+  // Giảng viên mở modal Tạo đợt bài tập
+  document.getElementById("btn-drive-open-create-assignment")?.addEventListener("click", () => {
+    document.getElementById("drive-create-assignment-form")?.reset();
+    const dRef = document.getElementById("drive-input-assign-refs");
+    const dSee = document.getElementById("drive-input-assign-see-ai");
+    const dResub = document.getElementById("drive-input-assign-resubmit");
+    if (dRef) dRef.checked = true;
+    if (dSee) dSee.checked = true;
+    if (dResub) dResub.checked = true;
+    openDriveModal("drive-assignment-modal");
+  });
+
+  document.getElementById("drive-create-assignment-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cid = _driveActiveCourse?.id;
+    if (!cid) return;
+    const btn = document.getElementById("btn-drive-submit-assignment");
+    const preset = document.getElementById("drive-input-assign-preset")?.value || "balanced";
+    const payload = {
+      title: (document.getElementById("drive-input-assign-title")?.value || "").trim(),
+      instructions: (document.getElementById("drive-input-assign-inst")?.value || "").trim(),
+      due_at: (document.getElementById("drive-input-assign-due")?.value || "").trim() || null,
+      strictness_preset: preset,
+      threshold: DRIVE_PRESET_THRESHOLD[preset] || 0.5,
+      filter_quotes: Boolean(document.getElementById("drive-input-assign-quotes")?.checked),
+      filter_references: Boolean(document.getElementById("drive-input-assign-refs")?.checked),
+      allow_student_see_ai: Boolean(document.getElementById("drive-input-assign-see-ai")?.checked),
+      allow_resubmit: Boolean(document.getElementById("drive-input-assign-resubmit")?.checked),
+    };
+    if (!payload.title) {
+      showToast("Vui lòng nhập tên đợt bài tập.", "warning");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses/${cid}/assignments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể tạo đợt bài tập.");
+      closeDriveModal("drive-assignment-modal");
+      showToast(`Đã mở đợt nộp bài "${data.assignment.title}".`, "success");
+      await openDriveCourse(cid);
+    } catch (err) {
+      showToast(err.message || "Lỗi tạo đợt bài tập.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Giảng viên điều khiển đợt nộp (Đóng/Mở, Ẩn/Hiện % AI, Xuất Excel/ZIP, Làm mới)
+  document.getElementById("btn-drive-toggle-status")?.addEventListener("click", async () => {
+    const a = _driveActiveAssignment;
+    if (!a) return;
+    const nextStatus = a.status === "open" ? "closed" : "open";
+    await patchDriveAssignment(a.id, { status: nextStatus }, nextStatus === "closed" ? "Đã đóng đợt nộp bài." : "Đã mở lại đợt nộp bài.");
+  });
+  document.getElementById("btn-drive-toggle-see-ai")?.addEventListener("click", async () => {
+    const a = _driveActiveAssignment;
+    if (!a) return;
+    const nextSee = !a.allow_student_see_ai;
+    await patchDriveAssignment(a.id, { allow_student_see_ai: nextSee }, nextSee ? "Đã bật hiển thị % AI cho sinh viên." : "Đã tạm ẩn % AI với sinh viên.");
+  });
+  document.getElementById("btn-drive-export-xlsx")?.addEventListener("click", () => {
+    if (_driveActiveAssignment?.id) downloadDriveAssignmentExport(_driveActiveAssignment.id, "xlsx");
+  });
+  document.getElementById("btn-drive-export-zip")?.addEventListener("click", () => {
+    if (_driveActiveAssignment?.id) downloadDriveAssignmentExport(_driveActiveAssignment.id, "zip");
+  });
+  document.getElementById("btn-drive-refresh-assign")?.addEventListener("click", () => {
+    if (_driveActiveAssignment?.id) openDriveAssignment(_driveActiveAssignment.id);
+  });
+
+  // Sinh viên kéo thả / chọn tệp nộp bài
+  const svDrop = document.getElementById("drive-sv-drop-zone");
+  const svInput = document.getElementById("drive-sv-file-input");
+  if (svDrop && svInput) {
+    svDrop.addEventListener("click", () => svInput.click());
+    svDrop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      svDrop.classList.add("dragover");
+    });
+    svDrop.addEventListener("dragleave", () => svDrop.classList.remove("dragover"));
+    svDrop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      svDrop.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        setDriveSelectedFile(e.dataTransfer.files[0]);
+      }
+    });
+    svInput.addEventListener("change", () => {
+      if (svInput.files && svInput.files.length > 0) {
+        setDriveSelectedFile(svInput.files[0]);
+        svInput.value = "";
+      }
+    });
+  }
+  document.getElementById("btn-drive-sv-submit")?.addEventListener("click", submitDriveStudentAssignment);
+
+  // Modal Phê duyệt bài nộp (Giảng viên)
+  document.querySelectorAll("#drive-review-quick-chips [data-quick-fb]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const ta = document.getElementById("drive-review-feedback");
+      if (ta) ta.value = chip.dataset.quickFb || "";
+    });
+  });
+  document.getElementById("drive-review-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const subId = Number(document.getElementById("drive-review-sub-id")?.value || 0);
+    if (!subId) return;
+    const btn = document.getElementById("btn-drive-submit-review");
+    const payload = {
+      submission_status: document.getElementById("drive-review-status")?.value || "approved",
+      teacher_grade: (document.getElementById("drive-review-grade")?.value || "").trim(),
+      teacher_feedback: (document.getElementById("drive-review-feedback")?.value || "").trim(),
+    };
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/submissions/${subId}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể lưu phê duyệt.");
+      closeDriveModal("drive-review-modal");
+      showToast(data.message || "Đã lưu phê duyệt & đồng bộ Biên bản PDF QR!", "success");
+      if (_driveActiveAssignment?.id) await openDriveAssignment(_driveActiveAssignment.id);
+    } catch (err) {
+      showToast(err.message || "Lỗi lưu phê duyệt.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
+
+function setDriveSelectedFile(file) {
+  _driveSelectedFile = file || null;
+  const chip = document.getElementById("drive-sv-file-chip");
+  if (!chip) return;
+  if (!_driveSelectedFile) {
+    chip.classList.add("hidden");
+    chip.innerHTML = "";
+    return;
+  }
+  chip.classList.remove("hidden");
+  chip.innerHTML = `
+    <span><b>${escapeHtml(_driveSelectedFile.name)}</b> <span style="color:var(--text-muted);">(${formatBytesHuman(_driveSelectedFile.size)})</span></span>
+    <button type="button" class="btn-text-only text-danger" onclick="clearDriveSelectedFile()">Bỏ chọn</button>
+  `;
+}
+
+window.clearDriveSelectedFile = function() {
+  setDriveSelectedFile(null);
+};
+
+function syncClassroomDriveUI() {
+  if (!currentUser || !currentUser.id) return;
+  const isTeacher = isTeacherRole(currentUser);
+  const joinForm = document.getElementById("drive-join-form");
+  const btnCreateCourse = document.getElementById("btn-drive-open-create-course");
+  const heading = document.getElementById("drive-courses-heading");
+  const sub = document.getElementById("drive-courses-sub");
+
+  if (joinForm) joinForm.classList.toggle("hidden", isTeacher);
+  if (btnCreateCourse) btnCreateCourse.classList.toggle("hidden", !isTeacher);
+  if (heading) heading.textContent = isTeacher ? "Lớp Học Phần Của Tôi (Giảng Viên)" : "Lớp Học Phần Đã Tham Gia";
+  if (sub) {
+    sub.textContent = isTeacher
+      ? "Tạo lớp học, chia sẻ mã mời cho sinh viên và mở thư mục thu bài có rà soát AI tự động."
+      : "Nhập mã mời từ Giảng viên (VD: VT-23D5) hoặc mở lớp bên dưới để nộp bài và xem phản hồi.";
+  }
+
+  const userKey = `${currentUser.id}:${currentUser.role}`;
+  if (_driveLastLoadedUserKey !== userKey) {
+    _driveLastLoadedUserKey = userKey;
+    _driveActiveCourse = null;
+    _driveActiveAssignment = null;
+    setDriveView("courses");
+    loadDriveCourses(true);
+  }
+}
+
+async function loadDriveCourses(showLoading = false) {
+  const stateBox = document.getElementById("drive-courses-state");
+  const grid = document.getElementById("drive-courses-grid");
+  if (!grid || !stateBox) return;
+
+  if (showLoading) {
+    grid.innerHTML = "";
+    stateBox.classList.remove("hidden");
+    stateBox.innerHTML = `<div class="spinner" style="margin:0 auto 10px auto;"></div><div>Đang tải danh sách lớp học từ SQL Server...</div>`;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/courses`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không tải được danh sách lớp.");
+    _driveCourses = Array.isArray(data.courses) ? data.courses : [];
+    renderDriveCoursesGrid();
+  } catch (err) {
+    grid.innerHTML = "";
+    stateBox.classList.remove("hidden");
+    stateBox.innerHTML = `
+      <div style="margin-bottom:10px;color:var(--text-main);font-weight:600;">${escapeHtml(err.message || "Lỗi kết nối máy chủ.")}</div>
+      <button type="button" class="btn-action-pill" onclick="loadDriveCourses(true)">Thử lại</button>
+    `;
+  }
+}
+
+function renderDriveCoursesGrid() {
+  const stateBox = document.getElementById("drive-courses-state");
+  const grid = document.getElementById("drive-courses-grid");
+  if (!grid || !stateBox) return;
+
+  const isTeacher = isTeacherRole(currentUser);
+  if (_driveCourses.length === 0) {
+    grid.innerHTML = "";
+    stateBox.classList.remove("hidden");
+    stateBox.innerHTML = isTeacher
+      ? `<div>Chưa có lớp học phần nào. Hãy bấm <b>Tạo lớp học mới</b> để lấy mã mời chia sẻ cho sinh viên.</div>`
+      : `<div>Bạn chưa tham gia lớp học phần nào. Hãy nhập mã mời từ Giảng viên (ví dụ <code>VT-23D5</code>) ở ô phía trên để vào lớp.</div>`;
+    return;
+  }
+
+  stateBox.classList.add("hidden");
+  grid.innerHTML = "";
+  _driveCourses.forEach((c) => {
+    const card = document.createElement("div");
+    card.className = "drive-course-card";
+    card.addEventListener("click", () => openDriveCourse(c.id));
+    const subLabel = isTeacher
+      ? `${Number(c.submission_count || 0)} bài đã thu`
+      : `Đã nộp ${Number(c.submission_count || 0)}/${Number(c.assignment_count || 0)} đợt`;
+
+    card.innerHTML = `
+      <div>
+        <div class="drive-course-card-top">
+          <span class="drive-code-pill">${escapeHtml(c.course_code)}</span>
+          <span class="drive-meta-pill">${escapeHtml(c.semester || "HK1")}</span>
+        </div>
+        <h4 class="drive-course-title">${escapeHtml(c.course_name)}</h4>
+        <div class="drive-course-teacher">GV: ${escapeHtml(c.teacher_name || "Giảng viên")}</div>
+      </div>
+      <div>
+        <div class="drive-course-stats">
+          <span>${Number(c.student_count || 0)} sinh viên</span>
+          <span>•</span>
+          <span>${Number(c.assignment_count || 0)} đợt bài tập</span>
+          <span>•</span>
+          <span>${subLabel}</span>
+        </div>
+        <div class="drive-course-footer" style="margin-top:10px;">
+          <span class="drive-join-chip">Mã: ${escapeHtml(c.join_code)}</span>
+          <span style="font-size:12.5px;font-weight:600;color:var(--text-main);">Mở thư mục →</span>
+        </div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+async function openDriveCourse(courseId) {
+  setDriveView("course");
+  const listEl = document.getElementById("drive-assignments-list");
+  if (listEl) {
+    listEl.innerHTML = `<div class="drive-state-box"><div class="spinner" style="margin:0 auto 8px auto;"></div><div>Đang mở lớp học...</div></div>`;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/courses/${courseId}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không thể mở lớp học.");
+    _driveActiveCourse = data;
+    renderDriveCourseDetail(data);
+  } catch (err) {
+    if (listEl) {
+      listEl.innerHTML = `<div class="drive-state-box">${escapeHtml(err.message || "Lỗi tải lớp học.")}</div>`;
+    }
+  }
+}
+
+function renderDriveCourseDetail(c) {
+  const isTeacher = isTeacherRole(currentUser);
+  const el = (id) => document.getElementById(id);
+
+  if (el("drive-crumb-course-name")) el("drive-crumb-course-name").textContent = `${c.course_code} — ${c.course_name}`;
+  if (el("drive-cd-code")) el("drive-cd-code").textContent = c.course_code || "";
+  if (el("drive-cd-semester")) el("drive-cd-semester").textContent = c.semester || "";
+  if (el("drive-cd-students-count")) el("drive-cd-students-count").textContent = `${Number(c.student_count || 0)} sinh viên`;
+  if (el("drive-cd-title")) el("drive-cd-title").textContent = c.course_name || "";
+  if (el("drive-cd-desc")) el("drive-cd-desc").textContent = c.description || `Giảng viên phụ trách: ${c.teacher_name || ""}`;
+
+  if (el("drive-cd-join-box")) el("drive-cd-join-box").classList.toggle("hidden", !isTeacher);
+  if (el("drive-cd-join-code")) el("drive-cd-join-code").textContent = c.join_code || "";
+  if (el("btn-drive-open-create-assignment")) el("btn-drive-open-create-assignment").classList.toggle("hidden", !isTeacher);
+  if (el("btn-drive-delete-course")) el("btn-drive-delete-course").classList.toggle("hidden", !isTeacher);
+
+  const listEl = el("drive-assignments-list");
+  const assigns = Array.isArray(c.assignments) ? c.assignments : [];
+  if (listEl) {
+    if (assigns.length === 0) {
+      listEl.innerHTML = `<div class="drive-state-box">${isTeacher ? "Lớp chưa có đợt nộp bài nào. Bấm <b>Tạo đợt nộp bài</b> để mở thư mục thu bài đầu tiên." : "Giảng viên chưa mở đợt bài tập nào trong lớp này."}</div>`;
+    } else {
+      listEl.innerHTML = "";
+      assigns.forEach((a) => {
+        const row = document.createElement("div");
+        row.className = "drive-assign-row";
+        row.addEventListener("click", () => openDriveAssignment(a.id));
+
+        const statusBadge = a.status === "open"
+          ? `<span class="drive-status-pill status-open">Đang mở</span>`
+          : `<span class="drive-status-pill status-closed">Đã đóng</span>`;
+
+        let rightHtml = "";
+        if (isTeacher) {
+          const simTag = Number(a.similarity_pair_count || 0) > 0
+            ? `<span class="badge-sim-table">${a.similarity_pair_count} cặp trùng</span>`
+            : "";
+          rightHtml = `
+            ${simTag}
+            <span class="drive-meta-pill">Đã nộp: ${Number(a.submitted_count || 0)}/${Number(a.enrolled_count || 0)}</span>
+            <span class="table-btn">Mở chấm bài →</span>
+          `;
+        } else {
+          const ms = a.my_submission;
+          if (!ms) {
+            rightHtml = `<span class="drive-meta-pill">Chưa nộp bài</span><span class="table-btn">Nộp bài →</span>`;
+          } else {
+            const stMeta = DRIVE_SUBMISSION_STATUS_META[ms.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
+            const aiTag = (!ms.ai_hidden_by_teacher && ms.ai_probability !== null && ms.ai_probability !== undefined)
+              ? `<span class="drive-meta-pill">${(Number(ms.ai_probability) * 100).toFixed(1)}% AI</span>`
+              : "";
+            rightHtml = `
+              ${aiTag}
+              <span class="review-status-pill ${stMeta.cls}">v${ms.version_number} · ${stMeta.label}</span>
+              <span class="table-btn">Xem chi tiết →</span>
+            `;
+          }
+        }
+
+        row.innerHTML = `
+          <div class="drive-assign-row-main">
+            <div class="drive-assign-row-title">
+              <span>${escapeHtml(a.title)}</span>
+              ${statusBadge}
+            </div>
+            <div class="drive-assign-row-meta">
+              <span>Hạn nộp: ${escapeHtml(a.due_at || "Không giới hạn")}</span>
+              <span>•</span>
+              <span>Ngưỡng: ${Math.round(Number(a.threshold || 0.5) * 100)}%</span>
+              ${a.allow_resubmit ? "<span>• Cho nộp lại bản sửa</span>" : ""}
+            </div>
+          </div>
+          <div class="drive-assign-row-right">${rightHtml}</div>
+        `;
+        listEl.appendChild(row);
+      });
+    }
+  }
+
+  // Bảng sĩ số sinh viên (chỉ Giảng viên thấy)
+  const rosterCard = el("drive-roster-card");
+  const rosterTbody = el("drive-roster-tbody");
+  const students = Array.isArray(c.students) ? c.students : [];
+  if (rosterCard && rosterTbody) {
+    rosterCard.classList.toggle("hidden", !isTeacher);
+    if (el("drive-roster-title")) el("drive-roster-title").textContent = `Danh Sách Sinh Viên Đã Tham Gia (${students.length})`;
+    if (students.length === 0) {
+      rosterTbody.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:18px;color:var(--text-muted);">Chưa có sinh viên nào tham gia. Hãy gửi mã <code>${escapeHtml(c.join_code || "")}</code> cho lớp.</td></tr>`;
+    } else {
+      rosterTbody.innerHTML = students.map((st, idx) => `
+        <tr>
+          <td class="table-num-cell">${idx + 1}</td>
+          <td class="table-num-cell"><code>${escapeHtml(st.academic_code || "--")}</code></td>
+          <td><b>${escapeHtml(st.full_name || "")}</b></td>
+          <td>${escapeHtml(st.email || "")}</td>
+          <td>${escapeHtml(st.class_name || "--")}</td>
+          <td class="table-num-cell">${escapeHtml(st.enrolled_at || "")}</td>
+        </tr>
+      `).join("");
+    }
+  }
+}
+
+async function openDriveAssignment(assignmentId) {
+  setDriveView("assignment");
+  setDriveSelectedFile(null);
+  const txtInput = document.getElementById("drive-sv-text-input");
+  if (txtInput) txtInput.value = "";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/assignments/${assignmentId}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không thể mở đợt bài tập.");
+    _driveActiveAssignment = data;
+    renderDriveAssignmentDetail(data);
+  } catch (err) {
+    showToast(err.message || "Lỗi tải chi tiết đợt bài tập.", "error");
+    setDriveView("course");
+  }
+}
+
+function renderDriveAssignmentDetail(a) {
+  const isTeacher = isTeacherRole(currentUser);
+  const el = (id) => document.getElementById(id);
+
+  if (el("drive-crumb-parent-course")) el("drive-crumb-parent-course").textContent = a.course_code || "Lớp học";
+  if (el("drive-crumb-assign-title")) el("drive-crumb-assign-title").textContent = a.title || "Đợt bài tập";
+  if (el("drive-ad-title")) el("drive-ad-title").textContent = a.title || "";
+  if (el("drive-ad-instructions")) {
+    el("drive-ad-instructions").textContent = a.instructions || "Nộp tệp bài làm (.DOCX, .PDF, .TXT hoặc ảnh) vào thư mục đợt bài tập này.";
+  }
+
+  const stPill = el("drive-ad-status-pill");
+  if (stPill) {
+    stPill.textContent = a.status === "open" ? "Đang mở nộp" : "Đã đóng";
+    stPill.className = `drive-status-pill ${a.status === "open" ? "status-open" : "status-closed"}`;
+  }
+  if (el("drive-ad-due-pill")) el("drive-ad-due-pill").textContent = `Hạn nộp: ${a.due_at || "Không giới hạn"}`;
+  if (el("drive-ad-preset-pill")) el("drive-ad-preset-pill").textContent = `Ngưỡng: ${Math.round(Number(a.threshold || 0.5) * 100)}% (${a.strictness_preset || "balanced"})`;
+
+  if (el("drive-ad-teacher-actions")) el("drive-ad-teacher-actions").classList.toggle("hidden", !isTeacher);
+  if (el("btn-drive-toggle-status")) el("btn-drive-toggle-status").textContent = a.status === "open" ? "Đóng đợt nộp" : "Mở lại đợt nộp";
+  if (el("btn-drive-toggle-see-ai")) el("btn-drive-toggle-see-ai").textContent = a.allow_student_see_ai ? "Ẩn % AI với SV" : "Hiện % AI cho SV";
+
+  if (el("drive-student-assign-panel")) el("drive-student-assign-panel").classList.toggle("hidden", isTeacher);
+  if (el("drive-teacher-assign-panel")) el("drive-teacher-assign-panel").classList.toggle("hidden", !isTeacher);
+
+  if (isTeacher) {
+    renderDriveTeacherAssignmentView(a);
+  } else {
+    renderDriveStudentAssignmentView(a);
+  }
+}
+
+function renderDriveStudentAssignmentView(a) {
+  const el = (id) => document.getElementById(id);
+  const latest = a.latest_submission;
+  const versions = Array.isArray(a.my_submissions) ? a.my_submissions : [];
+
+  const latestCard = el("drive-student-latest-card");
+  const submitCard = el("drive-student-submit-card");
+  const versionsCard = el("drive-student-versions-card");
+
+  if (latest && latestCard) {
+    latestCard.classList.remove("hidden");
+    const stMeta = DRIVE_SUBMISSION_STATUS_META[latest.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
+    const badge = el("drive-sv-latest-badge");
+    if (badge) {
+      badge.textContent = stMeta.label;
+      badge.className = `review-status-pill ${stMeta.cls}`;
+    }
+
+    const aiDisplay = latest.ai_hidden_by_teacher
+      ? `<span style="font-size:13px;color:var(--text-sub);font-weight:500;">Giảng viên đang tạm ẩn điểm % AI</span>`
+      : `${(Number(latest.ai_probability || 0) * 100).toFixed(1)}% AI <span style="font-size:12px;color:var(--text-sub);font-weight:500;">(${escapeHtml(latest.verdict || "")})</span>`;
+
+    const feedbackHtml = (latest.teacher_feedback || latest.teacher_grade)
+      ? `
+        <div class="drive-feedback-box">
+          <div style="font-weight:700;margin-bottom:4px;">
+            Phản hồi của Giảng viên ${latest.reviewed_by ? `(${escapeHtml(latest.reviewed_by)})` : ""}
+            ${latest.teacher_grade ? ` • Điểm tham khảo: <span style="font-family:var(--font-mono);">${escapeHtml(latest.teacher_grade)}</span>` : ""}
+          </div>
+          <div>${escapeHtml(latest.teacher_feedback || "Đã ghi nhận trạng thái duyệt.")}</div>
+        </div>
+      `
+      : "";
+
+    const actionBtns = [
+      `<button type="button" class="btn-action-pill" onclick="downloadDriveSubmissionFile(${latest.id}, '${escapeHtml(latest.original_filename).replace(/'/g, "\\'")}')">Tải tệp gốc (v${latest.version_number})</button>`,
+    ];
+    if (!latest.ai_hidden_by_teacher && latest.scan_id) {
+      actionBtns.push(`<button type="button" class="btn-action-pill" onclick="viewHistoryItem(${latest.scan_id})">Xem phân tích XAI từng câu</button>`);
+      actionBtns.push(`<button type="button" class="btn-action-pill" onclick="downloadPdf(${latest.scan_id})">Tải Biên bản PDF + QR</button>`);
+    }
+    if (!latest.ai_hidden_by_teacher && latest.has_previous_version) {
+      actionBtns.push(`<button type="button" class="btn-action-pill" onclick="openDriveDiffModal(${latest.id})">So sánh thay đổi v${latest.version_number - 1} → v${latest.version_number}</button>`);
+    }
+
+    el("drive-sv-latest-body").innerHTML = `
+      <div class="drive-sv-summary-grid">
+        <div class="drive-sv-stat-box">
+          <span class="drive-sv-stat-label">Tệp đã nộp (Phiên bản v${latest.version_number})</span>
+          <div class="drive-sv-stat-val">${escapeHtml(latest.original_filename)}</div>
+          <div class="drive-table-submeta">${formatBytesHuman(latest.file_size_bytes)} • ${escapeHtml(latest.submitted_at || "")} ${latest.is_late ? "• Nộp muộn" : "• Đúng hạn"}</div>
+        </div>
+        <div class="drive-sv-stat-box">
+          <span class="drive-sv-stat-label">Kết quả rà soát AI (Tham khảo)</span>
+          <div class="drive-sv-stat-val">${aiDisplay}</div>
+          <div class="drive-table-submeta">${Number(latest.word_count || 0)} từ ${latest.audit_code ? `• Mã: ${escapeHtml(latest.audit_code)}` : ""}</div>
+        </div>
+      </div>
+      ${feedbackHtml}
+      <div class="drive-action-strip">${actionBtns.join("")}</div>
+    `;
+  } else if (latestCard) {
+    latestCard.classList.add("hidden");
+  }
+
+  // Điều khiển thẻ Nộp bài / Nộp lại
+  const canSubmit = a.status === "open" && (!latest || a.allow_resubmit);
+  if (submitCard) {
+    submitCard.classList.toggle("hidden", !canSubmit);
+    if (canSubmit) {
+      const nextVer = latest ? Number(latest.version_number || 1) + 1 : 1;
+      if (el("drive-sv-submit-heading")) {
+        el("drive-sv-submit-heading").textContent = latest
+          ? `Nộp Lại Bản Chỉnh Sửa (Phiên bản v${nextVer})`
+          : "Nộp Bài Vào Thư Mục Đợt Nộp";
+      }
+      if (el("drive-sv-submit-btn-text")) {
+        el("drive-sv-submit-btn-text").textContent = latest ? `Nộp Phiên Bản v${nextVer}` : "Nộp Bài Vào Lớp";
+      }
+    }
+  }
+
+  // Lịch sử phiên bản v1, v2...
+  if (versionsCard) {
+    versionsCard.classList.toggle("hidden", versions.length <= 1);
+    if (versions.length > 1) {
+      el("drive-sv-versions-list").innerHTML = versions.map((v) => {
+        const aiTxt = (!v.ai_hidden_by_teacher && v.ai_probability !== null && v.ai_probability !== undefined)
+          ? `${(Number(v.ai_probability) * 100).toFixed(1)}% AI`
+          : "Ẩn điểm AI";
+        return `
+          <div class="drive-version-item">
+            <div>
+              <b>Phiên bản v${v.version_number}</b> — ${escapeHtml(v.original_filename)}
+              <div class="drive-table-submeta">${escapeHtml(v.submitted_at || "")} • ${aiTxt}</div>
+            </div>
+            <div class="drive-action-strip">
+              <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${v.id}, '${escapeHtml(v.original_filename).replace(/'/g, "\\'")}')">Tải tệp</button>
+              ${!v.ai_hidden_by_teacher && v.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${v.id})">So sánh v${v.version_number - 1}→v${v.version_number}</button>` : ""}
+              ${!v.ai_hidden_by_teacher && v.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${v.scan_id})">XAI</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
+function renderDriveTeacherAssignmentView(a) {
+  const el = (id) => document.getElementById(id);
+  const subs = Array.isArray(a.submissions) ? a.submissions : [];
+  const notSub = Array.isArray(a.not_submitted_students) ? a.not_submitted_students : [];
+  const simPairs = Array.isArray(a.similarity_pairs) ? a.similarity_pairs : [];
+
+  if (el("dkpi-progress")) el("dkpi-progress").textContent = `${Number(a.submitted_count || 0)}/${Number(a.enrolled_count || 0)}`;
+  if (el("dkpi-high")) el("dkpi-high").textContent = Number(a.high_risk_count || 0);
+  if (el("dkpi-mod")) el("dkpi-mod").textContent = Number(a.moderate_risk_count || 0);
+  if (el("dkpi-safe")) el("dkpi-safe").textContent = Number(a.safe_count || 0);
+  if (el("dkpi-bypass")) el("dkpi-bypass").textContent = Number(a.bypass_count || 0);
+  if (el("dkpi-sim")) el("dkpi-sim").textContent = simPairs.length;
+
+  const simCard = el("drive-sim-card");
+  const simList = el("drive-sim-list");
+  if (simCard && simList) {
+    if (simPairs.length > 0) {
+      simCard.classList.remove("hidden");
+      if (el("drive-sim-count")) el("drive-sim-count").textContent = `${simPairs.length} cặp`;
+      simList.innerHTML = simPairs.map((p) => `
+        <div class="batch-sim-item">
+          <div>
+            <b>${escapeHtml(p.student_a || "")}</b> ↔ <b>${escapeHtml(p.student_b || "")}</b>
+            <div class="drive-table-submeta">${escapeHtml(p.reason || "")} (${Number(p.shared_word_count || 0)} từ chung)</div>
+          </div>
+          <span class="risk-pill ${p.level === "critical" ? "risk-high" : "risk-moderate"}">${Number(p.similarity_pct || 0).toFixed(1)}%</span>
+        </div>
+      `).join("");
+    } else {
+      simCard.classList.add("hidden");
+      simList.innerHTML = "";
+    }
+  }
+
+  const tbody = el("drive-submissions-tbody");
+  if (tbody) {
+    if (subs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding:22px;color:var(--text-muted);">Chưa có sinh viên nào nộp bài cho đợt này.</td></tr>`;
+    } else {
+      tbody.innerHTML = subs.map((s) => {
+        const riskCls = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
+        const riskDot = s.risk_level === "high" ? "ui-dot-red" : s.risk_level === "moderate" ? "ui-dot-amber" : "ui-dot-green";
+        const riskTxt = s.risk_level === "high" ? "Nguy cơ cao" : s.risk_level === "moderate" ? "Cần xem xét" : "An toàn";
+        const stMeta = DRIVE_SUBMISSION_STATUS_META[s.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
+        const bpBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Bypass</span>` : "";
+        const lateTag = s.is_late ? `<span class="badge-bypass-table">Muộn</span>` : "";
+        const safeFname = escapeHtml(s.original_filename || "").replace(/'/g, "\\'");
+
+        return `
+          <tr>
+            <td>
+              <b>${escapeHtml(s.student_name || "Sinh viên")}</b> ${bpBadge}
+              <div class="drive-table-submeta">MSSV: <code>${escapeHtml(s.student_code || "--")}</code> • ${escapeHtml(s.student_class || "")}</div>
+            </td>
+            <td>
+              <div><b>v${s.version_number}</b> · ${escapeHtml(s.original_filename || "")} ${lateTag}</div>
+              <div class="drive-table-submeta">${Number(s.word_count || 0)} từ • ${escapeHtml(s.submitted_at || "")}</div>
+            </td>
+            <td class="table-num-cell">
+              <div><b style="font-family:var(--font-mono);">${(Number(s.ai_probability || 0) * 100).toFixed(1)}%</b></div>
+              <span class="risk-pill ${riskCls}" style="margin-top:3px;"><span class="ui-dot ${riskDot}"></span>${riskTxt}</span>
+            </td>
+            <td>
+              <span class="review-status-pill ${stMeta.cls}">${stMeta.label}</span>
+              ${s.teacher_grade ? `<div class="drive-table-submeta">Điểm: <b>${escapeHtml(s.teacher_grade)}</b></div>` : ""}
+              ${s.teacher_feedback ? `<div class="drive-table-submeta" title="${escapeHtml(s.teacher_feedback)}">${escapeHtml(s.teacher_feedback.slice(0, 48))}${s.teacher_feedback.length > 48 ? "..." : ""}</div>` : ""}
+            </td>
+            <td class="table-actions-cell">
+              <div class="table-actions-inline" style="flex-wrap:wrap;justify-content:flex-end;">
+                <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${s.id}, '${safeFname}')" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
+                ${s.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${s.id})" title="So sánh với phiên bản trước">So sánh v${s.version_number - 1}→v${s.version_number}</button>` : ""}
+                ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id})">${UI_SVG.eye}<span>XAI</span></button>` : ""}
+                ${s.scan_id ? `<button type="button" class="table-btn" onclick="downloadPdf(${s.scan_id})">${UI_SVG.pdf}<span>PDF</span></button>` : ""}
+                <button type="button" class="table-btn" style="font-weight:700;" onclick="openDriveReviewModal(${s.id})">Chấm duyệt</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  const nsCard = el("drive-not-submitted-card");
+  const nsTbody = el("drive-not-submitted-tbody");
+  if (nsCard && nsTbody) {
+    nsCard.classList.toggle("hidden", notSub.length === 0);
+    if (el("drive-not-submitted-title")) el("drive-not-submitted-title").textContent = `Sinh Viên Chưa Nộp Bài (${notSub.length})`;
+    nsTbody.innerHTML = notSub.map((st, idx) => `
+      <tr>
+        <td class="table-num-cell">${idx + 1}</td>
+        <td class="table-num-cell"><code>${escapeHtml(st.student_code || "--")}</code></td>
+        <td><b>${escapeHtml(st.student_name || "")}</b></td>
+        <td>${escapeHtml(st.student_email || "")}</td>
+        <td>${escapeHtml(st.student_class || "--")}</td>
+      </tr>
+    `).join("");
+  }
+}
+
+async function submitDriveStudentAssignment() {
+  const a = _driveActiveAssignment;
+  if (!a) return;
+  const textVal = (document.getElementById("drive-sv-text-input")?.value || "").trim();
+  if (!_driveSelectedFile && textVal.length < 30) {
+    showToast("Vui lòng chọn tệp bài làm (.DOCX, .PDF, .TXT, ảnh) hoặc dán nội dung >= 30 ký tự.", "warning");
+    return;
+  }
+
+  const btn = document.getElementById("btn-drive-sv-submit");
+  const sp = document.getElementById("drive-sv-submit-spinner");
+  if (btn) btn.disabled = true;
+  if (sp) sp.classList.remove("hidden");
+
+  try {
+    const fd = new FormData();
+    if (_driveSelectedFile) {
+      fd.append("file", _driveSelectedFile);
+    } else {
+      fd.append("text", textVal);
+      fd.append("title", a.title || "bai_nop");
+    }
+    const res = await fetch(`${API_BASE}/api/v1/assignments/${a.id}/submit`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không thể nộp bài.");
+    showToast(data.message || "Đã nộp bài thành công!", "success");
+    setDriveSelectedFile(null);
+    const txtEl = document.getElementById("drive-sv-text-input");
+    if (txtEl) txtEl.value = "";
+    await openDriveAssignment(a.id);
+  } catch (err) {
+    showToast(err.message || "Lỗi nộp bài.", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+    if (sp) sp.classList.add("hidden");
+  }
+}
+
+async function patchDriveAssignment(assignmentId, patch, successMsg) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/assignments/${assignmentId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không thể cập nhật đợt bài tập.");
+    showToast(successMsg || "Đã cập nhật đợt bài tập.", "success");
+    if (data.assignment) {
+      _driveActiveAssignment = data.assignment;
+      renderDriveAssignmentDetail(data.assignment);
+    }
+  } catch (err) {
+    showToast(err.message || "Lỗi cập nhật đợt bài tập.", "error");
+  }
+}
+
+window.downloadDriveSubmissionFile = async function(submissionId, fallbackName) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/submissions/${submissionId}/download`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "Không thể tải tệp gốc.");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fallbackName || `bai_nop_${submissionId}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  } catch (err) {
+    showToast(err.message || "Lỗi tải tệp bài nộp.", "error");
+  }
+};
+
+async function downloadDriveAssignmentExport(assignmentId, fmt) {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/assignments/${assignmentId}/export?format=${fmt}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || "Không thể xuất dữ liệu đợt nộp.");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const ext = fmt === "zip" ? "zip" : fmt === "csv" ? "csv" : "xlsx";
+    a.download = `VeriText_DotNop_${assignmentId}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`Đã tải xuống tệp .${ext.toUpperCase()} thành công.`, "success");
+  } catch (err) {
+    showToast(err.message || "Lỗi xuất báo cáo đợt nộp.", "error");
+  }
+}
+
+window.openDriveReviewModal = function(submissionId) {
+  const subs = _driveActiveAssignment?.submissions || [];
+  const sub = subs.find((s) => Number(s.id) === Number(submissionId));
+  if (!sub) return;
+  document.getElementById("drive-review-sub-id").value = String(sub.id);
+  document.getElementById("drive-review-modal-title").textContent = `Phê Duyệt Bài Nộp (v${sub.version_number})`;
+  document.getElementById("drive-review-student-meta").innerHTML = `
+    <b>${escapeHtml(sub.student_name)}</b> (MSSV: <code>${escapeHtml(sub.student_code || "--")}</code>) •
+    Tệp: <b>${escapeHtml(sub.original_filename)}</b> •
+    Tham khảo AI: <b style="font-family:var(--font-mono);">${(Number(sub.ai_probability || 0) * 100).toFixed(1)}%</b>
+  `;
+  document.getElementById("drive-review-status").value = sub.submission_status || "approved";
+  document.getElementById("drive-review-grade").value = sub.teacher_grade || "";
+  document.getElementById("drive-review-feedback").value = sub.teacher_feedback || "";
+  openDriveModal("drive-review-modal");
+};
+
+window.openDriveDiffModal = async function(submissionId) {
+  const body = document.getElementById("drive-diff-modal-body");
+  const title = document.getElementById("drive-diff-modal-title");
+  if (body) body.innerHTML = `<div class="drive-state-box"><div class="spinner" style="margin:0 auto 8px auto;"></div><div>Đang đối chiếu hai phiên bản bài nộp...</div></div>`;
+  openDriveModal("drive-diff-modal");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/submissions/${submissionId}/diff-previous`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Không thể đối chiếu phiên bản.");
+    const ov = data.old_version;
+    const nv = data.new_version;
+    const cmp = data.comparison || {};
+    const oldPct = (Number(ov.ai_probability || 0) * 100).toFixed(1);
+    const newPct = (Number(nv.ai_probability || 0) * 100).toFixed(1);
+    const deltaPct = (Number(nv.ai_probability || 0) - Number(ov.ai_probability || 0)) * 100;
+    const deltaSign = deltaPct > 0 ? "+" : "";
+
+    if (title) title.textContent = `Đối Chiếu v${ov.version_number} → v${nv.version_number} (${data.student_name || "Sinh viên"})`;
+
+    const diffs = Array.isArray(cmp.diff_items) ? cmp.diff_items.slice(0, 40) : [];
+    const statusMap = {
+      improved: { lbl: "Đã viết lại & giảm AI", cls: "diff-improved" },
+      modified_safe: { lbl: "Đã chỉnh sửa (tự nhiên)", cls: "diff-improved" },
+      still_risk: { lbl: "Đã sửa nhưng vẫn nghi AI", cls: "diff-risk" },
+      unchanged_risk: { lbl: "Giữ nguyên câu nghi AI", cls: "diff-risk" },
+      unchanged_safe: { lbl: "Giữ nguyên (tự nhiên)", cls: "diff-added" },
+      added_safe: { lbl: "Mới thêm (tự nhiên)", cls: "diff-added" },
+      added_risk: { lbl: "Mới thêm (nghi AI)", cls: "diff-risk" },
+      removed: { lbl: "Đã lược bỏ khỏi bản cũ", cls: "diff-added" },
+    };
+    const diffListHtml = diffs.length === 0
+      ? `<div class="drive-state-box">Không có chênh lệch câu đáng kể giữa 2 phiên bản.</div>`
+      : diffs.map((d) => {
+          const meta = statusMap[d.status] || statusMap.unchanged_safe;
+          let scoreTag = "";
+          if (d.old_ai_pct !== null && d.old_ai_pct !== undefined && d.new_ai_pct !== null && d.new_ai_pct !== undefined) {
+            const dSign = Number(d.delta_pct || 0) > 0 ? "+" : "";
+            scoreTag = ` • ${d.old_ai_pct}% → ${d.new_ai_pct}% (${dSign}${d.delta_pct}%)`;
+          } else if (d.new_ai_pct !== null && d.new_ai_pct !== undefined) {
+            scoreTag = ` • Bản mới: ${d.new_ai_pct}% AI`;
+          } else if (d.old_ai_pct !== null && d.old_ai_pct !== undefined) {
+            scoreTag = ` • Bản cũ: ${d.old_ai_pct}% AI`;
+          }
+          const bodySent = (d.old_sentence && d.new_sentence && d.old_sentence !== d.new_sentence)
+            ? `
+              <div class="diff-pair-grid">
+                <div class="diff-side-box"><span class="diff-side-label">Bản cũ (v${ov.version_number})</span>${escapeHtml(d.old_sentence)}</div>
+                <div class="diff-side-box"><span class="diff-side-label">Bản mới (v${nv.version_number})</span>${escapeHtml(d.new_sentence)}</div>
+              </div>
+            `
+            : `<div>${escapeHtml(d.new_sentence || d.old_sentence || "")}</div>`;
+          return `
+            <div class="drive-diff-sent-item ${meta.cls}">
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-sub);margin-bottom:5px;">${meta.lbl}${scoreTag}</div>
+              ${bodySent}
+            </div>
+          `;
+        }).join("");
+
+    if (body) {
+      body.innerHTML = `
+        <div class="drive-diff-kpi-grid">
+          <div class="drive-sv-stat-box">
+            <span class="drive-sv-stat-label">Bản cũ (v${ov.version_number})</span>
+            <div class="drive-sv-stat-val">${oldPct}% AI</div>
+            <div class="drive-table-submeta">${ov.word_count} từ • ${escapeHtml(ov.filename)}</div>
+          </div>
+          <div class="drive-sv-stat-box">
+            <span class="drive-sv-stat-label">Bản mới (v${nv.version_number})</span>
+            <div class="drive-sv-stat-val">${newPct}% AI</div>
+            <div class="drive-table-submeta">${nv.word_count} từ • ${escapeHtml(nv.filename)}</div>
+          </div>
+          <div class="drive-sv-stat-box">
+            <span class="drive-sv-stat-label">Biến động % AI</span>
+            <div class="drive-sv-stat-val" style="color:${deltaPct <= 0 ? "#059669" : "#DC2626"};">${deltaSign}${deltaPct.toFixed(1)}%</div>
+            <div class="drive-table-submeta">${deltaPct < 0 ? "Đã giảm dấu hiệu AI" : deltaPct > 0 ? "Tăng dấu hiệu AI" : "Không đổi"}</div>
+          </div>
+          <div class="drive-sv-stat-box">
+            <span class="drive-sv-stat-label">Câu cải thiện</span>
+            <div class="drive-sv-stat-val">${Number(cmp.improved_count || 0)}</div>
+            <div class="drive-table-submeta">Còn nghi vấn: ${Number(cmp.remaining_risk_count || 0)}</div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">${diffListHtml}</div>
+      `;
+    }
+  } catch (err) {
+    if (body) body.innerHTML = `<div class="drive-state-box">${escapeHtml(err.message || "Lỗi đối chiếu phiên bản.")}</div>`;
+  }
+};

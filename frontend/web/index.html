@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.39">
+  <link rel="stylesheet" href="/static/style.css?v=3.40">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -46,7 +46,7 @@
         <button class="nav-tab active" data-tab="tab-inspect">Thẩm Định Văn Bản</button>
         <button class="nav-tab" data-tab="tab-classroom">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-          <span>Chấm Bài Lớp Học</span>
+          <span>Lớp Học &amp; Nộp Bài</span>
         </button>
         <button class="nav-tab" data-tab="tab-history">Lịch Sử &amp; Thống Kê</button>
       </nav>
@@ -1033,31 +1033,355 @@
     </section>
 
     <!-- ==================================================================== -->
-    <!-- TAB 1B: CHẤM BÀI LỚP HỌC (.ZIP / MULTI-FILE + XUẤT EXCEL) -->
+    <!-- ==================================================================== -->
+    <!-- TAB 1B: LỚP HỌC & NỘP BÀI TRỰC TUYẾN (CLASSROOM DRIVE + CHẤM .ZIP)   -->
     <!-- ==================================================================== -->
     <section id="tab-classroom" class="tab-pane">
       <div class="classroom-layout">
 
-        <!-- RBAC Gate (Hiển thị nếu chưa đăng nhập bằng tài khoản Giảng viên) -->
+        <!-- Guest Auth Gate (Hiển thị khi chưa đăng nhập) -->
         <div id="classroom-teacher-gate" class="teacher-gate-card">
-          <div class="gate-icon"><svg class="ui-icon" style="width:28px;height:28px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-          <h2>Khu Vực Chấm Bài Hàng Loạt Dành Riêng Cho Giảng Viên</h2>
+          <div class="gate-icon"><svg class="ui-icon" style="width:28px;height:28px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></div>
+          <h2>Không Gian Lớp Học &amp; Kho Nộp Bài Trực Tuyến</h2>
           <p>
-            Tính năng tải lên tệp <b>.ZIP</b> bài nộp cả lớp (từ Moodle / Google Classroom), chấm tự động hàng loạt,
-            xếp hạng rủi ro và <b>Xuất Bảng Điểm Excel (.XLSX / .CSV)</b> được bảo vệ bằng phân quyền <b>RBAC (Teacher Only)</b>.
+            <b>Sinh viên</b> nhập mã lớp (VD: <code>VT-23D5</code>) để tự nộp bài tập trực tiếp (<code>.DOCX</code>, <code>.PDF</code>, <code>.TXT</code>), theo dõi phiên bản <code>v1 → v2</code> và nhận lời phê từ Giảng viên.<br>
+            <b>Giảng viên</b> tạo lớp, mở thư mục đợt nộp bài, rà soát AI tự động, quét trùng lặp chéo, phê duyệt và xuất bảng điểm <b>Excel / ZIP</b>.
           </p>
           <div class="gate-actions">
-            <button type="button" id="btn-gate-teacher-login" class="btn-submit-main">
-              <span>Đăng nhập nhanh Giảng viên mẫu (TS. Hoàng Văn Thầy)</span>
+            <button type="button" id="btn-gate-student-login" class="btn-submit-main">
+              <span>Vào thử vai Sinh viên (Nộp bài vào lớp VT-23D5)</span>
+            </button>
+            <button type="button" id="btn-gate-teacher-login" class="btn-action-pill">
+              <span>Vào thử vai Giảng viên (Quản lý lớp &amp; Chấm bài)</span>
             </button>
             <button type="button" id="btn-gate-open-modal" class="btn-action-pill">
-              <span>Mở hộp thoại Đăng nhập</span>
+              <span>Đăng nhập / Đăng ký</span>
             </button>
           </div>
         </div>
 
-        <!-- Classroom Workspace (Chỉ hiển thị khi đã đăng nhập vai trò Giảng viên) -->
-        <div id="classroom-workspace" class="hidden">
+        <!-- Logged-in Classroom Container -->
+        <div id="classroom-auth-shell" class="hidden">
+
+          <!-- Teacher Mode Switcher (Hidden for Students) -->
+          <div id="classroom-mode-bar" class="drive-mode-bar hidden">
+            <div class="drive-mode-tabs" role="tablist" aria-label="Chế độ làm việc lớp học">
+              <button type="button" id="btn-mode-drive" class="drive-mode-tab active" data-classroom-mode="drive" role="tab" aria-selected="true">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                <span>Lớp Học &amp; Thu Bài Trực Tuyến</span>
+              </button>
+              <button type="button" id="btn-mode-zip" class="drive-mode-tab" data-classroom-mode="zip" role="tab" aria-selected="false">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Chấm Nhanh Tệp .ZIP (Từ LMS)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ============================================================ -->
+          <!-- PANEL A: CLASSROOM & SUBMISSION DRIVE (STUDENT & TEACHER)    -->
+          <!-- ============================================================ -->
+          <div id="classroom-drive-hub" class="drive-hub">
+
+            <!-- LEVEL 1: COURSES LIST -->
+            <div id="drive-view-courses" class="drive-view">
+              <div class="classroom-card drive-hero-card">
+                <div class="drive-hero-head">
+                  <div>
+                    <h3 id="drive-courses-heading">Danh Sách Lớp Học Phần</h3>
+                    <p id="drive-courses-sub">Chọn một lớp để mở thư mục các đợt nộp bài và theo dõi tiến độ kiểm định AI.</p>
+                  </div>
+                  <div class="drive-hero-actions">
+                    <!-- Student Join Bar -->
+                    <form id="drive-join-form" class="drive-join-form hidden" autocomplete="off">
+                      <input type="text" id="drive-join-code-input" class="auth-input drive-join-input" placeholder="Nhập mã mời lớp (VD: VT-23D5)" maxlength="24" required>
+                      <button type="submit" id="btn-drive-join-submit" class="btn-submit-main drive-btn-compact">
+                        <span>Tham gia lớp</span>
+                      </button>
+                    </form>
+                    <!-- Teacher Create Course Button -->
+                    <button type="button" id="btn-drive-open-create-course" class="btn-submit-main drive-btn-compact hidden">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      <span>Tạo lớp học mới</span>
+                    </button>
+                    <button type="button" id="btn-drive-refresh-courses" class="btn-action-pill" title="Làm mới danh sách lớp">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                      <span>Làm mới</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="drive-courses-state" class="drive-state-box hidden"></div>
+                <div id="drive-courses-grid" class="drive-courses-grid"></div>
+              </div>
+            </div>
+
+            <!-- LEVEL 2: COURSE DETAIL (ASSIGNMENT FOLDERS) -->
+            <div id="drive-view-course-detail" class="drive-view hidden">
+              <div class="drive-breadcrumb-row">
+                <button type="button" id="btn-drive-back-courses" class="btn-action-pill drive-back-btn">
+                  <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                  <span>Tất cả lớp học</span>
+                </button>
+                <span class="drive-crumb-sep">/</span>
+                <span id="drive-crumb-course-name" class="drive-crumb-current">Lớp học</span>
+              </div>
+
+              <div class="classroom-card">
+                <div class="drive-course-banner">
+                  <div>
+                    <div class="drive-course-meta-pills">
+                      <span id="drive-cd-code" class="drive-code-pill">23DTHD5</span>
+                      <span id="drive-cd-semester" class="drive-meta-pill">HK1 2026-2027</span>
+                      <span id="drive-cd-students-count" class="drive-meta-pill">0 sinh viên</span>
+                    </div>
+                    <h3 id="drive-cd-title" class="drive-section-title">Tên lớp học phần</h3>
+                    <p id="drive-cd-desc" class="drive-section-desc"></p>
+                  </div>
+                  <div class="drive-course-banner-actions">
+                    <div id="drive-cd-join-box" class="drive-join-code-box hidden">
+                      <span class="drive-join-label">Mã mời vào lớp</span>
+                      <div class="drive-join-value-row">
+                        <code id="drive-cd-join-code">VT-23D5</code>
+                        <button type="button" id="btn-drive-copy-join-code" class="table-btn" title="Sao chép mã mời">Sao chép</button>
+                      </div>
+                    </div>
+                    <div class="drive-banner-btn-group">
+                      <button type="button" id="btn-drive-open-create-assignment" class="btn-submit-main drive-btn-compact hidden">
+                        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        <span>Tạo đợt nộp bài</span>
+                      </button>
+                      <button type="button" id="btn-drive-delete-course" class="btn-action-pill text-danger hidden" title="Xóa lớp học phần này">
+                        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                        <span>Xóa lớp</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="drive-subhead">
+                  <h4>Thư Mục Các Đợt Nộp Bài</h4>
+                </div>
+                <div id="drive-assignments-list" class="drive-assignments-list"></div>
+              </div>
+
+              <!-- Enrolled Students Card (Teacher only) -->
+              <div id="drive-roster-card" class="classroom-card hidden">
+                <div class="drive-subhead" style="margin-top:0;">
+                  <h4 id="drive-roster-title">Danh Sách Sinh Viên Trong Lớp (0)</h4>
+                </div>
+                <div class="table-wrapper">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>STT</th>
+                        <th>MSSV</th>
+                        <th>Họ Tên Sinh Viên</th>
+                        <th>Email</th>
+                        <th>Lớp</th>
+                        <th>Ngày Tham Gia</th>
+                      </tr>
+                    </thead>
+                    <tbody id="drive-roster-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- LEVEL 3: ASSIGNMENT DETAIL (STUDENT SUBMITTER / TEACHER GRADER) -->
+            <div id="drive-view-assignment-detail" class="drive-view hidden">
+              <div class="drive-breadcrumb-row">
+                <button type="button" id="btn-drive-back-courses-2" class="btn-action-pill drive-back-btn">
+                  <span>Lớp học</span>
+                </button>
+                <span class="drive-crumb-sep">/</span>
+                <button type="button" id="btn-drive-back-course-detail" class="btn-action-pill drive-back-btn">
+                  <span id="drive-crumb-parent-course">23DTHD5</span>
+                </button>
+                <span class="drive-crumb-sep">/</span>
+                <span id="drive-crumb-assign-title" class="drive-crumb-current">Đợt bài tập</span>
+              </div>
+
+              <!-- Assignment Header Card -->
+              <div class="classroom-card">
+                <div class="drive-assign-header">
+                  <div>
+                    <div class="drive-course-meta-pills">
+                      <span id="drive-ad-status-pill" class="drive-status-pill status-open">Đang mở nộp</span>
+                      <span id="drive-ad-due-pill" class="drive-meta-pill">Hạn nộp: --</span>
+                      <span id="drive-ad-preset-pill" class="drive-meta-pill">Ngưỡng: 50%</span>
+                    </div>
+                    <h3 id="drive-ad-title" class="drive-section-title">Tên đợt bài tập</h3>
+                    <p id="drive-ad-instructions" class="drive-section-desc"></p>
+                  </div>
+                  <!-- Teacher Assignment Controls -->
+                  <div id="drive-ad-teacher-actions" class="drive-assign-actions hidden">
+                    <button type="button" id="btn-drive-toggle-status" class="btn-action-pill">Đóng đợt nộp</button>
+                    <button type="button" id="btn-drive-toggle-see-ai" class="btn-action-pill">Ẩn % AI với SV</button>
+                    <button type="button" id="btn-drive-export-xlsx" class="btn-export-excel">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                      <span>Xuất Excel (.XLSX)</span>
+                    </button>
+                    <button type="button" id="btn-drive-export-zip" class="btn-action-pill">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                      <span>Tải tất cả bài gốc (.ZIP)</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Academic Reference Disclaimer (Always shown on Assignment Detail) -->
+                <div class="reference-disclaimer-banner" role="note" style="margin-top:14px;">
+                  <div class="reference-disclaimer-icon" aria-hidden="true">
+                    <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  </div>
+                  <div class="reference-disclaimer-body">
+                    <strong>Lưu ý học thuật — Kết quả kiểm định AI chỉ mang tính tham khảo</strong>
+                    <p>Điểm xác suất AI và mức rủi ro chỉ hỗ trợ sinh viên tự rà soát và giúp giảng viên sàng lọc nhanh, không phải căn cứ duy nhất để chấm điểm hay đánh giá toàn bộ bài làm.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STUDENT SUBMISSION PANEL -->
+              <div id="drive-student-assign-panel" class="hidden">
+                <!-- Latest Submission Status & Teacher Feedback -->
+                <div id="drive-student-latest-card" class="classroom-card hidden">
+                  <div class="drive-subhead" style="margin-top:0;">
+                    <h4>Bài Nộp Mới Nhất &amp; Phản Hồi Của Giảng Viên</h4>
+                    <span id="drive-sv-latest-badge" class="review-status-pill">Chờ duyệt</span>
+                  </div>
+                  <div id="drive-sv-latest-body"></div>
+                </div>
+
+                <!-- Submit / Resubmit Drop Zone Card -->
+                <div id="drive-student-submit-card" class="classroom-card">
+                  <div class="drive-subhead" style="margin-top:0;">
+                    <h4 id="drive-sv-submit-heading">Nộp Bài Vào Thư Mục Đợt Nộp</h4>
+                  </div>
+                  <div id="drive-sv-drop-zone" class="batch-drop-zone">
+                    <input type="file" id="drive-sv-file-input" accept=".docx,.doc,.pdf,.txt,.png,.jpg,.jpeg,.webp,.bmp" class="hidden">
+                    <div class="batch-drop-icon"><svg class="ui-icon" style="width:26px;height:26px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+                    <div id="drive-sv-drop-title" class="batch-drop-title">Kéo thả tệp bài làm hoặc nhấp để chọn tệp từ máy</div>
+                    <div class="batch-drop-sub">Hỗ trợ .DOCX, .DOC, .PDF (cả Scan OCR), .TXT, Ảnh (.PNG/.JPG) • Tối đa 15 MB • Tự động lưu tệp gốc &amp; rà soát AI</div>
+                  </div>
+                  <div id="drive-sv-file-chip" class="drive-selected-file hidden"></div>
+
+                  <details class="drive-paste-fallback">
+                    <summary>Hoặc dán trực tiếp nội dung văn bản (nếu không nộp tệp)</summary>
+                    <textarea id="drive-sv-text-input" class="auth-input drive-textarea" rows="5" placeholder="Dán toàn bộ nội dung bài làm của bạn vào đây (tối thiểu 30 ký tự)..."></textarea>
+                  </details>
+
+                  <div class="batch-submit-bar" style="margin-top:14px;">
+                    <button type="button" id="btn-drive-sv-submit" class="btn-submit-main">
+                      <span id="drive-sv-submit-btn-text" class="btn-text">Nộp Bài Vào Lớp</span>
+                      <div id="drive-sv-submit-spinner" class="spinner hidden"></div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Student Version History -->
+                <div id="drive-student-versions-card" class="classroom-card hidden">
+                  <div class="drive-subhead" style="margin-top:0;">
+                    <h4>Lịch Sử Các Phiên Bản Đã Nộp</h4>
+                  </div>
+                  <div id="drive-sv-versions-list" class="drive-versions-list"></div>
+                </div>
+              </div>
+
+              <!-- TEACHER GRADING PANEL -->
+              <div id="drive-teacher-assign-panel" class="hidden">
+                <div class="classroom-card">
+                  <!-- 6 KPI Boxes -->
+                  <div class="batch-kpi-row">
+                    <div class="batch-kpi-box">
+                      <span class="batch-kpi-label">Đã nộp / Sĩ số</span>
+                      <strong id="dkpi-progress">0/0</strong>
+                    </div>
+                    <div class="batch-kpi-box kpi-high">
+                      <span class="batch-kpi-label"><span class="ui-dot ui-dot-red"></span>Nguy cơ cao</span>
+                      <strong id="dkpi-high">0</strong>
+                    </div>
+                    <div class="batch-kpi-box kpi-mod">
+                      <span class="batch-kpi-label"><span class="ui-dot ui-dot-amber"></span>Cần xem xét</span>
+                      <strong id="dkpi-mod">0</strong>
+                    </div>
+                    <div class="batch-kpi-box kpi-safe">
+                      <span class="batch-kpi-label"><span class="ui-dot ui-dot-green"></span>An toàn</span>
+                      <strong id="dkpi-safe">0</strong>
+                    </div>
+                    <div class="batch-kpi-box kpi-bypass">
+                      <span class="batch-kpi-label">Ký tự bất thường</span>
+                      <strong id="dkpi-bypass">0</strong>
+                    </div>
+                    <div class="batch-kpi-box kpi-sim">
+                      <span class="batch-kpi-label">Trùng lặp chéo</span>
+                      <strong id="dkpi-sim">0</strong>
+                    </div>
+                  </div>
+
+                  <!-- Cross-student Similarity Card -->
+                  <div id="drive-sim-card" class="batch-similarity-card hidden">
+                    <div class="batch-similarity-head">
+                      <div>
+                        <h4>Cảnh báo Trùng lặp Chéo giữa các bài nộp (&ge; 75%)</h4>
+                        <p>Phát hiện các cặp sinh viên có cấu trúc &amp; từ vựng tương đồng bất thường trong đợt bài này.</p>
+                      </div>
+                      <span id="drive-sim-count" class="review-status-pill status-interview">0 cặp</span>
+                    </div>
+                    <div id="drive-sim-list" class="batch-similarity-list"></div>
+                  </div>
+
+                  <!-- Submissions Table -->
+                  <div class="drive-subhead">
+                    <h4>Danh Sách Bài Nộp Của Sinh Viên</h4>
+                    <button type="button" id="btn-drive-refresh-assign" class="btn-action-pill">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                      <span>Làm mới</span>
+                    </button>
+                  </div>
+                  <div class="table-wrapper">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>MSSV &amp; Sinh Viên</th>
+                          <th>Tệp Gốc &amp; Phiên Bản</th>
+                          <th>Xác Suất AI</th>
+                          <th>Trạng Thái &amp; Điểm</th>
+                          <th style="text-align:right;">Thao Tác</th>
+                        </tr>
+                      </thead>
+                      <tbody id="drive-submissions-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Not Submitted Students Card -->
+                <div id="drive-not-submitted-card" class="classroom-card hidden">
+                  <div class="drive-subhead" style="margin-top:0;">
+                    <h4 id="drive-not-submitted-title">Sinh Viên Chưa Nộp Bài (0)</h4>
+                  </div>
+                  <div class="table-wrapper">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>STT</th>
+                          <th>MSSV</th>
+                          <th>Họ Tên</th>
+                          <th>Email</th>
+                          <th>Lớp</th>
+                        </tr>
+                      </thead>
+                      <tbody id="drive-not-submitted-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ============================================================ -->
+          <!-- PANEL B: LEGACY LMS .ZIP BATCH GRADER (TEACHER ONLY — INTACT)-->
+          <!-- ============================================================ -->
+          <div id="classroom-workspace" class="hidden">
 
           <!-- Card 1: Upload ZIP / Multi-file -->
           <div class="classroom-card">
@@ -1230,7 +1554,8 @@
             </div>
           </div>
 
-        </div>
+          </div> <!-- /#classroom-workspace -->
+        </div> <!-- /#classroom-auth-shell -->
       </div>
     </section>
 
@@ -1985,11 +2310,141 @@
     </div>
   </div>
 
+  <!-- ==================================================================== -->
+  <!-- CLASSROOM DRIVE MODALS (CREATE COURSE, ASSIGNMENT, REVIEW, V1->V2)   -->
+  <!-- ==================================================================== -->
+  <div id="drive-course-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Tạo lớp học phần mới">
+    <div class="auth-modal-card drive-modal-card">
+      <div class="auth-modal-header">
+        <h3>Tạo Lớp Học Phần Mới</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-course-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="drive-create-course-form" class="drive-modal-form">
+        <div class="batch-form-grid">
+          <div class="batch-field">
+            <label for="drive-input-course-code">Mã lớp học phần *</label>
+            <input type="text" id="drive-input-course-code" class="auth-input" placeholder="VD: 23DTHD5" maxlength="60" required>
+          </div>
+          <div class="batch-field">
+            <label for="drive-input-course-sem">Học kỳ</label>
+            <input type="text" id="drive-input-course-sem" class="auth-input" value="HK1 2026-2027" maxlength="60">
+          </div>
+        </div>
+        <div class="batch-field">
+          <label for="drive-input-course-name">Tên môn học / lớp học phần *</label>
+          <input type="text" id="drive-input-course-name" class="auth-input" placeholder="VD: Công nghệ Phần mềm & AI Ứng dụng" maxlength="255" required>
+        </div>
+        <div class="batch-field">
+          <label for="drive-input-course-desc">Mô tả ngắn (tùy chọn)</label>
+          <textarea id="drive-input-course-desc" class="auth-input drive-textarea" rows="3" placeholder="Quy định nộp bài, chuẩn trích dẫn của lớp..."></textarea>
+        </div>
+        <div class="drive-modal-footer">
+          <button type="button" class="btn-action-pill" data-close-drive-modal="drive-course-modal">Hủy</button>
+          <button type="submit" id="btn-drive-submit-course" class="btn-submit-main drive-btn-compact">Tạo lớp &amp; Sinh mã mời</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="drive-assignment-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Tạo đợt nộp bài mới">
+    <div class="auth-modal-card drive-modal-card">
+      <div class="auth-modal-header">
+        <h3>Mở Thư Mục Đợt Nộp Bài Mới</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-assignment-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="drive-create-assignment-form" class="drive-modal-form">
+        <div class="batch-field">
+          <label for="drive-input-assign-title">Tên đợt bài tập / tiểu luận *</label>
+          <input type="text" id="drive-input-assign-title" class="auth-input" placeholder="VD: Tiểu luận Giữa kỳ — Chương 1 & 2" maxlength="255" required>
+        </div>
+        <div class="batch-field">
+          <label for="drive-input-assign-inst">Hướng dẫn yêu cầu nộp bài</label>
+          <textarea id="drive-input-assign-inst" class="auth-input drive-textarea" rows="3" placeholder="Định dạng yêu cầu, số từ tối thiểu, quy định tham khảo..."></textarea>
+        </div>
+        <div class="batch-form-grid">
+          <div class="batch-field">
+            <label for="drive-input-assign-due">Hạn nộp bài</label>
+            <input type="datetime-local" id="drive-input-assign-due" class="auth-input">
+          </div>
+          <div class="batch-field">
+            <label for="drive-input-assign-preset">Chế độ ngưỡng kiểm định</label>
+            <select id="drive-input-assign-preset" class="auth-input">
+              <option value="strict">Khóa luận / Nghiên cứu (30%)</option>
+              <option value="balanced" selected>Tiểu luận môn học (50%)</option>
+              <option value="lenient">Bài tập tham khảo (70%)</option>
+            </select>
+          </div>
+        </div>
+        <div class="drive-check-grid">
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-input-assign-see-ai" checked><span>Cho sinh viên xem điểm % AI sau khi nộp</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-input-assign-resubmit" checked><span>Cho phép nộp lại bản chỉnh sửa (v2, v3...)</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-input-assign-quotes"><span>Bỏ trích dẫn trong ngoặc kép</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-input-assign-refs" checked><span>Bỏ mục Tài liệu tham khảo</span></label>
+        </div>
+        <div class="drive-modal-footer">
+          <button type="button" class="btn-action-pill" data-close-drive-modal="drive-assignment-modal">Hủy</button>
+          <button type="submit" id="btn-drive-submit-assignment" class="btn-submit-main drive-btn-compact">Tạo đợt nộp bài</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="drive-review-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Phê duyệt và ghi lời phê bài nộp">
+    <div class="auth-modal-card drive-modal-card">
+      <div class="auth-modal-header">
+        <h3 id="drive-review-modal-title">Phê Duyệt Bài Nộp</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-review-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="drive-review-form" class="drive-modal-form">
+        <input type="hidden" id="drive-review-sub-id">
+        <div id="drive-review-student-meta" class="drive-review-meta"></div>
+        <div class="batch-form-grid">
+          <div class="batch-field">
+            <label for="drive-review-status">Trạng thái duyệt</label>
+            <select id="drive-review-status" class="auth-input">
+              <option value="approved">Đạt yêu cầu (Approved)</option>
+              <option value="revise">Cần chỉnh sửa &amp; nộp lại (Revise)</option>
+              <option value="interview">Mời trao đổi / Vấn đáp (Interview)</option>
+              <option value="submitted">Chờ duyệt</option>
+            </select>
+          </div>
+          <div class="batch-field">
+            <label for="drive-review-grade">Điểm tham khảo (tùy chọn)</label>
+            <input type="text" id="drive-review-grade" class="auth-input" placeholder="VD: 8.5 / 10" maxlength="30">
+          </div>
+        </div>
+        <div class="batch-field">
+          <label for="drive-review-feedback">Lời phê gửi Sinh viên (tự đồng bộ vào Biên bản PDF QR)</label>
+          <textarea id="drive-review-feedback" class="auth-input drive-textarea" rows="4" placeholder="Nhận xét chi tiết, yêu cầu chỉnh sửa hoặc ghi nhận điểm mạnh của bài làm..."></textarea>
+        </div>
+        <div class="drive-quick-chips" id="drive-review-quick-chips">
+          <button type="button" class="preset-pill-btn" data-quick-fb="Bài viết tự nhiên, lập luận rõ ràng và có dẫn chứng thực tế. Đạt yêu cầu.">Mẫu: Đạt yêu cầu</button>
+          <button type="button" class="preset-pill-btn" data-quick-fb="Một số đoạn có cấu trúc giống văn mẫu AI. Em hãy viết lại bằng diễn đạt cá nhân, bổ sung ví dụ thực nghiệm rồi nộp lại bản v2.">Mẫu: Yêu cầu sửa v2</button>
+          <button type="button" class="preset-pill-btn" data-quick-fb="Mời em trao đổi trực tiếp 5 phút về cách triển khai và nguồn tài liệu của bài viết (kết quả AI chỉ mang tính tham khảo).">Mẫu: Mời trao đổi</button>
+        </div>
+        <div class="drive-modal-footer">
+          <button type="button" class="btn-action-pill" data-close-drive-modal="drive-review-modal">Hủy</button>
+          <button type="submit" id="btn-drive-submit-review" class="btn-submit-main drive-btn-compact">Lưu phê duyệt &amp; Đồng bộ PDF</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="drive-diff-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Đối chiếu phiên bản bài nộp">
+    <div class="auth-modal-card drive-modal-card drive-modal-wide">
+      <div class="auth-modal-header">
+        <h3 id="drive-diff-modal-title">So Sánh Thay Đổi Phiên Bản (v1 → v2)</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-diff-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <div id="drive-diff-modal-body" class="drive-diff-body"></div>
+    </div>
+  </div>
+
   <!-- Clean Minimalist Footer -->
   <footer class="footer">
     <div class="footer-inner">
       <span>Đồ án Chuyên ngành Kỹ thuật Phần mềm (Chủ đề 6) • Lõi AI Ensemble PLMs</span>
-      <span>VeriText AI • Hỗ trợ Chrome Extension, Web Dashboard & RESTful API</span>
+      <span>VeriText AI • Hỗ trợ Chrome Extension, Web Dashboard &amp; RESTful API</span>
     </div>
   </footer>
 
@@ -1997,6 +2452,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.39"></script>
+  <script src="/static/app.js?v=3.40"></script>
 </body>
 </html>
