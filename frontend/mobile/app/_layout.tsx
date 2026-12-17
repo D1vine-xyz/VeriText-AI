@@ -96,6 +96,8 @@ function RootNavigator() {
         <Stack.Screen name="scan/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="compare" options={{ headerShown: false }} />
         <Stack.Screen name="classroom/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="courses" options={{ headerShown: false }} />
+        <Stack.Screen name="assignment/[id]" options={{ headerShown: false }} />
       </Stack>
     </View>
   );

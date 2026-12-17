@@ -355,6 +355,41 @@ export default function HistoryTabScreen() {
         </View>
       </View>
 
+      {/* Classroom & Submission Drive Quick Banner (Student & Teacher) */}
+      <Pressable
+        onPress={() => router.push("/courses" as Href)}
+        style={({ pressed }) => [
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: 13,
+            borderRadius: RADIUS.lg,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.card,
+            marginBottom: SPACING.sm,
+            opacity: pressed ? 0.85 : 1,
+            gap: 10,
+          },
+        ]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+          <GraduationCap size={20} color={theme.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: theme.text }}>
+              Lớp Học & Nộp Bài Trực Tuyến
+            </Text>
+            <Text style={{ fontSize: 12, color: theme.textSub, marginTop: 2 }}>
+              {teacherMode
+                ? "Xem tiến độ nộp bài, trùng lặp chéo & duyệt nhanh từng lớp"
+                : "Nhập mã lớp (VT-23D5), nộp tệp bài tập & xem lời phê GV"}
+            </Text>
+          </View>
+        </View>
+        <ChevronRight size={17} color={theme.textMuted} />
+      </Pressable>
+
       {/* 2x2 KPI Grid */}
       <View style={styles.kpiGrid}>
         <View style={styles.kpiRow}>
