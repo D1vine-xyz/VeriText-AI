@@ -8,6 +8,7 @@ import {
   Cpu,
   FileText,
   GraduationCap,
+  Info,
   Lock,
   ShieldCheck,
   SlidersHorizontal,
@@ -273,6 +274,29 @@ export function ScanResultView({ data }: ScanResultViewProps) {
           </View>
         ) : null}
       </Card>
+
+      {/* 1B. LƯU Ý HỌC THUẬT — CHỈ MANG TÍNH THAM KHẢO */}
+      <View
+        style={[
+          styles.disclaimerBox,
+          {
+            backgroundColor: theme.warningBg,
+            borderColor: theme.warningBorder,
+          },
+        ]}
+      >
+        <Info size={16} color={theme.warning} style={styles.disclaimerIcon} />
+        <View style={styles.flex1}>
+          <Text style={[styles.disclaimerTitle, { color: theme.warning }]}>
+            Lưu ý học thuật — Chỉ mang tính tham khảo
+          </Text>
+          <Text style={[styles.disclaimerBody, { color: theme.textSub }]}>
+            Kết quả phân tích chỉ hỗ trợ sàng lọc ban đầu. Không nên chỉ dựa vào
+            tỷ lệ % AI này để đánh giá hay kết luận toàn bộ bài làm của sinh
+            viên; hãy kết hợp đọc ngữ cảnh từng câu và trao đổi trực tiếp.
+          </Text>
+        </View>
+      </View>
 
       {/* 2. CẢNH BÁO ANTI-BYPASS */}
       {bypass?.has_bypass_warning ? (
@@ -1208,5 +1232,26 @@ const styles = StyleSheet.create({
   guestDemoRow: {
     flexDirection: "row",
     gap: 8,
+  },
+  disclaimerBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  disclaimerIcon: {
+    marginTop: 2,
+  },
+  disclaimerTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  disclaimerBody: {
+    fontSize: 12.2,
+    lineHeight: 18,
   },
 });

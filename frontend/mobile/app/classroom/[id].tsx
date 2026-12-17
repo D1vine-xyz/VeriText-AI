@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   ChevronRight,
   GitCompareArrows,
+  Info,
   Lock,
   ShieldAlert,
   Users,
@@ -369,6 +370,29 @@ export default function ClassroomBatchDetailScreen() {
           </View>
         </View>
       </Card>
+
+      {/* Lưu ý học thuật cho kết quả chấm lớp */}
+      <View
+        style={[
+          styles.disclaimerBox,
+          {
+            backgroundColor: theme.warningBg,
+            borderColor: theme.warningBorder,
+          },
+        ]}
+      >
+        <Info size={16} color={theme.warning} style={styles.disclaimerIcon} />
+        <View style={styles.flex1}>
+          <Text style={[styles.disclaimerTitle, { color: theme.warning }]}>
+            Lưu ý học thuật — Kết quả chấm lớp chỉ mang tính tham khảo
+          </Text>
+          <Text style={[styles.disclaimerBody, { color: theme.textSub }]}>
+            Bảng xếp hạng rủi ro AI chỉ hỗ trợ giảng viên sàng lọc ban đầu,
+            không nên dựa vào chỉ số này để đánh giá toàn bộ bài của sinh viên;
+            hãy kiểm tra chi tiết từng câu và trao đổi trực tiếp khi cần.
+          </Text>
+        </View>
+      </View>
 
       {/* Cross-Student Similarity Warning (>= 75%) */}
       {simPairs.length > 0 ? (
@@ -822,5 +846,26 @@ const styles = StyleSheet.create({
   subMetaLine: {
     fontSize: 12,
     fontWeight: "500",
+  },
+  disclaimerBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  disclaimerIcon: {
+    marginTop: 2,
+  },
+  disclaimerTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    marginBottom: 2,
+  },
+  disclaimerBody: {
+    fontSize: 12.2,
+    lineHeight: 18,
   },
 });
