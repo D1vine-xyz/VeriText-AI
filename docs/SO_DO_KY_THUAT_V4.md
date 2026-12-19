@@ -1,6 +1,6 @@
 # Hệ Thống Sơ Đồ Kỹ Thuật Từ Codebase Thực Tế — VeriText AI v4
 
-> Trích xuất trực tiếp từ mã nguồn thực tế của hệ thống: `backend/database.py`, `backend/api.py`, `backend/auth.py`, `backend/inference.py`, `backend/hybrid_runtime.py`, `backend/vi_blend.py`, `backend/text_forensics.py`, `backend/ocr_engine.py`, `backend/batch_processor.py`, `backend/pdf_report.py` và 4 tầng giao diện trong `frontend/`. Tất cả sơ đồ đều tuân thủ chuẩn cú pháp Mermaid để nhúng trực tiếp vào báo cáo, slide hoặc GitHub.
+> Trích xuất trực tiếp từ mã nguồn thực tế của hệ thống: `backend/database.py`, `backend/classroom_db.py`, `backend/storage_manager.py`, `backend/api.py`, `backend/auth.py`, `backend/inference.py`, `backend/hybrid_runtime.py`, `backend/vi_blend.py`, `backend/text_forensics.py`, `backend/ocr_engine.py`, `backend/batch_processor.py`, `backend/pdf_report.py` và 4 tầng giao diện trong `frontend/`. Tất cả sơ đồ đều tuân thủ chuẩn cú pháp Mermaid để nhúng trực tiếp vào báo cáo, slide hoặc GitHub.
 
 ---
 
@@ -9,26 +9,27 @@
 ```mermaid
 flowchart TB
     subgraph ClientLayer["Tầng Giao Diện Đa Nền Tảng (4 Thin Clients)"]
-        SC["Trang Showcase Editorial (/)\nReact + Vite + GSAP + Three.js"]
-        WEB["Web Workspace SPA (/workspace)\nHTML5 + CSS3 + Vanilla JS"]
+        SC["Trang Showcase Editorial (/)\nReact 19 + Vite + Tailwind v4 + GSAP + Lenis"]
+        WEB["Web Workspace SPA (/workspace)\nHTML5 + CSS3 + Vanilla JS (Classroom Drive + Badge)"]
         EXT["Chrome Extension v3.2\nManifest V3 + Service Worker Relay"]
-        MOB["Mobile App Android / iOS\nReact Native + Expo SDK 58 (TS)"]
+        MOB["Mobile App Android / iOS\nReact Native + Expo SDK 58 (TS · 5 Tab)"]
     end
 
     subgraph ApiLayer["Tầng API Gateway & Bảo Mật (FastAPI — backend/api.py)"]
-        AUTH["Xác Thực & Phân Quyền (backend/auth.py)\nJWT Bearer + Bcrypt + Google OAuth 2.0\nRBAC (Khách / Sinh viên / Giảng viên) + Chặn tự nâng quyền 403"]
-        ROUTER["35+ REST API Endpoints\n/detect, /detect/upload, /compare, /history\n/classroom/batch-scan, /report/pdf, /verify"]
+        AUTH["Xác Thực & Phân Quyền (backend/auth.py)\nJWT Bearer + Bcrypt + OTP HMAC-SHA256 + Google OAuth 2.0\nRBAC (Khách / Sinh viên / Giảng viên) + Chống rò rỉ ẩn AI"]
+        ROUTER["53 REST API Routes (52 Handlers)\n/detect*, /compare, /history*, /courses*, /assignments*,\n/submissions*, /notifications/summary, /report/pdf, /verify"]
     end
 
     subgraph CoreLayer["Tầng Nghiệp Vụ & Lõi AI Song Ngữ v4"]
         FOR["Pháp Y Văn Bản (backend/text_forensics.py)\nAnti-Bypass (Zero-Width / Homoglyph)\nLọc trích dẫn, XAI Burstiness/MATTR, Compare"]
         OCR["OCR Ngoại Tuyến (backend/ocr_engine.py)\nEasyOCR CPU (<= 4GB VRAM) + PyMuPDF"]
         AI["Hybrid AI Runtime v4 (backend/hybrid_runtime.py)\n6 PLM + 2 Causal LM Zero-Shot\nSwap CPU <-> GPU FP16 dưới khóa _DEVICE_LOCK\nĐỉnh VRAM RTX 3050: 1,80 GB"]
-        BATCH["Chấm Lớp & Xuất Báo Cáo\nbatch_processor.py (.ZIP -> Excel + Similarity)\npdf_report.py (Biên bản PDF + QR HMAC-SHA256)"]
+        BATCH["Classroom Drive & Chấm Lớp\nclassroom_db.py + storage_manager.py (v1->v2, Import .ZIP)\nbatch_processor.py (Excel 3-4 sheet + Similarity >= 75%)\npdf_report.py (Biên bản PDF + QR HMAC-SHA256)"]
     end
 
     subgraph StorageLayer["Tầng Lưu Trữ & Trọng Số"]
-        SQL[("Microsoft SQL Server 2022\nCSDL: VeriTextAI\n4 bảng: users, detection_history,\nclassroom_batches, password_reset_otps")]
+        SQL[("Microsoft SQL Server 2022\nCSDL: VeriTextAI (8 bảng chuẩn hóa)\nusers, detection_history, classroom_batches, password_reset_otps,\ncourses, course_enrollments, assignments, assignment_submissions")]
+        DISK[("Hybrid File Storage\nbackend/storage/submissions/\nLưu tệp bài nộp gốc + SHA-256")]
         CKPT[("Kho Trọng Số Sản Xuất v4\nbackend/output/ (27 artifacts)\nKhóa toàn vẹn SHA-256")]
     end
 
@@ -48,6 +49,7 @@ flowchart TB
     BATCH --> FOR
     BATCH --> AI
     BATCH --> SQL
+    BATCH --> DISK
     ROUTER --> SQL
 ```
 
@@ -85,7 +87,15 @@ erDiagram
     users ||--o{ detection_history : "sở hữu (ON DELETE SET NULL)"
     users ||--o{ classroom_batches : "tạo lô chấm (teacher_id, CASCADE)"
     users ||--o{ password_reset_otps : "nhận mã OTP (CASCADE)"
+    users ||--o{ courses : "phụ trách (teacher_id)"
+    users ||--o{ course_enrollments : "ghi danh (student_id)"
+    users ||--o{ assignments : "mở đợt nộp (teacher_id)"
+    users ||--o{ assignment_submissions : "nộp bài (student_id)"
     classroom_batches ||--o{ detection_history : "gắn lô bài (batch_id)"
+    courses ||--o{ course_enrollments : "gồm thành viên (CASCADE)"
+    courses ||--o{ assignments : "chứa đợt bài (CASCADE)"
+    assignments ||--o{ assignment_submissions : "thu bài nộp (CASCADE)"
+    detection_history ||--o{ assignment_submissions : "kết quả AI (scan_id, SET NULL)"
 
     users {
         INT id PK "IDENTITY(1,1)"
@@ -163,11 +173,69 @@ erDiagram
         INT id PK "IDENTITY(1,1)"
         INT user_id FK "NOT NULL -> users(id)"
         NVARCHAR email "NOT NULL (255)"
-        NVARCHAR otp_hash "SHA-256 hex (64)"
+        NVARCHAR otp_hash "HMAC-SHA256 hex (64)"
         INT attempts "DEFAULT 0"
         BIT is_used "DEFAULT 0"
         DATETIME2 expires_at "NOT NULL"
         DATETIME2 created_at "DEFAULT GETDATE()"
+    }
+
+    courses {
+        INT id PK "IDENTITY(1,1)"
+        INT teacher_id FK "NOT NULL -> users(id)"
+        NVARCHAR course_code "NOT NULL (60)"
+        NVARCHAR course_name "NOT NULL (255)"
+        NVARCHAR semester "NVARCHAR(60)"
+        NVARCHAR join_code UK "UNIQUE (20)"
+        NVARCHAR description "NVARCHAR(MAX)"
+        BIT is_archived "DEFAULT 0"
+        DATETIME2 created_at "DEFAULT GETDATE()"
+    }
+
+    course_enrollments {
+        INT id PK "IDENTITY(1,1)"
+        INT course_id FK "NOT NULL -> courses(id) CASCADE"
+        INT student_id FK "NOT NULL -> users(id)"
+        DATETIME2 enrolled_at "DEFAULT GETDATE()"
+    }
+
+    assignments {
+        INT id PK "IDENTITY(1,1)"
+        INT course_id FK "NOT NULL -> courses(id) CASCADE"
+        INT teacher_id FK "NOT NULL -> users(id)"
+        NVARCHAR title "NOT NULL (255)"
+        NVARCHAR instructions "NVARCHAR(MAX)"
+        DATETIME2 due_at "DATETIME2 NULL"
+        FLOAT threshold "DEFAULT 0.5"
+        NVARCHAR strictness_preset "strict|balanced|lenient"
+        BIT filter_quotes "DEFAULT 0"
+        BIT filter_references "DEFAULT 1"
+        BIT allow_student_see_ai "DEFAULT 1"
+        BIT allow_resubmit "DEFAULT 1"
+        NVARCHAR similarity_report "JSON trùng lặp chéo"
+        NVARCHAR status "open | closed"
+        DATETIME2 created_at "DEFAULT GETDATE()"
+    }
+
+    assignment_submissions {
+        INT id PK "IDENTITY(1,1)"
+        INT assignment_id FK "NOT NULL -> assignments(id) CASCADE"
+        INT student_id FK "NOT NULL -> users(id)"
+        INT scan_id FK "NULL -> detection_history(id) SET NULL"
+        INT version_number "DEFAULT 1"
+        NVARCHAR original_filename "NOT NULL (255)"
+        NVARCHAR stored_rel_path "NOT NULL (500)"
+        BIGINT file_size_bytes "DEFAULT 0"
+        NVARCHAR file_sha256 "SHA-256 hex (64)"
+        NVARCHAR mime_type "NVARCHAR(120)"
+        BIT is_late "DEFAULT 0"
+        NVARCHAR submission_status "submitted|approved|revise|interview"
+        NVARCHAR teacher_grade "NVARCHAR(30)"
+        NVARCHAR teacher_feedback "NVARCHAR(MAX)"
+        NVARCHAR reviewed_by "NVARCHAR(255)"
+        DATETIME2 reviewed_at "DATETIME2 NULL"
+        BIT is_latest "DEFAULT 1"
+        DATETIME2 submitted_at "DEFAULT GETDATE()"
     }
 ```
 
@@ -226,7 +294,7 @@ sequenceDiagram
         RBAC-->>GV: HTTP 401 / 403 Forbidden
     end
     API->>BP: extract_files_from_uploads()
-    Note over BP: Kiểm tra Zip Slip (_is_safe_zip_member), giới hạn 50 tệp / 100 MB
+    Note over BP: Kiểm tra Zip Slip (_is_safe_zip_member), giới hạn 100 tệp / 100 MB
     BP-->>API: Danh sách tài liệu hợp lệ (DOCX, PDF, TXT, ảnh OCR)
     loop Từng bài nộp của sinh viên
         API->>AI: Anti-Bypass + predict() -> classify_risk_level()
@@ -258,7 +326,7 @@ sequenceDiagram
     DB-->>API: Dữ liệu scan_record đầy đủ
     API->>Auth: compute_audit_code(scan_id, ai_probability, word_count)
     Auth-->>API: Mã xác thực VT-{id}-{HMAC_HEX}
-    API->>PDF: generate_pdf_report(scan_data + QR trỏ tới /api/v1/verify/{code})
+    API->>PDF: generate_pdf_report(scan_data + QR trỏ tới /workspace?verify={code})
     PDF-->>User: Tệp Biên bản Thẩm định PDF (nhúng font Unicode Arial)
 
     Note over User,DB: Sau đó, bất kỳ ai quét mã QR trên bản in hoặc file PDF:
@@ -290,14 +358,14 @@ flowchart LR
     R1 --> G4["Quét mã QR xác thực công khai Biên bản PDF"]
 
     R2 --> S1["Toàn bộ quyền của Khách + Lưu lịch sử cá nhân SQL Server"]
-    R2 --> S2["So sánh 2 phiên bản tài liệu (/api/v1/compare)"]
-    R2 --> S3["Tự kiểm tra bài viết & gợi ý biên tập học thuật"]
-    R2 --> S4["Xuất Biên bản PDF ký số QR & tải lịch sử CSV/Excel"]
-    R2 --> S5["Cấu hình ngưỡng mặc định, từ điển miễn trừ & Mobile App"]
+    R2 --> S2["Tham gia lớp (VT-23D5), nộp bài v1->v2 hoặc nộp thẳng từ Tự kiểm tra"]
+    R2 --> S3["So sánh 2 phiên bản tài liệu (/compare & /diff-previous)"]
+    R2 --> S4["Nhận thông báo Badge lời phê GV, tải bài gốc & Xuất PDF QR"]
+    R2 --> S5["Cấu hình ngưỡng mặc định, từ điển miễn trừ & Mobile App 5 tab"]
 
     R3 --> T1["Toàn bộ quyền của Sinh viên"]
-    R3 --> T2["Chấm hàng loạt lớp học qua tệp .ZIP (tối đa 50 bài/lô)"]
-    R3 --> T3["Phát hiện sao chép chéo giữa sinh viên trong lớp"]
-    R3 --> T4["Xuất bảng điểm lớp học Excel (.XLSX) tô màu rủi ro"]
-    R3 --> T5["Ghi nhận xét, phê duyệt (Đạt / Sửa lại / Mời trao đổi) & Thống kê theo lớp"]
+    R3 --> T2["Tạo lớp học phần, mở đợt nộp & nhập tệp .ZIP (tối đa 100 bài/đợt)"]
+    R3 --> T3["Phát hiện sao chép chéo >= 75% giữa sinh viên trong lớp"]
+    R3 --> T4["Xuất bảng điểm lớp học Excel 4 sheet (.XLSX) & tải .ZIP bài gốc"]
+    R3 --> T5["Phê duyệt đồng bộ 2 chiều (Đạt/Sửa/Trao đổi), ẩn/hiện % AI & Thông báo Badge"]
 ```

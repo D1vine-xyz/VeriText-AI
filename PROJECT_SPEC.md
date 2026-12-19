@@ -46,7 +46,7 @@ erDiagram
     course_enrollments {
         INT id PK "IDENTITY(1,1)"
         INT course_id FK "NOT NULL -> courses(id) CASCADE"
-        INT student_id FK "NOT NULL -> users(id) CASCADE"
+        INT student_id FK "NOT NULL -> users(id)"
         DATETIME2 enrolled_at "DEFAULT GETDATE()"
     }
 
@@ -71,8 +71,8 @@ erDiagram
     assignment_submissions {
         INT id PK "IDENTITY(1,1)"
         INT assignment_id FK "NOT NULL -> assignments(id) CASCADE"
-        INT student_id FK "NOT NULL -> users(id) CASCADE"
-        INT scan_id FK "NULL -> detection_history(id)"
+        INT student_id FK "NOT NULL -> users(id)"
+        INT scan_id FK "NULL -> detection_history(id) SET NULL"
         INT version_number "Phiên bản nộp: 1, 2, 3..."
         NVARCHAR original_filename "Tên tệp gốc (255)"
         NVARCHAR stored_rel_path "Đường dẫn trong storage/ (500)"
@@ -142,11 +142,15 @@ stateDiagram-v2
   - `GET /api/v1/assignments/{assignment_id}` (`student` | `teacher`): Chi tiết đợt bài tập (GV nhận toàn bộ bảng bài nộp mới nhất của cả lớp + cặp trùng lặp chéo; SV nhận bài nộp các phiên bản của mình + lời phê GV).
   - `PATCH /api/v1/assignments/{assignment_id}` (`teacher`): Đóng/mở đợt nộp, đổi hạn nộp hoặc bật/tắt quyền xem `% AI`.
   - `DELETE /api/v1/assignments/{assignment_id}` (`teacher`): Xóa đợt bài tập và dọn sạch tệp vật lý liên quan.
-- **Nộp bài, Chấm duyệt, Tải tệp gốc & Xuất Excel:**
-  - `POST /api/v1/assignments/{assignment_id}/submit` (`student`): Nộp bài (tải tệp hoặc dán văn bản) -> lưu file gốc vào `storage/`, tự chạy Anti-Bypass + OCR + AI v4 -> lưu `detection_history` & `assignment_submissions` (`version_number` tự tăng) -> tự cập nhật ma trận trùng lặp chéo của đợt bài.
-  - `PATCH /api/v1/submissions/{submission_id}/review` (`teacher`): Lưu trạng thái (`approved | revise | interview`), điểm số tùy chọn và lời phê giảng viên (đồng bộ sang cả `detection_history` để xuất PDF QR kèm lời phê).
+- **Nộp bài, Nhập `.ZIP`, Chấm duyệt, Tải tệp gốc, Thông báo & Xuất Excel:**
+  - `GET /api/v1/assignments/open-for-submit` (`student`): Lấy danh sách đợt bài đang mở để chuyển nộp thẳng từ kết quả Tự kiểm tra.
+  - `GET /api/v1/notifications/summary` (`student` | `teacher`): Tổng hợp Unread Badge và danh sách mục cần xử lý mới nhất.
+  - `POST /api/v1/assignments/{assignment_id}/submit` (`student`): Nộp bài (tải tệp, dán văn bản hoặc `source_scan_id` từ Tự kiểm tra) -> lưu file gốc vào `storage/`, tự chạy Anti-Bypass + OCR + AI v4 -> lưu `detection_history` & `assignment_submissions` (`version_number` tự tăng) -> tự cập nhật ma trận trùng lặp chéo của đợt bài.
+  - `POST /api/v1/assignments/{assignment_id}/import-zip` (`teacher`): Nhập trực tiếp tệp `.ZIP`/nhiều tệp (Moodle/Email) vào đúng đợt nộp (tự khớp MSSV/tên hoặc tạo hồ sơ sinh viên nhập khẩu & ghi danh vào lớp).
+  - `GET /api/v1/submissions/{submission_id}/diff-previous` (`student` sở hữu khi không ẩn AI | `teacher` phụ trách): Đối chiếu chi tiết sự thay đổi & mức giảm `% AI` giữa hai phiên bản liên tiếp (`v1 → v2`).
+  - `PATCH /api/v1/submissions/{submission_id}/review` (`teacher`): Lưu trạng thái (`approved | revise | interview`), điểm số tùy chọn và lời phê giảng viên (đồng bộ 2 chiều nguyên tử với `detection_history` và PDF QR).
   - `GET /api/v1/submissions/{submission_id}/download` (`student` sở hữu | `teacher` phụ trách): Tải về đúng tệp `.DOCX`/`.PDF` gốc sinh viên đã nộp.
-  - `GET /api/v1/assignments/{assignment_id}/export?format=xlsx|csv|zip` (`teacher`): Xuất Bảng điểm Excel (`.XLSX` tô màu rủi ro) / `.CSV` UTF-8 BOM / tải trọn bộ tệp gốc cả lớp thành 1 file `.ZIP` kiểu Google Drive.
+  - `GET /api/v1/assignments/{assignment_id}/export?format=xlsx|csv|zip` (`teacher`): Xuất Bảng điểm Excel (`.XLSX` 4 sheet tô màu rủi ro) / `.CSV` UTF-8 BOM / tải trọn bộ tệp gốc cả lớp thành 1 file `.ZIP` kiểu Google Drive.
 
 ---
 

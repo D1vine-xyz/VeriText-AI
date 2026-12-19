@@ -32,7 +32,7 @@ Chỉ được phép thăng hạng bộ trọng số ứng viên từ `backend/o
    - Full `english_v2_test.csv` (`1.200` mẫu): **Accuracy >= 95.00%**, **FPR <= 5.00%**
    - Full `vietnamese_v3_test.csv` (`2.250` mẫu): **Accuracy >= 98.00%**, **FPR <= 5.00%**
    - Full `toefl_dataset.csv` (`252` mẫu Zero-Shot): **Accuracy >= 84.00%**
-4. **Tương thích hệ thống 100%:** Toàn bộ `38/38` bài kiểm thử (`test_forensics.py`, `test_batch.py`, `test_api.py`) đạt **PASS 100%**.
+4. **Tương thích hệ thống 100%:** Toàn bộ `43/43` bài kiểm thử hệ thống Backend (`test_classroom_drive.py`, `test_forensics.py`, `test_batch.py`, `test_api.py`) đạt **PASS 100%**.
 
 Nếu bất kỳ chỉ số nào chưa đạt ngưỡng trên, Agent **BẮT BUỘC** phân tích bảng lỗi False Negative/False Positive theo từng `domain`/`genre`, bổ sung dữ liệu đối chứng hoặc tinh chỉnh Hybrid Stacking Meta-Learner rồi chạy vòng lặp kế tiếp — tuyệt đối không dừng nửa chừng.
 

@@ -1,9 +1,11 @@
 # BÁO CÁO TIẾN ĐỘ TOÀN DỰ ÁN — VERITEXT AI (CHỦ ĐỀ 6)
 
+> **Lưu ý mốc lịch sử:** Tài liệu này lưu trữ tiến độ **Giai đoạn 1–7 (`25/10/2026 – 01/12/2026`, bản v3.1, 30 tests)**. Các mốc nâng cấp hiện hành (`02/12 – 19/12/2026`: lõi AI Hybrid v4 8 mô hình vượt `11/11` cổng Unseen LLM, Mobile App Expo SDK 58 gồm 5 tab, Extension `v3.2`, Lớp học & Kho nộp bài trực tuyến Classroom Drive 8 bảng SQL Server và bộ kiểm thử `43/43` Backend + `68/68` Model + `13/13` Mobile PASS) được ghi nhận chính thức tại [`README.md`](../README.md), [`PROJECT_SPEC.md`](../PROJECT_SPEC.md) và [`docs/EXPERIMENT_LOG.md`](EXPERIMENT_LOG.md).
+
 - **Đề tài:** Nghiên cứu phát hiện văn bản do LLM sinh sử dụng mô hình kết hợp Song ngữ (Ensemble PLMs & PhoBERT)
-- **Thời gian thực hiện:** `25/10/2026` – `01/12/2026` (Toàn bộ 7 giai đoạn từ khởi tạo đến tối ưu hóa toàn diện)
+- **Thời gian thực hiện (bản lưu trữ GĐ 1–7):** `25/10/2026` – `01/12/2026`
 - **Kho lưu trữ Git:** `https://github.com/D1vine-xyz/VeriText-AI`
-- **Trạng thái:** ✅ Hoàn thành vượt kế hoạch đề cương (`30/30` bài kiểm thử tự động Passed trên CUDA GPU)
+- **Trạng thái mốc 01/12/2026:** Hoàn thành vượt kế hoạch đề cương (`30/30` bài kiểm thử tự động Passed trên CUDA GPU)
 
 ---
 

@@ -28,7 +28,7 @@ Mở **SQL Server Management Studio (SSMS)** hoặc chạy lệnh `sqlcmd` tạo
 ```sql
 CREATE DATABASE VeriTextAI;
 ```
-> Khi máy chủ FastAPI khởi động lần đầu, hàm `init_db()` trong `backend/database.py` sẽ tự động tạo đủ 4 bảng (`users`, `detection_history`, `classroom_batches`, `password_reset_otps`), tạo các chỉ mục hiệu năng và nạp sẵn 2 tài khoản demo.
+> Khi máy chủ FastAPI khởi động lần đầu, hàm `init_db()` trong `backend/database.py` sẽ tự động tạo đủ **8 bảng** (`users`, `detection_history`, `classroom_batches`, `password_reset_otps`, `courses`, `course_enrollments`, `assignments`, `assignment_submissions`), tạo các chỉ mục hiệu năng, nạp sẵn 2 tài khoản demo và lớp mẫu `23DTHD5` (mã mời `VT-23D5`).
 
 ### Bước 2: Cài đặt thư viện Python (nếu dựng mới từ đầu)
 Mở PowerShell tại `c:\DoAn`:
@@ -71,8 +71,8 @@ Sao chép tệp mẫu [`.env.example`](../.env.example) thành `.env` tại thư
 ### 3.2. Tài khoản mẫu có sẵn trong SQL Server
 | Vai trò | Email đăng nhập | Mật khẩu | Quyền hạn chính |
 | --- | --- | --- | --- |
-| **Giảng viên (`teacher`)** | `giangvien@veritext.ai` | `123456` | Toàn quyền: quét bài, chấm lô lớp `.ZIP -> Excel`, xem sao chép chéo, phê duyệt bài, xuất PDF QR, thống kê lớp |
-| **Sinh viên (`student`)** | `sinhvien@veritext.ai` | `123456` | Quét bài, lưu lịch sử cá nhân, so sánh 2 phiên bản, gợi ý tự sửa, xuất PDF QR bài của mình (bị khóa chấm lớp `403`) |
+| **Giảng viên (`teacher`)** | `giangvien@veritext.ai` | `123456` | Toàn quyền: tạo lớp/đợt nộp bài (Classroom Drive), nhập `.ZIP` vào đợt nộp hoặc chấm lô `.ZIP -> Excel`, xem sao chép chéo ≥ 75%, phê duyệt bài đồng bộ 2 chiều PDF QR, thống kê lớp |
+| **Sinh viên (`student`)** | `sinhvien@veritext.ai` | `123456` | Tự kiểm tra → nộp thẳng vào đợt bài tập, tham gia lớp bằng mã `VT-23D5`, nộp lại `v1→v2`, xem lời phê GV, so sánh phiên bản, xuất PDF QR (bị khóa tạo lớp/chấm `.ZIP`/xóa bài nộp `403`) |
 | **Khách (`Guest`)** | *Không cần đăng nhập* | — | Quét nhanh văn bản / tệp lẻ / Extension `v3.2`, xem Highlight XAI & Anti-Bypass (không lưu lịch sử) |
 
 > **Xem nhanh dữ liệu SQL Server:** Nhấp đúp **`view_sql.bat`** để in thống kê nhanh số tài khoản, lịch sử quét và các lô chấm lớp trong CSDL `VeriTextAI`.
@@ -108,14 +108,14 @@ Sao chép tệp mẫu [`.env.example`](../.env.example) thành `.env` tại thư
 3. **Lịch sử & Xuất dữ liệu (Tab Lịch sử):** Tìm kiếm theo từ khóa/ngôn ngữ/mức rủi ro, ghim bài quan trọng, xuất bảng lịch sử `.CSV` (UTF-8 BOM không lỗi font Excel) hoặc `.XLSX`, bấm mở chi tiết bất kỳ bản ghi nào để **Xuất Biên bản PDF ký số QR**.
 4. **Cài đặt cá nhân hóa (Tab Hồ sơ / Cài đặt):** Thiết lập ngưỡng mặc định, khai báo **Từ điển thuật ngữ miễn trừ (`domain_whitelist`)** cho chuyên ngành hẹp, đổi mật khẩu hoặc chuyển chế độ Sáng/Tối. *(Lưu ý bảo mật: vai trò tài khoản bị khóa chỉnh sửa, sinh viên không thể tự nâng lên giảng viên.)*
 
-#### C. Chấm bài hàng loạt Lớp học `.ZIP` (Chỉ Giảng viên `teacher`)
-1. Đăng nhập bằng tài khoản `giangvien@veritext.ai` / `123456`.
-2. Mở mục **Chấm bài Lớp học** trên thanh điều hướng bên trái.
-3. Nhập **Tên đợt chấm** (ví dụ: *Tiểu luận K16 — Công nghệ Phần mềm*), **Mã lớp** (ví dụ: `23DTHD5`) và chọn tệp `.ZIP` chứa tối đa `50` bài nộp (`DOCX`, `PDF`, `TXT`, ảnh scan) — thử ngay với **`docs/demo_samples/Lop_K16_TieuLuan_Demo_v4.zip`**.
-4. Bấm **Bắt đầu chấm hàng loạt**: hệ thống giải nén an toàn chống Zip Slip, chấm từng sinh viên và tự chạy thuật toán **Phát hiện sao chép chéo (`detect_cross_student_similarity`)** đánh dấu các cặp bài trùng lặp cao.
-5. Sau khi hoàn tất:
-   - Bấm **Xuất Excel (`.XLSX`)** để tải bảng điểm phân màu Đỏ/Vàng/Xanh theo mức rủi ro kèm cột cảnh báo Anti-Bypass.
-   - Bấm vào từng sinh viên để ghi **Lời phê giảng viên** và gắn trạng thái phê duyệt (*Đạt / Cần sửa lại / Mời trao đổi giải trình*).
+#### C. Lớp Học & Kho Nộp Bài Trực Tuyến (Classroom Drive) & Chấm Lô `.ZIP`
+1. Mở tab **Lớp Học & Nộp Bài** trên **thanh điều hướng phía trên** (hiện chấm đỏ Unread Badge khi có bài tập chưa nộp, yêu cầu sửa `v2` hoặc bài nộp mới chờ duyệt).
+2. **Với Sinh viên (`sinhvien@veritext.ai`):**
+   - Nhập mã mời lớp (ví dụ **`VT-23D5`**) để tham gia lớp học phần -> mở đợt bài tập -> kéo thả tệp (`.DOCX`, `.PDF`, `.TXT`, ảnh OCR) hoặc dán văn bản để nộp (`v1 → v2`), hoặc sau khi tự kiểm tra ở tab *Thẩm Định Văn Bản* bấm ngay nút **Nộp bản này vào bài tập…** để chuyển nộp thẳng không cần tải lại tệp.
+   - Xem trạng thái duyệt, điểm tham khảo, lời phê Giảng viên, đối chiếu thay đổi `v1 → v2` và xuất Biên bản PDF QR (khi GV bật hiển thị `% AI`).
+3. **Với Giảng viên (`giangvien@veritext.ai`):**
+   - **Chế độ 1 — Lớp học & Thu bài trực tuyến (mặc định):** Tạo lớp sinh mã mời, mở đợt nộp bài, theo dõi danh sách sinh viên đã nộp/chưa nộp, bấm **Nhập `.ZIP` vào đợt nộp** (tối đa `100` tệp / `100 MB`, thử ngay với `docs/demo_samples/Lop_K16_TieuLuan_Demo_v4.zip`), xem cảnh báo trùng lặp chéo `≥ 75%` + nút **So sánh 2 bài**, chấm duyệt & ghi lời phê (đồng bộ 2 chiều sang PDF QR), tải tệp gốc từng SV / trọn bộ `.ZIP` và xuất bảng điểm **Excel `.XLSX` 4 sheet**.
+   - **Chế độ 2 — Chấm nhanh `.ZIP` độc lập:** Chuyển công tắc sang **Chấm nhanh `.ZIP`** để kéo thả tối đa `100` bài nộp ngoài lớp học, xếp hạng rủi ro và xuất Excel 3 sheet.
 
 #### D. Xem Kiến trúc Hệ thống & Thống kê
 - **Tab Kiến trúc AI:** Tra cứu bảng thông số 8 mô hình v4 và bảng đối chiếu `11/11` cổng kiểm định Unseen LLM ngay trên giao diện.

@@ -4,20 +4,22 @@
 
 ---
 
-## 1. Kiến trúc 4 Tab & Phân quyền Phương án 2 (RBAC)
+## 1. Kiến trúc 5 Tab & Phân quyền Phương án 2 (RBAC)
 
-Ứng dụng được thiết kế theo phong cách tối giản **Paper & Graphite** (Light/Dark tự động, không emoji), gồm 4 phân hệ chính:
+Ứng dụng được thiết kế theo phong cách tối giản **Paper & Graphite** (Light/Dark tự động, không emoji), gồm 5 phân hệ chính:
 
-1. **Tab 1 — Thẩm định (`Detect`)**:
-   - Dán trực tiếp văn bản tiếng Anh/tiếng Việt, tải tệp (`.txt`, `.pdf`, `.docx`, `.png`, `.jpg`), hoặc chụp/chọn ảnh bài viết để chạy **EasyOCR** trên GPU/CPU từ Backend.
-   - Hiển thị Xác suất AI, nhãn phân tầng tác giả (`AI_PURE`, `HYBRID_MIXED`, `AI_ASSISTED`, `HUMAN_PURE`), chỉ số pháp y (Perplexity/Burstiness/Anti-Bypass), giải thích từng câu (XAI) và xuất Biên bản PDF có mã QR.
-2. **Tab 2 — Quét QR (`Verify`)**:
+1. **Tab 1 — Quét AI (`index`)**:
+   - Dán trực tiếp văn bản tiếng Anh/tiếng Việt, tải tệp (`.txt`, `.pdf`, `.docx`, `.png`, `.jpg`), hoặc chụp/chọn ảnh bài viết để chạy **EasyOCR** từ Backend.
+   - Hiển thị Xác suất AI, nhãn phân tầng tác giả (`AI_PURE`, `HYBRID_MIXED`, `AI_ASSISTED`, `HUMAN_PURE`), chỉ số pháp y (Perplexity/Burstiness/Anti-Bypass), giải thích từng câu (XAI) và nút **Nộp vào bài tập** để sinh viên chuyển nộp thẳng vào đợt nộp đang mở.
+2. **Tab 2 — Lớp học (`classroom`, kèm Unread Badge)**:
+   - Đồng bộ trực tiếp Classroom Drive (`/api/v1/courses`, `/api/v1/assignments`, `/api/v1/notifications/summary`): Sinh viên nhập mã mời (`VT-23D5`), nộp tệp/ảnh OCR/dán chữ đa phiên bản (`v1→v2`), xem đối chiếu `v1→v2` và lời phê GV; Giảng viên tạo lớp/đợt nộp, đóng/mở đợt, ẩn/hiện `% AI`, xem danh sách SV chưa nộp và chấm duyệt nhanh ngay trên điện thoại.
+3. **Tab 3 — Quét QR (`verify-qr`)**:
    - Quét trực tiếp mã QR trên Biên bản PDF bằng Camera (`expo-camera`) hoặc nhập thủ công mã chứng thực chuẩn `VT-XXXXXX-XXXXXXXX`.
-   - Hỗ trợ trích xuất mã tự động từ URL đầy đủ (ví dụ `http://localhost:8000/workspace?verify=VT-000532-1D5D9C34`) và đối chiếu chữ ký **HMAC-SHA256** với Backend (`/verify/{code}`).
-3. **Tab 3 — Lịch sử (`History`)**:
-   - Đồng bộ trực tiếp các lần thẩm định từ SQL Server (`/history`), hỗ trợ lọc theo rủi ro/ngôn ngữ, xem chi tiết kết quả, chia sẻ Biên bản PDF và theo dõi nhận xét/trạng thái duyệt bài của Giảng viên (`approved`, `revise`, `interview`).
-4. **Tab 4 — Cài đặt (`Settings`)**:
-   - Cấu hình **Server URL** linh hoạt (`http://localhost:8000` khi dùng USB `adb reverse`, hoặc `http://<IP-LAN>:8000` khi dùng Wi-Fi), kiểm tra sức khỏe Backend (`/health`), chuyển đổi giao diện Sáng/Tối và đăng nhập/đăng xuất tài khoản.
+   - Hỗ trợ trích xuất mã tự động từ URL đầy đủ (ví dụ `http://localhost:8000/workspace?verify=VT-000532-1D5D9C34`) và đối chiếu chữ ký **HMAC-SHA256** với Backend (`/api/v1/verify/{audit_code}`).
+4. **Tab 4 — Lịch sử (`history`)**:
+   - Đồng bộ trực tiếp các lần thẩm định từ SQL Server (`/api/v1/history`), hỗ trợ lọc theo rủi ro/ngôn ngữ, xem chi tiết kết quả, chia sẻ Biên bản PDF và theo dõi nhận xét/trạng thái duyệt bài của Giảng viên (`approved`, `revise`, `interview`).
+5. **Tab 5 — Tài khoản (`account`)**:
+   - Cấu hình **Server URL** linh hoạt (`http://localhost:8000` khi dùng USB `adb reverse`, hoặc `http://<IP-LAN>:8000` khi dùng Wi-Fi), kiểm tra sức khỏe Backend (`/health`), đồng bộ lớp học phần từ Classroom Drive, từ điển miễn trừ, chuyển đổi giao diện Sáng/Tối và đăng nhập/đăng xuất tài khoản.
 
 ### Phân quyền Phương án 2 (Zero 401 Errors)
 - **Khách (Chưa đăng nhập)**: Sử dụng đầy đủ **Thẩm định văn bản**, **OCR ảnh chụp** và **Quét QR xác thực PDF** công khai. Mọi truy vấn yêu cầu xác thực (như Lịch sử cá nhân, Hậu kiểm Giảng viên) đều được chặn cục bộ trước khi gửi HTTP để đảm bảo không phát sinh lỗi `401 Unauthorized`.

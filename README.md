@@ -139,9 +139,9 @@ pip install -r backend/requirements.txt
 - **Trạm Làm Việc (Web Workspace Dashboard SPA):** `http://localhost:8000/workspace`
 - **Tài liệu Swagger UI:** `http://localhost:8000/docs`
 - PyTorch dùng FP16 khi có CUDA và chuyển sang CPU khi thiếu GPU. API giữ ngưỡng mặc định 0,5. Điểm EN được ánh xạ đơn điệu để ngưỡng gốc 0,66 tương ứng với 0,5. VI dùng trực tiếp ngưỡng 0,5.
-- **Tài khoản Demo tích hợp sẵn:**
-  - **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền chấm lớp `.ZIP`, trùng lặp chéo, phê duyệt in PDF, xem toàn bộ lịch sử)*
-  - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra, Student Coach, so sánh 2 bản nháp, cô lập lịch sử cá nhân theo RBAC)*
+- **Tài khoản Demo tích hợp sẵn (kèm lớp mẫu `23DTHD5` · Mã mời `VT-23D5`):**
+  - **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền: tạo lớp/đợt nộp, nhập `.ZIP` thẳng vào đợt nộp hoặc chấm nhanh `.ZIP`, trùng lặp chéo ≥ 75%, phê duyệt đồng bộ 2 chiều PDF QR, xuất Excel 4 sheet & `.ZIP` tệp gốc)*
+  - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra → nộp thẳng vào đợt bài tập, nộp lại `v1→v2`, so sánh phiên bản, nhận thông báo lời phê GV, cô lập lịch sử cá nhân & khóa chống xóa bài nộp theo RBAC)*
   - **Khách:** Mở trực tiếp `/workspace` hoặc Chrome Extension `v3.2` không cần đăng nhập để kiểm tra nhanh + xem XAI.
 
 ### 3. Khởi chạy Song Song Mobile App (Android / iOS — React Native + Expo)
@@ -151,14 +151,14 @@ pip install -r backend/requirements.txt
 ```
 - Mở song song cùng `start_server.bat`: Web trên máy tính truy cập `http://localhost:8000`, điện thoại Android/iOS (Expo Go) kết nối qua USB (`http://localhost:8000`) hoặc IP Wi-Fi LAN hiển thị trên console server — **đồng bộ 100% tài khoản, lịch sử, lời phê Giảng viên và mã QR với Web qua SQL Server**.
 
-### 4. Chạy Bộ Kiểm Thử Tự Động (38 Backend + 68 Model + 13 Mobile Unit Tests)
+### 4. Chạy Bộ Kiểm Thử Tự Động (43 Backend + 68 Model + 13 Mobile Unit Tests)
 ```powershell
-# Backend hệ thống (38/38 tests: Forensics, Batch, E2E API, RBAC & Bảo mật OTP/Profile)
+# Backend hệ thống (43/43 tests: Classroom Drive, Forensics, Batch, E2E API, RBAC & Bảo mật ẩn AI/OTP)
 Set-Location c:\DoAn\backend
-..\venv\Scripts\python.exe -m unittest test_forensics.py test_batch.py test_api.py -v
+..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v
 
-# Kiểm thử lõi mô hình Hybrid v4 (68/68 tests)
-..\venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v
+# Kiểm thử lõi mô hình Hybrid v4 (68/68 tests — 12 file kiểm thử mô hình độc lập)
+..\venv\Scripts\python.exe -m unittest test_full_unseen_gate.py test_gen_local_vi_gemma3.py test_merge_vi_v43_dataset.py test_train_vi_features.py test_train_vi_grouping.py test_train_vi_safety.py test_train_vi_thresholds.py test_train_vi_v4.py test_vi_blend.py test_vi_distribution.py test_vi_lexical.py test_vi_lexical_meta.py -v
 
 # Mobile App (TypeScript Strict + 13/13 Node native unit tests)
 Set-Location c:\DoAn\frontend\mobile
@@ -227,9 +227,10 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 - **Explainable AI (XAI) & Phân loại 4 Cấp độ:** Cung cấp bằng chứng minh bạch gồm **Burstiness Score** (nhịp câu), **Perplexity Proxy**, **MATTR** (đa dạng từ vựng), cụm từ khuôn mẫu LLM (EN/VI) và 4 cấp độ: *Tự viết hoàn toàn* -> *Nghi vấn AI biên tập* -> *Văn bản lai (Hybrid)* -> *AI sinh toàn phần*.
 - **Bản đồ Chương/Mục, Đọc hiểu & So sánh 2 Phiên bản (`Version Diff`):** Tách tỷ lệ `% AI` theo từng Chương/Mục bài luận, đếm trích dẫn học thuật (APA/IEEE), đối chiếu mức giảm `% AI` giữa Bản cũ và Bản chỉnh sửa mới, kèm **Bảng Lệnh Nhanh (`Ctrl + K`)** trên Workspace.
 
-### 3. Chấm Bài Lớp Học Hàng Loạt (`.ZIP` -> Trùng Lặp Chéo $\ge 75\%$ -> Excel 3 Sheet)
-- Dành riêng cho vai trò **Giảng viên (`RBAC Teacher Only`)**: kéo thả 1 gói `.ZIP` tải từ Moodle / Google Classroom hoặc chọn tới 100 tệp (`.docx` có bảng biểu, `.pdf`/PDF scan OCR, `.doc`, `.txt` UTF-8 BOM, ảnh chụp).
-- Giải nén an toàn chống **Zip Slip / Zip Bomb**, tự động bóc tách MSSV & Họ tên, xếp hạng rủi ro toàn lớp, **phát hiện cặp bài nộp trùng lặp chéo nội bộ lớp $\ge 75\%$** (TF-IDF Cosine) và xuất bảng điểm **Excel `.XLSX` (3 sheet: Tổng quan, Bảng điểm Lớp, Trùng lặp chéo — chống Formula Injection)** hoặc **`.CSV` chuẩn UTF-8 BOM**.
+### 3. Lớp Học & Kho Nộp Bài Trực Tuyến (Classroom Drive) Hợp Nhất Chấm Lô `.ZIP`
+- **Vòng đời khép kín 1 nền tảng:** Giảng viên tạo lớp học phần (tự sinh mã mời như `VT-23D5`) và mở các thư mục đợt bài tập; Sinh viên tham gia lớp, tự kiểm tra rồi bấm **Nộp bản này vào bài tập…** (`source_scan_id`) hoặc nộp tệp `.DOCX/.PDF/.TXT`/ảnh OCR đa phiên bản (`v1 → v2`).
+- **Hợp nhất `.ZIP` vào Đợt nộp (`POST /api/v1/assignments/{id}/import-zip`):** Giảng viên có thể nhập thẳng tệp `.ZIP` (tối đa `100` bài / `100 MB`, chống Zip Slip/Zip Bomb) từ Moodle/Email vào đúng đợt nộp để khớp MSSV/họ tên, lưu tệp gốc vào `backend/storage/submissions/`, phát hiện **trùng lặp chéo nội bộ lớp $\ge 75\%$** (TF-IDF Cosine) và xuất bảng điểm **Excel `.XLSX` 4 sheet** (*Bảng điểm, Chưa nộp, Trùng lặp chéo, Tổng quan* — chống Formula Injection), **`.CSV` UTF-8 BOM** hoặc tải trọn gói **`.ZIP` tệp gốc** (vẫn giữ nhánh chấm nhanh `.ZIP` độc lập xuất Excel 3 sheet).
+- **Bảo mật & đồng bộ 2 chiều:** Bật/tắt ẩn điểm AI (`allow_student_see_ai`) khóa kín trên mọi API (`/assignments`, `/history`, `/history/export`, `/compare`, `/stats`, `/classes/summary`, `/report/pdf`, `/verify`), chặn sinh viên xóa lượt chấm của bài đã nộp (`403`), đồng bộ phê duyệt 2 chiều nguyên tử giữa `assignment_submissions` và `detection_history`, kèm thông báo **Unread Badge** (`/api/v1/notifications/summary`).
 
 ### 4. Biên Bản Kiểm Định PDF + Lời Phê Giảng Viên + Chữ Ký Số `HMAC-SHA256` & Mã QR
 - Xuất chứng nhận PDF khổ A4 bằng `ReportLab` ArialVN đầy đủ Bold/Italic, tích hợp cảnh báo Anti-Bypass, bảng XAI, đóng góp từng mô hình PLM, câu tô màu và **Lời phê / Trạng thái phê duyệt chính thức của Giảng viên**.
@@ -241,7 +242,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 ### 6. Mobile App Đa Nền Tảng (`frontend/mobile/` — React Native + Expo SDK 58)
 - Tách riêng hoàn toàn khỏi Web nhưng **đồng bộ thời gian thực 100%** qua chung Backend FastAPI (`0.0.0.0:8000`) và SQL Server `VeriTextAI` (TanStack Query + `AppState` focus sync + JWT mã hóa trong `expo-secure-store`).
-- **4 màn hình tinh gọn cho di động:** **Quét AI & Camera OCR** (chụp ảnh bài giấy/màn hình tự nén 1600px đẩy thẳng vào EasyOCR + chọn `.DOCX`/`.PDF`/`.TXT`), **Camera Quét QR** xác thực trực tiếp Biên bản PDF (`HMAC-SHA256`), **Lịch sử & KPI đồng bộ** (Guest Gate 0 lỗi `401`, Ghim/Xóa, So sánh 2 bản, Lời phê GV / Student Coach, Chia sẻ PDF + QR, Xem Đợt chấm lớp $\ge 75\%$) và **Tài khoản & Cấu hình Server** (đổi IP LAN / USB `adb reverse` + Ping `/health` + Sáng/Tối).
+- **5 màn hình đồng bộ cho di động:** **Quét AI & Camera OCR** (kèm nút nộp thẳng kết quả tự kiểm tra vào đợt bài tập cho SV), **Tab Lớp học & Nộp bài** (có Badge thông báo hành động, tạo lớp/đợt nộp, nộp tệp/ảnh OCR/dán chữ, xem SV chưa nộp, đối chiếu `v1→v2`, duyệt nhanh), **Camera Quét QR** xác thực trực tiếp Biên bản PDF (`HMAC-SHA256`), **Lịch sử & KPI đồng bộ** (Guest Gate 0 lỗi `401`, Ghim/Xóa, So sánh 2 bản, Lời phê GV / Student Coach, Chia sẻ PDF + QR) và **Tài khoản & Cấu hình Server** (đổi IP LAN / USB `adb reverse` + Ping `/health` + Sáng/Tối).
 
 ---
 
@@ -250,7 +251,7 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 | Phương thức | Đường dẫn Endpoint | Quyền truy cập | Mô tả Chức năng |
 | :---: | :--- | :---: | :--- |
 | **`GET`** | `/` • `/workspace` | Công khai | Phục vụ trang **Showcase Editorial Minimal** và **Web Workspace SPA** (tự chuyển hướng `/?verify=...`) |
-| **`GET`** | `/health` | Công khai | Trạng thái máy chủ, thiết bị (`CUDA GPU`/`CPU`) và tình trạng **8 mô hình Hybrid v4** |
+| **`GET`** | `/health` • `/api/v1/health` | Công khai | Trạng thái máy chủ, thiết bị (`CUDA GPU`/`CPU`) và tình trạng **8 mô hình Hybrid v4** |
 | **`POST`** | `/api/v1/detect` • `/detect/sentences` | Khách / Đã đăng nhập | Dự đoán nhanh / cấp câu (Khách không lưu DB; tài khoản đăng nhập tự lưu lịch sử) |
 | **`POST`** | `/api/v1/detect/web` | Khách / Đã đăng nhập | Phân tích toàn diện (Song ngữ + Sliding-Window + Anti-Bypass + XAI; Khách trả `guest_mode: true`) |
 | **`POST`** | `/api/v1/detect/upload` | Khách / Đã đăng nhập | Tải lên & thẩm định `.PDF` (gồm OCR scan), `.DOCX`, `.DOC`, `.TXT`, ảnh `.PNG/.JPG/.WEBP` |
@@ -265,7 +266,12 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 | **`GET`** | `/api/v1/report/pdf/{id}` | Đã đăng nhập (`401`) | **Xuất Biên bản Kiểm định PDF A4** kèm Lời phê GV, QR Code & chữ ký số `HMAC-SHA256` |
 | **`PATCH`** | `/api/v1/history/{id}/review` | Giảng viên (`403`) | Lưu **Trạng thái phê duyệt & Lời phê chính thức** lên SQL Server để in ra PDF |
 | **`POST`** | `/api/v1/classroom/batch-scan` | Giảng viên (`403`) | **Chấm bài cả lớp (`.ZIP` / Multi-file)** kèm phát hiện **Trùng lặp chéo $\ge 75\%$** |
-| **`GET/DEL`** | `/api/v1/classroom/batches` • `/batches/{id}` • `/batches/{id}/export` | Giảng viên (`403`) | Quản lý đợt chấm lớp học & **Xuất Bảng Điểm `.XLSX` (3 sheet) / `.CSV` (UTF-8 BOM)** |
+| **`GET/DEL`** | `/api/v1/classroom/batches` • `/batches/{id}` • `/batches/{id}/export` | Giảng viên (`403`) | Quản lý đợt chấm lớp `.ZIP` độc lập & **Xuất Bảng Điểm `.XLSX` (3 sheet) / `.CSV` (UTF-8 BOM)** |
+| **`POST/GET/DEL`** | `/api/v1/courses` • `/courses/join` • `/courses/{id}` | SV / GV (RBAC) | Tạo lớp học phần sinh mã mời, tham gia lớp, xem danh sách lớp, đợt bài tập & sĩ số |
+| **`POST/GET/PATCH/DEL`** | `/api/v1/courses/{id}/assignments` • `/assignments/{id}` • `/open-for-submit` | SV / GV (RBAC) | Mở/đóng đợt nộp, ẩn/hiện `% AI` với SV, lấy danh sách đợt đang mở để nộp thẳng từ Tự kiểm tra |
+| **`POST/GET/PATCH`** | `/api/v1/assignments/{id}/submit` • `/import-zip` • `/export` | SV / GV (RBAC) | SV nộp tệp/văn bản/`source_scan_id` (`v1→v2`); GV nhập `.ZIP` vào đợt nộp & xuất Excel 4 sheet / CSV / ZIP tệp gốc |
+| **`GET/PATCH`** | `/api/v1/submissions/{id}/download` • `/diff-previous` • `/review` | SV / GV (RBAC) | Tải tệp gốc, so sánh thay đổi `v1→v2`, phê duyệt + điểm + lời phê đồng bộ 2 chiều sang PDF QR |
+| **`GET`** | `/api/v1/notifications/summary` | Đã đăng nhập (`401`) | Tổng hợp **Unread Badge** & danh sách bài tập chưa nộp / cần sửa `v2` / bài nộp mới chờ duyệt |
 
 ---
 
@@ -274,10 +280,10 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 ### Biểu đồ thế hệ v4 mới nhất (trích trực tiếp từ JSON/CSV kiểm định FP16 & codebase thật)
 1. `v4_11_gates_comparison.png` — Đối chiếu toàn bộ **11/11 cổng kiểm định** (v3 Baseline vs v4 Hybrid FP16 trên 10.602 đầu vào, gồm Qwen2.5 & Phi-3.5 S1/S2).
 2. `v4_ablation_and_fpr.png` — Phân tích **Ablation** (mô hình đơn lẻ vs Hybrid v4) và kiểm soát tỷ lệ báo oan **FPR** (EN 1,67%, VI 3,02%, TOEFL 6,35%).
-3. `v4_domain_unseen_heatmap.png` — Bản đồ nhiệt (Heatmap) độ bền vững theo **7 miền EN & 13 thể loại VI** trên tập gốc và Unseen LLM S2.
+3. `v4_domain_unseen_heatmap.png` — Bản đồ nhiệt (Heatmap) độ bền vững theo **7 miền chính EN & 13 thể loại VI** trên tập gốc và Unseen LLM S2.
 4. `v4_runtime_vram_latency.png` — Đo đạc thực tế **VRAM FP16** (đỉnh toàn GPU 1,80 GB ≤ 2,50 GB) và độ trễ suy luận trên RTX 3050 Laptop.
-5. `v4_system_architecture.png` — Sơ đồ kiến trúc tổng thể 4 tầng đa nền tảng & lõi AI Hybrid Ensemble v4.
-6. `v4_database_erd.png` — Lược đồ thực thể liên kết (ERD) 4 bảng chuẩn hóa trên Microsoft SQL Server 2022 (`VeriTextAI`).
+5. `v4_system_architecture.png` — Sơ đồ kiến trúc tổng thể đa nền tảng (53 REST endpoints, Classroom Drive + Chấm `.ZIP` & lõi AI Hybrid v4).
+6. `v4_database_erd.png` — Lược đồ thực thể liên kết (ERD) **8 bảng chuẩn hóa** trên Microsoft SQL Server 2022 (`VeriTextAI`).
 
 ---
 
@@ -289,12 +295,12 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 - **Bộ 12 Slide Bảo vệ v4 (Canva + `.pptx` dự phòng):** [`docs/Slide_Bao_Ve_VeriText_AI_v4.pptx`](docs/Slide_Bao_Ve_VeriText_AI_v4.pptx) và kịch bản lời nói [`docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md`](docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md).
 
 ### Biểu đồ lưu trữ các đợt nền tảng (v1–v3)
-5. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
-6. `confusion_matrix_weighted_ensemble.png` — Ma trận nhầm lẫn chi tiết của mô hình kết hợp.
-7. `confusion_matrices_all_models.png` — Lưới đối sánh 6 ma trận nhầm lẫn cạnh nhau.
-8. `metrics_comparison_bar.png` — Biểu đồ cột so sánh 4 thang đo (Accuracy, Precision, Recall, F1).
-9. `ensemble_weights_distribution.png` — Trực quan hóa đóng góp trọng số các mô hình thành phần.
-10. `toefl_domain_shift_comparison.png` — Phân tích hiện tượng Dịch chuyển miền (Domain Shift) trên tập TOEFL.
-11. `vietnamese_5k_vs_8k_genre_comparison.png` — Đối sánh bước nhảy vọt đa thể loại của tuyến Tiếng Việt Pre-2022.
-12. `vietnamese_8k_confusion_and_roc.png` — Ma trận nhầm lẫn & đường cong ROC-AUC tuyến Tiếng Việt Pre-2022.
-13. `length_sensitivity_analysis.png` — Phân tích độ nhạy theo độ dài văn bản (Short / Medium / Long) song ngữ Việt - Anh.
+1. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.
+2. `confusion_matrix_weighted_ensemble.png` — Ma trận nhầm lẫn chi tiết của mô hình kết hợp.
+3. `confusion_matrices_all_models.png` — Lưới đối sánh 6 ma trận nhầm lẫn cạnh nhau.
+4. `metrics_comparison_bar.png` — Biểu đồ cột so sánh 4 thang đo (Accuracy, Precision, Recall, F1).
+5. `ensemble_weights_distribution.png` — Trực quan hóa đóng góp trọng số các mô hình thành phần.
+6. `toefl_domain_shift_comparison.png` — Phân tích hiện tượng Dịch chuyển miền (Domain Shift) trên tập TOEFL.
+7. `vietnamese_5k_vs_8k_genre_comparison.png` — Đối sánh bước nhảy vọt đa thể loại của tuyến Tiếng Việt Pre-2022.
+8. `vietnamese_8k_confusion_and_roc.png` — Ma trận nhầm lẫn & đường cong ROC-AUC tuyến Tiếng Việt Pre-2022.
+9. `length_sensitivity_analysis.png` — Phân tích độ nhạy theo độ dài văn bản (Short / Medium / Long) song ngữ Việt - Anh.

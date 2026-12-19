@@ -155,11 +155,11 @@ export const CONTENT: Record<Lang, ContentDict> = {
       items: [
         {
           num: "01",
-          tag: "CHẤM LỚP & ĐỐI CHIẾU CHÉO",
-          title: "Thả tệp .ZIP cả lớp, bắt trùng lặp chéo & xuất Excel 3 sheet.",
+          tag: "LỚP HỌC & KHO NỘP BÀI TRỰC TUYẾN",
+          title: "Nộp bài đa phiên bản v1→v2, nhập lô .ZIP, bắt trùng lặp chéo & xuất Excel 4 sheet.",
           summary:
-            "Giải nén an toàn (chống Zip Slip / Zip Bomb), đọc bảng biểu .DOCX và .PDF scan qua EasyOCR, đồng thời quét tương đồng chéo TF-IDF Cosine (≥ 75%) giữa các sinh viên.",
-          meta: ["BATCH .ZIP → .XLSX", "CROSS-STUDENT ≥ 75%", "EASYOCR + PYMUPDF"],
+            "Tạo lớp sinh mã mời (VT-23D5), sinh viên tự kiểm tra rồi nộp thẳng nhiều phiên bản, giảng viên nhập .ZIP (tối đa 100 bài), đối chiếu v1→v2, quét trùng lặp chéo TF-IDF Cosine (≥ 75%) và xuất bảng điểm Excel 4 sheet + ZIP tệp gốc.",
+          meta: ["CLASSROOM DRIVE · .ZIP", "CROSS-STUDENT ≥ 75%", "EXCEL 4 SHEET · 8 BẢNG SQL"],
         },
         {
           num: "02",
@@ -218,7 +218,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Cổng Unseen LLM Đạt Chuẩn",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 38/38 Hệ thống & 68/68 Mô hình PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 43/43 Hệ thống, 68/68 Mô hình & 13/13 Mobile PASS",
         },
       ],
       ctaTitle: "Sẵn sàng kiểm tra văn bản thật?",
@@ -309,11 +309,11 @@ export const CONTENT: Record<Lang, ContentDict> = {
       items: [
         {
           num: "01",
-          tag: "BATCH GRADING & CROSS-SIMILARITY",
-          title: "Drop a .ZIP archive, flag cross-student overlap & export 3-sheet Excel.",
+          tag: "CLASSROOM DRIVE & BATCH .ZIP",
+          title: "Versioned v1→v2 submissions, .ZIP import, cross-similarity & 4-sheet Excel.",
           summary:
-            "Hardened extraction against Zip Slip/Zip Bomb, parses .DOCX tables and scanned .PDF via EasyOCR, and detects ≥ 75% TF-IDF Cosine overlap across submissions.",
-          meta: ["BATCH .ZIP → .XLSX", "CROSS-STUDENT ≥ 75%", "EASYOCR + PYMUPDF"],
+            "Create courses with join codes, submit directly from self-check, import Moodle/email .ZIP archives (up to 100 files), detect ≥ 75% TF-IDF Cosine overlap, and export 4-sheet Excel + original-files ZIP.",
+          meta: ["CLASSROOM DRIVE · .ZIP", "CROSS-STUDENT ≥ 75%", "4-SHEET EXCEL · 8 SQL TABLES"],
         },
         {
           num: "02",
@@ -372,7 +372,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Unseen LLM Gates Passed",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 38/38 System & 68/68 Model Tests PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 43/43 System, 68/68 Model & 13/13 Mobile PASS",
         },
       ],
       ctaTitle: "Ready to inspect real documents?",

@@ -226,7 +226,7 @@ chrome.runtime.onMessage.addListener((request) => {
 });
 
 // ==============================================================================
-// 3. GỌI API FASTAPI (CÓ JWT SYNC) VÀ HIỂN THỊ KẾT QUẢ ANTI-BYPASS + XAI
+// 3. GỌI API FASTAPI (CHẾ ĐỘ KIỂM TRA NHANH KHÔNG CẦN ĐĂNG NHẬP) + ANTI-BYPASS + XAI
 // ==============================================================================
 
 function showErrorModal(message) {
@@ -468,6 +468,10 @@ function renderModalResults(data) {
       <div class="ai-detect-meta">
         <span>Độ tin cậy: <b>${escapeHtml(data.overall.confidence)}</b></span>
         <span>Thời gian: <b>${escapeHtml(data.total_processing_time_ms)} ms</b></span>
+      </div>
+
+      <div class="ai-detect-ref-note" style="font-size:11px;line-height:1.45;padding:7px 9px;border-radius:7px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);color:#92400e;margin:8px 0;">
+        <strong>Lưu ý học thuật:</strong> Kết quả kiểm định AI chỉ mang tính tham khảo hỗ trợ rà soát, không dùng làm căn cứ duy nhất để đánh giá bài làm.
       </div>
 
       ${xaiHtml}
