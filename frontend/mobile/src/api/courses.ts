@@ -23,6 +23,15 @@ export interface CourseSummaryItem {
   created_at: string;
 }
 
+export interface CourseStudentItem {
+  student_id: number;
+  full_name: string;
+  email: string;
+  academic_code: string;
+  class_name: string;
+  enrolled_at: string;
+}
+
 export interface StudentSubmissionSummary {
   id: number;
   scan_id: number | null;
@@ -65,6 +74,7 @@ export interface CourseAssignmentSummary {
 
 export interface CourseDetailResponse extends CourseSummaryItem {
   assignments: CourseAssignmentSummary[];
+  students?: CourseStudentItem[];
 }
 
 export interface TeacherSubmissionRow {
@@ -90,7 +100,17 @@ export interface TeacherSubmissionRow {
   audit_code?: string | null;
 }
 
+export interface NotSubmittedStudentItem {
+  student_id: number;
+  student_name: string;
+  student_email: string;
+  student_code: string;
+  student_class: string;
+}
+
 export interface AssignmentSimilarityPair {
+  scan_id_a?: number | null;
+  scan_id_b?: number | null;
   student_a: string;
   student_b: string;
   similarity_pct: number;
@@ -115,19 +135,89 @@ export interface AssignmentDetailResponse {
   allow_resubmit: boolean;
   status: "open" | "closed";
   disclaimer?: string;
-  // Teacher fields
   enrolled_count?: number;
   submitted_count?: number;
   not_submitted_count?: number;
+  not_submitted_students?: NotSubmittedStudentItem[];
   high_risk_count?: number;
   moderate_risk_count?: number;
   safe_count?: number;
   bypass_count?: number;
   similarity_pairs?: AssignmentSimilarityPair[];
   submissions?: TeacherSubmissionRow[];
-  // Student fields
   my_submissions?: StudentSubmissionSummary[];
   latest_submission?: StudentSubmissionSummary | null;
+}
+
+export interface OpenAssignmentOption {
+  id: number;
+  course_id: number;
+  course_code: string;
+  course_name: string;
+  title: string;
+  due_at: string;
+  threshold: number;
+  strictness_preset: string;
+  allow_resubmit: boolean;
+  allow_student_see_ai: boolean;
+  latest_version: number;
+  next_version: number;
+}
+
+export interface NotificationSummaryItem {
+  type: string;
+  tone: "danger" | "warning" | "info" | "success";
+  title: string;
+  subtitle: string;
+  course_id?: number;
+  assignment_id?: number;
+  submission_id?: number;
+  timestamp?: string;
+}
+
+export interface NotificationsSummaryResponse {
+  role: string;
+  badge_count: number;
+  pending_review_count: number;
+  alert_count: number;
+  pending_assignments_count: number;
+  needs_revision_count: number;
+  items: NotificationSummaryItem[];
+}
+
+export interface SubmissionDiffResponse {
+  success: boolean;
+  old_version: {
+    id: number;
+    version_number: number;
+    filename: string;
+    submitted_at: string;
+    ai_probability: number;
+    word_count: number;
+  };
+  new_version: {
+    id: number;
+    version_number: number;
+    filename: string;
+    submitted_at: string;
+    ai_probability: number;
+    word_count: number;
+  };
+  comparison: {
+    old_ai_pct: number;
+    new_ai_pct: number;
+    delta_ai_pct: number;
+    improved_count: number;
+    remaining_risk_count: number;
+    diff_items: Array<{
+      status: string;
+      old_sentence?: string;
+      new_sentence?: string;
+      old_ai_pct?: number | null;
+      new_ai_pct?: number | null;
+      delta_pct?: number | null;
+    }>;
+  };
 }
 
 export async function fetchCoursesApi(): Promise<{
@@ -138,6 +228,55 @@ export async function fetchCoursesApi(): Promise<{
     "/api/v1/courses",
     { method: "GET", requireAuth: true }
   );
+}
+
+export async function createCourseApi(payload: {
+  course_code: string;
+  course_name: string;
+  semester?: string;
+  description?: string;
+}): Promise<{ success: boolean; message: string; course: CourseSummaryItem }> {
+  return apiRequest("/api/v1/courses", {
+    method: "POST",
+    requireAuth: true,
+    body: payload,
+  });
+}
+
+export async function createAssignmentApi(
+  courseId: number,
+  payload: {
+    title: string;
+    instructions?: string;
+    due_at?: string | null;
+    threshold?: number;
+    strictness_preset?: "strict" | "balanced" | "lenient";
+    allow_student_see_ai?: boolean;
+    allow_resubmit?: boolean;
+  }
+): Promise<{ success: boolean; assignment: CourseAssignmentSummary }> {
+  return apiRequest(`/api/v1/courses/${courseId}/assignments`, {
+    method: "POST",
+    requireAuth: true,
+    body: payload,
+  });
+}
+
+export async function patchAssignmentApi(
+  assignmentId: number,
+  payload: {
+    status?: "open" | "closed";
+    allow_student_see_ai?: boolean;
+    allow_resubmit?: boolean;
+    title?: string;
+    instructions?: string;
+  }
+): Promise<{ success: boolean; assignment: AssignmentDetailResponse }> {
+  return apiRequest(`/api/v1/assignments/${assignmentId}`, {
+    method: "PATCH",
+    requireAuth: true,
+    body: payload,
+  });
 }
 
 export async function joinCourseByCodeApi(joinCode: string): Promise<{
@@ -171,6 +310,32 @@ export async function fetchAssignmentDetailApi(
   );
 }
 
+export async function fetchOpenAssignmentsForSubmitApi(): Promise<{
+  total: number;
+  assignments: OpenAssignmentOption[];
+}> {
+  return apiRequest("/api/v1/assignments/open-for-submit", {
+    method: "GET",
+    requireAuth: true,
+  });
+}
+
+export async function fetchNotificationsSummaryApi(): Promise<NotificationsSummaryResponse> {
+  return apiRequest<NotificationsSummaryResponse>(
+    "/api/v1/notifications/summary",
+    { method: "GET", requireAuth: true }
+  );
+}
+
+export async function fetchSubmissionDiffApi(
+  submissionId: number
+): Promise<SubmissionDiffResponse> {
+  return apiRequest<SubmissionDiffResponse>(
+    `/api/v1/submissions/${submissionId}/diff-previous`,
+    { method: "GET", requireAuth: true }
+  );
+}
+
 export async function submitAssignmentFileApi(
   assignmentId: number,
   file: { uri: string; name: string; mimeType: string; webFile?: File }
@@ -198,6 +363,29 @@ export async function submitAssignmentFileApi(
       type: safeMime,
     } as unknown as Blob);
   }
+
+  return apiRequest(`/api/v1/assignments/${assignmentId}/submit`, {
+    method: "POST",
+    requireAuth: true,
+    formData,
+    timeoutMs: 120000,
+  });
+}
+
+export async function submitAssignmentTextOrScanApi(
+  assignmentId: number,
+  payload: { text?: string; source_scan_id?: number; title?: string }
+): Promise<{
+  success: boolean;
+  message: string;
+  ai_hidden_by_teacher: boolean;
+}> {
+  const formData = new FormData();
+  if (payload.text) formData.append("text", payload.text);
+  if (payload.source_scan_id) {
+    formData.append("source_scan_id", String(payload.source_scan_id));
+  }
+  if (payload.title) formData.append("title", payload.title);
 
   return apiRequest(`/api/v1/assignments/${assignmentId}/submit`, {
     method: "POST",

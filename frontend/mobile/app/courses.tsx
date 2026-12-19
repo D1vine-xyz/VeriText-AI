@@ -11,15 +11,23 @@ import { router, type Href } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Bell,
   ChevronRight,
   FolderOpen,
   GraduationCap,
+  KeyRound,
+  Plus,
   PlusCircle,
+  User,
   Users,
 } from "lucide-react-native";
+import { loginApi } from "../src/api/auth";
 import {
+  createAssignmentApi,
+  createCourseApi,
   fetchCourseDetailApi,
   fetchCoursesApi,
+  fetchNotificationsSummaryApi,
   joinCourseByCodeApi,
   type CourseSummaryItem,
   type SubmissionReviewStatus,
@@ -37,7 +45,7 @@ import { isTeacherUser, useAuthStore } from "../src/stores/authStore";
 import { RADIUS, SPACING, useAppTheme } from "../src/theme/theme";
 import type { SemanticTone } from "../src/utils/formatters";
 
-function getSubStatusInfo(status: SubmissionReviewStatus): {
+function getSubStatusInfo(status?: SubmissionReviewStatus): {
   label: string;
   tone: SemanticTone;
 } {
@@ -53,21 +61,51 @@ function getSubStatusInfo(status: SubmissionReviewStatus): {
   }
 }
 
-export default function CoursesScreen() {
+export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: boolean }) {
   const theme = useAppTheme();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const setSession = useAuthStore((s) => s.setSession);
+  const isAuthenticated = Boolean(user && token);
   const teacherMode = isTeacherUser(user);
 
+  const [demoLoading, setDemoLoading] = useState<"teacher" | "student" | null>(null);
+  const [demoErr, setDemoErr] = useState<string | null>(null);
+
+  // Student join form
   const [joinCode, setJoinCode] = useState("");
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
   const [joinErr, setJoinErr] = useState<string | null>(null);
+
+  // Teacher create course inline form
+  const [showCreateCourse, setShowCreateCourse] = useState(false);
+  const [newCourseCode, setNewCourseCode] = useState("");
+  const [newCourseName, setNewCourseName] = useState("");
+  const [newCourseSem, setNewCourseSem] = useState("HK1 2026-2027");
+  const [courseFormMsg, setCourseFormMsg] = useState<string | null>(null);
+  const [courseFormErr, setCourseFormErr] = useState<string | null>(null);
+
+  // Teacher create assignment inline form
+  const [showCreateAssign, setShowCreateAssign] = useState(false);
+  const [newAssignTitle, setNewAssignTitle] = useState("");
+  const [newAssignInst, setNewAssignInst] = useState("");
+  const [assignFormMsg, setAssignFormMsg] = useState<string | null>(null);
+  const [assignFormErr, setAssignFormErr] = useState<string | null>(null);
+
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
 
   const coursesQuery = useQuery({
     queryKey: ["drive-courses", user?.id],
     queryFn: fetchCoursesApi,
-    enabled: Boolean(user?.id),
+    enabled: isAuthenticated,
+  });
+
+  const notifQuery = useQuery({
+    queryKey: ["notifications-summary", user?.id],
+    queryFn: fetchNotificationsSummaryApi,
+    enabled: isAuthenticated,
+    staleTime: 20_000,
   });
 
   const activeCourseId =
@@ -76,7 +114,7 @@ export default function CoursesScreen() {
   const courseDetailQuery = useQuery({
     queryKey: ["drive-course-detail", activeCourseId],
     queryFn: () => fetchCourseDetailApi(activeCourseId as number),
-    enabled: Boolean(activeCourseId),
+    enabled: isAuthenticated && Boolean(activeCourseId),
   });
 
   const joinMutation = useMutation({
@@ -88,6 +126,7 @@ export default function CoursesScreen() {
       setSelectedCourseId(res.course.id);
       queryClient.invalidateQueries({ queryKey: ["drive-courses"] });
       queryClient.invalidateQueries({ queryKey: ["drive-course-detail"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications-summary"] });
     },
     onError: (err: unknown) => {
       setJoinMsg(null);
@@ -97,11 +136,172 @@ export default function CoursesScreen() {
     },
   });
 
+  const createCourseMutation = useMutation({
+    mutationFn: () =>
+      createCourseApi({
+        course_code: newCourseCode.trim(),
+        course_name: newCourseName.trim(),
+        semester: newCourseSem.trim() || "HK1 2026-2027",
+      }),
+    onSuccess: (res) => {
+      setCourseFormErr(null);
+      setCourseFormMsg(
+        `Đã tạo lớp ${res.course.course_code} — Mã mời: ${res.course.join_code}`
+      );
+      setNewCourseCode("");
+      setNewCourseName("");
+      setShowCreateCourse(false);
+      setSelectedCourseId(res.course.id);
+      queryClient.invalidateQueries({ queryKey: ["drive-courses"] });
+      queryClient.invalidateQueries({ queryKey: ["drive-course-detail"] });
+    },
+    onError: (err: unknown) => {
+      setCourseFormMsg(null);
+      setCourseFormErr(
+        err instanceof Error ? err.message : "Không thể tạo lớp học."
+      );
+    },
+  });
+
+  const createAssignMutation = useMutation({
+    mutationFn: () =>
+      createAssignmentApi(activeCourseId as number, {
+        title: newAssignTitle.trim(),
+        instructions: newAssignInst.trim(),
+        threshold: 0.5,
+        strictness_preset: "balanced",
+        allow_student_see_ai: true,
+        allow_resubmit: true,
+      }),
+    onSuccess: () => {
+      setAssignFormErr(null);
+      setAssignFormMsg("Đã mở đợt nộp bài mới thành công!");
+      setNewAssignTitle("");
+      setNewAssignInst("");
+      setShowCreateAssign(false);
+      queryClient.invalidateQueries({ queryKey: ["drive-course-detail"] });
+      queryClient.invalidateQueries({ queryKey: ["drive-courses"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications-summary"] });
+    },
+    onError: (err: unknown) => {
+      setAssignFormMsg(null);
+      setAssignFormErr(
+        err instanceof Error ? err.message : "Không thể tạo đợt nộp bài."
+      );
+    },
+  });
+
+  const handleDemoLogin = async (role: "teacher" | "student") => {
+    setDemoErr(null);
+    setDemoLoading(role);
+    try {
+      const email =
+        role === "teacher" ? "giangvien@veritext.ai" : "sinhvien@veritext.ai";
+      const res = await loginApi(email, "123456");
+      await setSession(res.access_token, res.user);
+    } catch (err: unknown) {
+      setDemoErr(
+        err instanceof Error
+          ? err.message
+          : "Không thể đăng nhập dùng thử. Kiểm tra máy chủ FastAPI."
+      );
+    } finally {
+      setDemoLoading(null);
+    }
+  };
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)" as Href);
+    }
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <ScreenContainer>
+        <View style={styles.topRow}>
+          {!embeddedInTab ? (
+            <Pressable
+              onPress={handleBack}
+              style={[
+                styles.backBtn,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+              accessibilityLabel="Quay lại"
+            >
+              <ArrowLeft size={18} color={theme.text} />
+            </Pressable>
+          ) : null}
+          <View style={styles.flex1}>
+            <Text style={[styles.title, { color: theme.text }]}>
+              Lớp Học & Nộp Bài
+            </Text>
+            <Text style={[styles.subtitle, { color: theme.textSub }]}>
+              Kho lưu bài trực tuyến đồng bộ thời gian thực với Web & SQL Server
+            </Text>
+          </View>
+        </View>
+
+        <Card style={styles.guestCard}>
+          <View
+            style={[
+              styles.guestIconBox,
+              { backgroundColor: theme.secondaryBg, borderColor: theme.border },
+            ]}
+          >
+            <KeyRound size={24} color={theme.text} />
+          </View>
+          <Text style={[styles.guestTitle, { color: theme.text }]}>
+            Đăng nhập để vào Lớp Học & Nộp Bài
+          </Text>
+          <Text style={[styles.guestDesc, { color: theme.textSub }]}>
+            Sinh viên nhập mã mời (VD: VT-23D5) để nộp bài v1 → v2 và nhận lời
+            phê. Giảng viên tạo lớp, mở đợt nộp bài, xem trùng lặp chéo và duyệt
+            nhanh ngay trên điện thoại.
+          </Text>
+          {demoErr ? (
+            <Text style={[styles.feedbackText, { color: theme.danger }]}>
+              {demoErr}
+            </Text>
+          ) : null}
+          <View style={styles.guestActions}>
+            <AppButton
+              label="Đăng nhập / Đăng ký"
+              onPress={() => router.push("/auth" as Href)}
+              icon={<KeyRound size={16} color={theme.primaryText} />}
+              disabled={demoLoading !== null}
+            />
+            <AppButton
+              label="Dùng thử Giảng viên"
+              variant="outline"
+              loading={demoLoading === "teacher"}
+              disabled={demoLoading !== null && demoLoading !== "teacher"}
+              icon={<GraduationCap size={16} color={theme.text} />}
+              onPress={() => handleDemoLogin("teacher")}
+            />
+            <AppButton
+              label="Dùng thử Sinh viên"
+              variant="secondary"
+              loading={demoLoading === "student"}
+              disabled={demoLoading !== null && demoLoading !== "student"}
+              icon={<User size={16} color={theme.secondaryText} />}
+              onPress={() => handleDemoLogin("student")}
+            />
+          </View>
+        </Card>
+      </ScreenContainer>
+    );
+  }
+
   const courses: CourseSummaryItem[] = coursesQuery.data?.courses ?? [];
   const detail = courseDetailQuery.data;
+  const notifItems = notifQuery.data?.items ?? [];
 
   const handleRefresh = () => {
     void coursesQuery.refetch();
+    void notifQuery.refetch();
     if (activeCourseId) void courseDetailQuery.refetch();
   };
 
@@ -109,7 +309,11 @@ export default function CoursesScreen() {
     <ScreenContainer
       refreshControl={
         <RefreshControl
-          refreshing={coursesQuery.isRefetching || courseDetailQuery.isRefetching}
+          refreshing={
+            coursesQuery.isRefetching ||
+            courseDetailQuery.isRefetching ||
+            notifQuery.isRefetching
+          }
           onRefresh={handleRefresh}
           tintColor={theme.text}
         />
@@ -117,27 +321,157 @@ export default function CoursesScreen() {
     >
       {/* Top Bar */}
       <View style={styles.topRow}>
-        <Pressable
-          onPress={() => router.back()}
-          style={[
-            styles.backBtn,
-            { backgroundColor: theme.card, borderColor: theme.border },
-          ]}
-          accessibilityLabel="Quay lại"
-        >
-          <ArrowLeft size={18} color={theme.text} />
-        </Pressable>
+        {!embeddedInTab ? (
+          <Pressable
+            onPress={handleBack}
+            style={[
+              styles.backBtn,
+              { backgroundColor: theme.card, borderColor: theme.border },
+            ]}
+            accessibilityLabel="Quay lại"
+          >
+            <ArrowLeft size={18} color={theme.text} />
+          </Pressable>
+        ) : null}
         <View style={styles.flex1}>
           <Text style={[styles.title, { color: theme.text }]}>
             Lớp Học & Nộp Bài
           </Text>
           <Text style={[styles.subtitle, { color: theme.textSub }]}>
             {teacherMode
-              ? "Theo dõi tiến độ nộp bài & duyệt nhanh"
-              : "Tham gia lớp bằng mã mời & nộp bài trực tuyến"}
+              ? "Tạo lớp, mở đợt thu bài & phê duyệt ngay trên Mobile"
+              : "Nhập mã lớp (VT-23D5), nộp bài v1 → v2 & nhận lời phê"}
           </Text>
         </View>
+        {teacherMode ? (
+          <AppButton
+            label={showCreateCourse ? "Đóng" : "Tạo lớp"}
+            compact
+            variant={showCreateCourse ? "outline" : "primary"}
+            icon={<Plus size={15} color={showCreateCourse ? theme.text : theme.primaryText} />}
+            onPress={() => {
+              setCourseFormErr(null);
+              setCourseFormMsg(null);
+              setShowCreateCourse((v) => !v);
+            }}
+          />
+        ) : null}
       </View>
+
+      {/* Live Actionable Notifications Strip */}
+      {notifItems.length > 0 ? (
+        <Card style={styles.notifCard}>
+          <View style={styles.notifHead}>
+            <Bell size={15} color={theme.text} />
+            <Text style={[styles.sectionLabel, { color: theme.text }]}>
+              Cần xử lý ({notifQuery.data?.badge_count ?? notifItems.length})
+            </Text>
+          </View>
+          {notifItems.slice(0, 3).map((item, idx) => (
+            <Pressable
+              key={`${item.type}-${item.assignment_id ?? idx}`}
+              onPress={() => {
+                if (item.assignment_id) {
+                  router.push(`/assignment/${item.assignment_id}` as Href);
+                }
+              }}
+              style={({ pressed }) => [
+                styles.notifRow,
+                {
+                  backgroundColor: theme.bgSubtle,
+                  borderColor: theme.border,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <View style={styles.flex1}>
+                <Text
+                  style={[styles.notifTitle, { color: theme.text }]}
+                  numberOfLines={1}
+                >
+                  {item.title}
+                </Text>
+                <Text
+                  style={[styles.notifSub, { color: theme.textSub }]}
+                  numberOfLines={1}
+                >
+                  {item.subtitle}
+                </Text>
+              </View>
+              <ChevronRight size={15} color={theme.textMuted} />
+            </Pressable>
+          ))}
+        </Card>
+      ) : null}
+
+      {/* Teacher Create Course Inline Form */}
+      {teacherMode && showCreateCourse ? (
+        <Card style={styles.joinCard}>
+          <Text style={[styles.sectionLabel, { color: theme.text }]}>
+            Tạo lớp học phần mới (tự sinh mã mời)
+          </Text>
+          <TextInput
+            value={newCourseCode}
+            onChangeText={setNewCourseCode}
+            placeholder="Mã lớp (VD: 23DTHD5)"
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.joinInput,
+              {
+                color: theme.text,
+                borderColor: theme.border,
+                backgroundColor: theme.bg,
+              },
+            ]}
+          />
+          <TextInput
+            value={newCourseName}
+            onChangeText={setNewCourseName}
+            placeholder="Tên môn học / lớp học phần"
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.joinInput,
+              {
+                color: theme.text,
+                borderColor: theme.border,
+                backgroundColor: theme.bg,
+              },
+            ]}
+          />
+          <TextInput
+            value={newCourseSem}
+            onChangeText={setNewCourseSem}
+            placeholder="Học kỳ (VD: HK1 2026-2027)"
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.joinInput,
+              {
+                color: theme.text,
+                borderColor: theme.border,
+                backgroundColor: theme.bg,
+              },
+            ]}
+          />
+          {courseFormErr ? (
+            <Text style={[styles.feedbackText, { color: theme.danger }]}>
+              {courseFormErr}
+            </Text>
+          ) : null}
+          <AppButton
+            label="Tạo lớp & Sinh mã mời"
+            compact
+            loading={createCourseMutation.isPending}
+            disabled={!newCourseCode.trim() || !newCourseName.trim()}
+            onPress={() => createCourseMutation.mutate()}
+          />
+        </Card>
+      ) : null}
+
+      {courseFormMsg ? (
+        <Text style={[styles.feedbackText, { color: theme.success, marginBottom: 8 }]}>
+          {courseFormMsg}
+        </Text>
+      ) : null}
 
       {/* Student Join Course Input */}
       {!teacherMode ? (
@@ -203,7 +537,7 @@ export default function CoursesScreen() {
           title="Chưa có lớp học nào"
           description={
             teacherMode
-              ? "Hãy tạo lớp học phần trên Web Workspace để đồng bộ lên ứng dụng di động."
+              ? "Nhấn nút 'Tạo lớp' ở góc trên phải để tạo lớp học phần mới và lấy mã mời cho sinh viên."
               : "Nhập mã mời lớp từ Giảng viên (ví dụ VT-23D5) ở phía trên để tham gia."
           }
         />
@@ -215,7 +549,10 @@ export default function CoursesScreen() {
               return (
                 <Pressable
                   key={c.id}
-                  onPress={() => setSelectedCourseId(c.id)}
+                  onPress={() => {
+                    setSelectedCourseId(c.id);
+                    setShowCreateAssign(false);
+                  }}
                   style={[
                     styles.courseCard,
                     {
@@ -250,19 +587,94 @@ export default function CoursesScreen() {
           </View>
 
           {/* Assignments of Active Course */}
-          <View style={styles.sectionHead}>
-            <FolderOpen size={16} color={theme.text} />
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Đợt Nộp Bài — {detail?.course_code || ""}
-            </Text>
+          <View style={styles.sectionHeadRow}>
+            <View style={styles.sectionHead}>
+              <FolderOpen size={16} color={theme.text} />
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                Đợt Nộp Bài — {detail?.course_code || ""}
+              </Text>
+            </View>
+            {teacherMode && activeCourseId ? (
+              <AppButton
+                label={showCreateAssign ? "Đóng" : "Mở đợt mới"}
+                compact
+                variant="outline"
+                icon={<Plus size={14} color={theme.text} />}
+                onPress={() => {
+                  setAssignFormErr(null);
+                  setAssignFormMsg(null);
+                  setShowCreateAssign((v) => !v);
+                }}
+              />
+            ) : null}
           </View>
+
+          {teacherMode && showCreateAssign && activeCourseId ? (
+            <Card style={styles.joinCard}>
+              <Text style={[styles.sectionLabel, { color: theme.text }]}>
+                Mở thư mục đợt nộp bài mới
+              </Text>
+              <TextInput
+                value={newAssignTitle}
+                onChangeText={setNewAssignTitle}
+                placeholder="Tên đợt bài tập (VD: Tiểu luận Giữa kỳ)"
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.joinInput,
+                  {
+                    color: theme.text,
+                    borderColor: theme.border,
+                    backgroundColor: theme.bg,
+                  },
+                ]}
+              />
+              <TextInput
+                value={newAssignInst}
+                onChangeText={setNewAssignInst}
+                placeholder="Hướng dẫn nộp bài (tùy chọn)..."
+                placeholderTextColor={theme.textMuted}
+                multiline
+                style={[
+                  styles.joinInput,
+                  styles.multilineInput,
+                  {
+                    color: theme.text,
+                    borderColor: theme.border,
+                    backgroundColor: theme.bg,
+                  },
+                ]}
+              />
+              {assignFormErr ? (
+                <Text style={[styles.feedbackText, { color: theme.danger }]}>
+                  {assignFormErr}
+                </Text>
+              ) : null}
+              <AppButton
+                label="Tạo đợt nộp bài"
+                compact
+                loading={createAssignMutation.isPending}
+                disabled={!newAssignTitle.trim()}
+                onPress={() => createAssignMutation.mutate()}
+              />
+            </Card>
+          ) : null}
+
+          {assignFormMsg ? (
+            <Text style={[styles.feedbackText, { color: theme.success, marginBottom: 8 }]}>
+              {assignFormMsg}
+            </Text>
+          ) : null}
 
           {courseDetailQuery.isLoading ? (
             <LoadingBlock message="Đang tải danh sách đợt bài tập..." />
           ) : !detail || detail.assignments.length === 0 ? (
             <EmptyState
               title="Chưa có đợt nộp bài"
-              description="Giảng viên chưa mở thư mục nộp bài nào trong lớp này."
+              description={
+                teacherMode
+                  ? "Bấm 'Mở đợt mới' ngay phía trên để mở thư mục thu bài cho lớp."
+                  : "Giảng viên chưa mở thư mục nộp bài nào trong lớp này."
+              }
             />
           ) : (
             <View style={styles.assignList}>
@@ -343,6 +755,10 @@ export default function CoursesScreen() {
   );
 }
 
+export default function CoursesScreen() {
+  return <CoursesContent embeddedInTab={false} />;
+}
+
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
   topRow: {
@@ -361,18 +777,49 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 19, fontWeight: "700" },
   subtitle: { fontSize: 12.5, marginTop: 2 },
+  guestCard: {
+    alignItems: "center",
+    paddingVertical: 24,
+    paddingHorizontal: 18,
+    gap: 12,
+  },
+  guestIconBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guestTitle: { fontSize: 17, fontWeight: "700", textAlign: "center" },
+  guestDesc: { fontSize: 13, lineHeight: 19, textAlign: "center" },
+  guestActions: { width: "100%", gap: 8, marginTop: 4 },
+  notifCard: { marginBottom: SPACING.md, gap: 8 },
+  notifHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  notifRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+  },
+  notifTitle: { fontSize: 12.5, fontWeight: "700" },
+  notifSub: { fontSize: 11.5, marginTop: 2 },
   joinCard: { marginBottom: SPACING.md, gap: 8 },
   sectionLabel: { fontSize: 13.5, fontWeight: "700" },
   joinRow: { flexDirection: "row", gap: 8, alignItems: "center" },
   joinInput: {
     flex: 1,
-    height: 40,
+    minHeight: 40,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     fontSize: 13.5,
-    fontWeight: "600",
+    fontWeight: "500",
   },
+  multilineInput: { minHeight: 68, textAlignVertical: "top" },
   feedbackText: { fontSize: 12.5, fontWeight: "600" },
   courseList: { gap: 10, marginBottom: SPACING.lg },
   courseCard: {
@@ -392,11 +839,18 @@ const styles = StyleSheet.create({
   metaTxt: { fontSize: 12, fontWeight: "600" },
   courseName: { fontSize: 15, fontWeight: "700", marginTop: 2 },
   courseTeacher: { fontSize: 12.5 },
+  sectionHeadRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+    gap: 8,
+  },
   sectionHead: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 10,
+    flex: 1,
   },
   sectionTitle: { fontSize: 15, fontWeight: "700" },
   assignList: { gap: 10 },

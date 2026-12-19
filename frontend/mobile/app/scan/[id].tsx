@@ -4,6 +4,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -169,6 +170,7 @@ export default function ScanDetailScreen() {
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>("");
   const [teacherNote, setTeacherNote] = useState("");
   const [reviewSuccessMsg, setReviewSuccessMsg] = useState<string | null>(null);
+  const [reviewErrorMsg, setReviewErrorMsg] = useState<string | null>(null);
   const [sentenceFilter, setSentenceFilter] = useState<"all" | "flagged">("all");
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -192,8 +194,14 @@ export default function ScanDetailScreen() {
   const pinMutation = useMutation({
     mutationFn: (nextPinned: boolean) => togglePinScanApi(scanId, nextPinned),
     onSuccess: () => {
+      setPdfError(null);
       queryClient.invalidateQueries({ queryKey: ["scan", scanId] });
       queryClient.invalidateQueries({ queryKey: ["history"] });
+    },
+    onError: (err: unknown) => {
+      setPdfError(
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái ghim."
+      );
     },
   });
 
@@ -204,20 +212,20 @@ export default function ScanDetailScreen() {
       class_code?: string;
     }) => saveTeacherReviewApi(scanId, payload),
     onSuccess: (res) => {
+      setReviewErrorMsg(null);
       setReviewSuccessMsg(
-        res.message || "Đã lưu đánh giá và đồng bộ lên SQL Server & PDF QR."
+        res.message || "Đã lưu đánh giá và đồng bộ 2 chiều với Lớp học & PDF QR."
       );
       queryClient.invalidateQueries({ queryKey: ["scan", scanId] });
       queryClient.invalidateQueries({ queryKey: ["history"] });
+      queryClient.invalidateQueries({ queryKey: ["drive-assignment"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications-summary"] });
     },
     onError: (err: unknown) => {
       const msg =
         err instanceof Error ? err.message : "Không thể lưu nhận xét giảng viên.";
-      if (Platform.OS === "web" && typeof window !== "undefined") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Lỗi lưu đánh giá", msg);
-      }
+      setReviewSuccessMsg(null);
+      setReviewErrorMsg(msg);
     },
   });
 
@@ -254,9 +262,20 @@ export default function ScanDetailScreen() {
       navigator.clipboard
     ) {
       await navigator.clipboard.writeText(code).catch(() => undefined);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+      return;
     }
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1800);
+    try {
+      await Share.share({
+        message: code,
+        title: "Mã chứng thực VeriText AI",
+      });
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Người dùng hủy chia sẻ
+    }
   }, []);
 
   const renderTopBar = (isPinned?: boolean) => (
@@ -956,6 +975,23 @@ export default function ScanDetailScreen() {
               ))}
             </View>
           </View>
+
+          {reviewErrorMsg ? (
+            <View
+              style={[
+                styles.inlineNotice,
+                {
+                  backgroundColor: theme.dangerBg,
+                  borderColor: theme.dangerBorder,
+                },
+              ]}
+            >
+              <ShieldAlert size={16} color={theme.danger} />
+              <Text style={[styles.inlineNoticeText, { color: theme.danger }]}>
+                {reviewErrorMsg}
+              </Text>
+            </View>
+          ) : null}
 
           {reviewSuccessMsg ? (
             <View

@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
@@ -48,6 +48,7 @@ import {
   updateProfileApi,
 } from "../../src/api/auth";
 import { ApiClientError, apiRequest, pingHealth } from "../../src/api/client";
+import { fetchCoursesApi } from "../../src/api/courses";
 import type {
   ClassSummaryItem,
   ClassroomBatchSummary,
@@ -95,6 +96,8 @@ interface MergedClassChip {
   code: string;
   name?: string;
   semester?: string;
+  joinCode?: string;
+  isDrive?: boolean;
   totalScans: number;
   avgAiPct: number | null;
 }
@@ -241,6 +244,13 @@ export default function AccountScreen() {
   };
 
   // Option 2 RBAC: strictly gated with enabled: isAuthenticated (0 HTTP 401 for Guest)
+  const driveCoursesQuery = useQuery({
+    queryKey: ["drive-courses", user?.id],
+    queryFn: fetchCoursesApi,
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
+
   const classesSummaryQuery = useQuery({
     queryKey: ["account", "classes-summary", user?.id],
     queryFn: () =>
@@ -273,15 +283,33 @@ export default function AccountScreen() {
     const seen = new Set<string>();
     const list: MergedClassChip[] = [];
 
+    // Nguồn chuẩn duy nhất: Classroom Drive (/api/v1/courses)
+    for (const c of driveCoursesQuery.data?.courses || []) {
+      const code = String(c.course_code || "").trim();
+      if (!code || seen.has(code.toLowerCase())) continue;
+      seen.add(code.toLowerCase());
+      const stat = summaryMap[code];
+      list.push({
+        code,
+        name: c.course_name,
+        semester: c.semester,
+        joinCode: c.join_code,
+        isDrive: true,
+        totalScans: stat ? stat.total_scans : c.submission_count,
+        avgAiPct: stat ? stat.avg_ai_pct : null,
+      });
+    }
+
     for (const mc of user.managed_classes || []) {
       const code = String(mc.code || "").trim();
-      if (!code) continue;
-      seen.add(code);
+      if (!code || seen.has(code.toLowerCase())) continue;
+      seen.add(code.toLowerCase());
       const stat = summaryMap[code];
       list.push({
         code,
         name: mc.name,
         semester: mc.semester,
+        isDrive: false,
         totalScans: stat ? stat.total_scans : 0,
         avgAiPct: stat ? stat.avg_ai_pct : null,
       });
@@ -289,17 +317,18 @@ export default function AccountScreen() {
 
     for (const stat of Object.values(summaryMap)) {
       const code = String(stat.class_code || "").trim();
-      if (!code || seen.has(code)) continue;
-      seen.add(code);
+      if (!code || seen.has(code.toLowerCase())) continue;
+      seen.add(code.toLowerCase());
       list.push({
         code,
+        isDrive: false,
         totalScans: stat.total_scans,
         avgAiPct: stat.avg_ai_pct,
       });
     }
 
     return list;
-  }, [user, classesSummaryQuery.data]);
+  }, [user, driveCoursesQuery.data, classesSummaryQuery.data]);
 
   const updateProfileMutation = useMutation({
     mutationFn: updateProfileApi,
@@ -939,16 +968,26 @@ export default function AccountScreen() {
               <View style={styles.cardTitleGroup}>
                 <Users size={16} color={theme.textSub} />
                 <Text style={[styles.subCardTitle, { color: theme.text }]}>
-                  Lớp học phần quản lý
+                  Lớp học phần (Classroom Drive)
                 </Text>
               </View>
-              <Pressable
-                onPress={() => classesSummaryQuery.refetch()}
-                hitSlop={8}
-                disabled={classesSummaryQuery.isFetching}
-              >
-                <RefreshCw size={15} color={theme.textMuted} />
-              </Pressable>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Pressable onPress={() => router.push("/(tabs)/classroom" as Href)}>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.info }}>
+                    Mở lớp →
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    void driveCoursesQuery.refetch();
+                    void classesSummaryQuery.refetch();
+                  }}
+                  hitSlop={8}
+                  disabled={classesSummaryQuery.isFetching || driveCoursesQuery.isFetching}
+                >
+                  <RefreshCw size={15} color={theme.textMuted} />
+                </Pressable>
+              </View>
             </View>
 
             {classesSummaryQuery.isLoading ? (
@@ -972,13 +1011,14 @@ export default function AccountScreen() {
             ) : (
               <View style={styles.chipWrap}>
                 {mergedClasses.map((cls) => (
-                  <View
+                  <Pressable
                     key={cls.code}
+                    onPress={() => router.push("/(tabs)/classroom" as Href)}
                     style={[
                       styles.classChip,
                       {
                         backgroundColor: theme.bgSubtle,
-                        borderColor: theme.border,
+                        borderColor: cls.isDrive ? theme.text : theme.border,
                       },
                     ]}
                   >
@@ -1003,7 +1043,7 @@ export default function AccountScreen() {
                             { color: theme.textSub },
                           ]}
                         >
-                          {cls.totalScans} bài
+                          {cls.joinCode ? cls.joinCode : `${cls.totalScans} bài`}
                         </Text>
                       </View>
                     </View>
@@ -1025,7 +1065,7 @@ export default function AccountScreen() {
                         AI TB: {cls.avgAiPct.toFixed(1)}%
                       </Text>
                     ) : null}
-                  </View>
+                  </Pressable>
                 ))}
               </View>
             )}

@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Image as RNImage,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
@@ -21,12 +23,18 @@ import {
   FileUp,
   Image as ImageIcon,
   ScanLine,
+  Send,
   Server,
   Sparkles,
   UserCheck,
   X,
 } from "lucide-react-native";
 import { pingHealth } from "../../src/api/client";
+import {
+  fetchOpenAssignmentsForSubmitApi,
+  submitAssignmentTextOrScanApi,
+  type OpenAssignmentOption,
+} from "../../src/api/courses";
 import { detectTextWebApi, detectUploadFileApi } from "../../src/api/detect";
 import type { DetectFullResponse, StrictnessPreset } from "../../src/api/types";
 import { ScanResultView } from "../../src/components/scan/ScanResultView";
@@ -163,6 +171,51 @@ export default function ScanScreen() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [ocrFilledNote, setOcrFilledNote] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<DetectFullResponse | null>(null);
+
+  // Quick submit self-check -> assignment (Student)
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [openAssigns, setOpenAssigns] = useState<OpenAssignmentOption[]>([]);
+  const [loadingAssigns, setLoadingAssigns] = useState(false);
+  const [quickSubmitErr, setQuickSubmitErr] = useState<string | null>(null);
+  const [quickSubmittingId, setQuickSubmittingId] = useState<number | null>(null);
+
+  const openQuickSubmitModal = async () => {
+    setSubmitModalOpen(true);
+    setLoadingAssigns(true);
+    setQuickSubmitErr(null);
+    try {
+      const res = await fetchOpenAssignmentsForSubmitApi();
+      setOpenAssigns(res.assignments || []);
+    } catch (err: unknown) {
+      setQuickSubmitErr(
+        err instanceof Error ? err.message : "Không thể tải danh sách đợt bài tập."
+      );
+    } finally {
+      setLoadingAssigns(false);
+    }
+  };
+
+  const handleConfirmQuickSubmit = async (aid: number) => {
+    if (!scanResult?.scan_id) return;
+    setQuickSubmittingId(aid);
+    setQuickSubmitErr(null);
+    try {
+      await submitAssignmentTextOrScanApi(aid, {
+        source_scan_id: scanResult.scan_id,
+      });
+      setSubmitModalOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["drive-courses"] }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["drive-course-detail"] }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["notifications-summary"] }).catch(() => undefined);
+      router.push(`/assignment/${aid}` as Href);
+    } catch (err: unknown) {
+      setQuickSubmitErr(
+        err instanceof Error ? err.message : "Không thể chuyển nộp bản này."
+      );
+    } finally {
+      setQuickSubmittingId(null);
+    }
+  };
 
   const presetSyncedRef = useRef(false);
 
@@ -766,8 +819,102 @@ export default function ScanScreen() {
         />
       ) : null}
 
+      {/* DIRECT SUBMIT BRIDGE (STUDENT SELF-CHECK -> ASSIGNMENT) */}
+      {scanResult && scanResult.scan_id && user?.role === "student" ? (
+        <Card>
+          <View style={styles.quickSubmitBar}>
+            <View style={styles.flex1}>
+              <Text style={[styles.attachName, { color: theme.text }]}>
+                Hài lòng với bản tự kiểm tra này?
+              </Text>
+              <Text style={[styles.attachMeta, { color: theme.textSub }]}>
+                Chuyển nộp thẳng vào đợt bài tập đang mở, không cần chọn lại tệp.
+              </Text>
+            </View>
+            <AppButton
+              label="Nộp vào bài tập"
+              compact
+              icon={<Send size={14} color={theme.primaryText} />}
+              onPress={openQuickSubmitModal}
+            />
+          </View>
+        </Card>
+      ) : null}
+
       {/* SCAN RESULT */}
       {scanResult ? <ScanResultView data={scanResult} /> : null}
+
+      <Modal
+        visible={submitModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSubmitModalOpen(false)}
+      >
+        <View style={styles.qsModalOverlay}>
+          <View
+            style={[
+              styles.qsModalCard,
+              { backgroundColor: theme.card, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.inputTopBar}>
+              <Text style={[styles.inputLabel, { color: theme.text }]}>
+                Chọn đợt bài tập để nộp thẳng
+              </Text>
+              <Pressable onPress={() => setSubmitModalOpen(false)} hitSlop={8}>
+                <X size={20} color={theme.textSub} />
+              </Pressable>
+            </View>
+            {quickSubmitErr ? (
+              <Text style={{ color: theme.danger, fontSize: 12.5, fontWeight: "600" }}>
+                {quickSubmitErr}
+              </Text>
+            ) : null}
+            {loadingAssigns ? (
+              <Text style={{ color: theme.textSub, fontSize: 13 }}>
+                Đang tải đợt bài tập đang mở...
+              </Text>
+            ) : openAssigns.length === 0 ? (
+              <Text style={{ color: theme.textSub, fontSize: 13 }}>
+                Chưa có đợt bài tập nào đang mở. Hãy sang tab Lớp học để nhập mã mời lớp trước.
+              </Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 320 }}>
+                {openAssigns.map((a) => (
+                  <Pressable
+                    key={a.id}
+                    disabled={quickSubmittingId !== null}
+                    onPress={() => handleConfirmQuickSubmit(a.id)}
+                    style={({ pressed }) => [
+                      styles.qsOptionRow,
+                      {
+                        backgroundColor: theme.bgSubtle,
+                        borderColor: theme.border,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.flex1}>
+                      <Text style={[styles.attachName, { color: theme.text }]}>
+                        [{a.course_code}] {a.title}
+                      </Text>
+                      <Text style={[styles.attachMeta, { color: theme.textSub }]}>
+                        {a.latest_version > 0
+                          ? `Nộp lại phiên bản v${a.next_version}`
+                          : "Nộp mới phiên bản v1"}{" "}
+                        • Hạn: {a.due_at || "Không giới hạn"}
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.text, fontWeight: "700", fontSize: 12 }}>
+                      {quickSubmittingId === a.id ? "Đang nộp..." : "Nộp →"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -1000,5 +1147,32 @@ const styles = StyleSheet.create({
   },
   scanBtn: {
     marginTop: 16,
+  },
+  quickSubmitBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  qsModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.48)",
+    justifyContent: "center",
+    padding: SPACING.lg,
+  },
+  qsModalCard: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: 12,
+    maxHeight: "80%",
+  },
+  qsOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginBottom: 8,
   },
 });

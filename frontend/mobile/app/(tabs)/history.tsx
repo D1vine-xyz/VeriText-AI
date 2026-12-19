@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   FlatList,
-  Platform,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -92,6 +91,8 @@ export default function HistoryTabScreen() {
   const [activeFilter, setActiveFilter] = useState<FilterChipId>("all");
   const [demoLoading, setDemoLoading] = useState<"teacher" | "student" | null>(null);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<HistoryListItem | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   useEffect(() => {
@@ -145,34 +146,30 @@ export default function HistoryTabScreen() {
     mutationFn: ({ scanId, isPinned }: { scanId: number; isPinned: boolean }) =>
       togglePinScanApi(scanId, isPinned),
     onSuccess: (_res, vars) => {
+      setActionError(null);
       queryClient.invalidateQueries({ queryKey: ["history"] });
       queryClient.invalidateQueries({ queryKey: ["scan", vars.scanId] });
     },
     onError: (err: unknown) => {
-      const msg =
-        err instanceof Error ? err.message : "Không thể cập nhật trạng thái ghim.";
-      if (Platform.OS === "web" && typeof window !== "undefined") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Lỗi ghim bài", msg);
-      }
+      setActionError(
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái ghim."
+      );
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (scanId: number) => deleteScanApi(scanId),
     onSuccess: () => {
+      setActionError(null);
+      setDeleteTarget(null);
       queryClient.invalidateQueries({ queryKey: ["history"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
     },
     onError: (err: unknown) => {
-      const msg =
-        err instanceof Error ? err.message : "Không thể xóa bản ghi khỏi lịch sử.";
-      if (Platform.OS === "web" && typeof window !== "undefined") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Lỗi xóa bản ghi", msg);
-      }
+      setDeleteTarget(null);
+      setActionError(
+        err instanceof Error ? err.message : "Không thể xóa bản ghi khỏi lịch sử."
+      );
     },
   });
 
@@ -212,27 +209,10 @@ export default function HistoryTabScreen() {
     }
   }, [historyQuery, isAuthenticated, statsQuery]);
 
-  const confirmDelete = useCallback(
-    (item: HistoryListItem) => {
-      const title = item.title || `Lượt quét #${item.id}`;
-      const message = `Bạn có chắc chắn muốn xóa vĩnh viễn "${title}" khỏi SQL Server?`;
-      if (Platform.OS === "web" && typeof window !== "undefined") {
-        if (window.confirm(message)) {
-          deleteMutation.mutate(item.id);
-        }
-        return;
-      }
-      Alert.alert("Xác nhận xóa bản ghi", message, [
-        { text: "Hủy", style: "cancel" },
-        {
-          text: "Xóa",
-          style: "destructive",
-          onPress: () => deleteMutation.mutate(item.id),
-        },
-      ]);
-    },
-    [deleteMutation]
-  );
+  const confirmDelete = useCallback((item: HistoryListItem) => {
+    setActionError(null);
+    setDeleteTarget(item);
+  }, []);
 
   // OPTION 2 GUEST GATE: Không kích hoạt bất kỳ API authenticated nào khi chưa đăng nhập
   if (!isAuthenticated) {
@@ -357,7 +337,7 @@ export default function HistoryTabScreen() {
 
       {/* Classroom & Submission Drive Quick Banner (Student & Teacher) */}
       <Pressable
-        onPress={() => router.push("/courses" as Href)}
+        onPress={() => router.push("/(tabs)/classroom" as Href)}
         style={({ pressed }) => [
           {
             flexDirection: "row",
@@ -514,6 +494,23 @@ export default function HistoryTabScreen() {
           );
         })}
       </ScrollView>
+
+      {/* Action Error Banner (inline, no browser alert) */}
+      {actionError ? (
+        <View
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: theme.dangerBg,
+              borderColor: theme.dangerBorder,
+            },
+          ]}
+        >
+          <Text style={[styles.errorBannerText, { color: theme.danger }]}>
+            {actionError}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Result Count Bar */}
       {!historyQuery.isLoading && !historyQuery.isError ? (
@@ -728,6 +725,62 @@ export default function HistoryTabScreen() {
           />
         }
       />
+
+      {/* Flat Delete Confirm Modal (replaces native window.confirm/Alert) */}
+      <Modal
+        visible={Boolean(deleteTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteTarget(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.45)",
+            justifyContent: "center",
+            padding: SPACING.lg,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+              borderWidth: 1,
+              borderRadius: RADIUS.lg,
+              padding: SPACING.md,
+              gap: 12,
+            }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>
+              Xác nhận xóa bản ghi
+            </Text>
+            <Text style={{ fontSize: 13.5, lineHeight: 20, color: theme.textSub }}>
+              Bạn có chắc chắn muốn xóa &quot;
+              {deleteTarget?.title || `Lượt quét #${deleteTarget?.id ?? ""}`}
+              &quot; khỏi lịch sử SQL Server?
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <AppButton
+                label="Hủy"
+                variant="outline"
+                compact
+                onPress={() => setDeleteTarget(null)}
+                style={styles.flex1}
+              />
+              <AppButton
+                label="Xóa vĩnh viễn"
+                variant="danger"
+                compact
+                loading={deleteMutation.isPending}
+                onPress={() => {
+                  if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+                }}
+                style={styles.flex1}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
