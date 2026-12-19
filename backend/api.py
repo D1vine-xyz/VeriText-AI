@@ -1326,6 +1326,11 @@ async def compare_document_versions_endpoint(
 
     def _resolve_side(scan_id: Optional[int], raw_text: Optional[str], side_label: str) -> Dict[str, Any]:
         if scan_id is not None:
+            if role == "student" and cdb.is_scan_ai_hidden_for_student(int(scan_id), user_id):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Giảng viên đang tắt quyền xem điểm AI cho bài nộp này nên không thể đối chiếu % AI.",
+                )
             rec = db.get_scan_by_id(int(scan_id), user_id=user_id, role=role)
             if not rec:
                 raise HTTPException(
@@ -1428,7 +1433,13 @@ def save_teacher_review(
     req: UpdateScanReviewRequest,
     current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
 ):
-    """Giảng viên ghi trạng thái duyệt & lời phê cho lượt quét (lưu SQL Server và đồng bộ ra PDF QR)."""
+    """Giảng viên ghi trạng thái duyệt & lời phê cho lượt quét (đồng bộ 2 chiều sang Classroom Drive & PDF QR)."""
+    sub_link = cdb.get_submission_link_by_scan(scan_id)
+    if sub_link and current_user["role"] != "admin" and int(sub_link["teacher_id"]) != int(current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ giảng viên phụ trách lớp học phần này mới được phê duyệt bài nộp.",
+        )
     org_parts = [p for p in [current_user.get("department_name"), current_user.get("school_name")] if p]
     reviewer_org = " — ".join(org_parts)
     try:
@@ -1439,12 +1450,13 @@ def save_teacher_review(
             review_status=req.review_status,
             teacher_note=req.teacher_note,
             class_code=req.class_code,
+            sync_submission=True,
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét để đánh giá.")
-    return {"success": True, "message": "Đã lưu đánh giá và lời phê vào biên bản!", "review": updated}
+    return {"success": True, "message": "Đã lưu đánh giá và đồng bộ biên bản!", "review": updated}
 
 
 @app.patch("/api/v1/history/{scan_id}/pin", tags=["History"])
@@ -1465,7 +1477,12 @@ def delete_scan_record(
     scan_id: int,
     current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL (yêu cầu đăng nhập)."""
+    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL (chặn sinh viên xóa lượt chấm của bài đã nộp vào Lớp học)."""
+    if current_user["role"] == "student" and cdb.get_submission_link_by_scan(scan_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không thể xóa lượt chấm đã gắn với bài nộp chính thức trong Lớp học.",
+        )
     success = db.delete_scan(scan_id, user_id=current_user["id"], role=current_user["role"])
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy mục để xóa hoặc bạn không có quyền.")
@@ -1551,6 +1568,13 @@ def verify_audit_certificate(audit_code: str):
         }
 
     scan_id = int(m.group(1))
+    if cdb.is_scan_ai_hidden_public(scan_id):
+        return {
+            "valid": False,
+            "audit_code": clean_code,
+            "ai_hidden_by_teacher": True,
+            "message": "Giảng viên đang tắt chế độ công khai điểm AI cho bài nộp thuộc biên bản này.",
+        }
     record = db.get_scan_public_verification(scan_id)
     if not record:
         return {
@@ -1909,6 +1933,7 @@ def create_assignment_endpoint(
             filter_references=req.filter_references,
             allow_student_see_ai=req.allow_student_see_ai,
             allow_resubmit=req.allow_resubmit,
+            role=current_user["role"],
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -2151,11 +2176,14 @@ async def submit_assignment_endpoint(
     sub_rec = res_pack["submission"]
     analysis = res_pack["analysis"]
     allow_see = bool(ctx["allow_student_see_ai"])
+    safe_sub = dict(sub_rec)
+    if not allow_see:
+        safe_sub["scan_id"] = None
 
     resp: Dict[str, Any] = {
         "success": True,
         "message": f"Đã nộp bài phiên bản v{sub_rec['version_number']} thành công!" + (" (Nộp sau hạn)" if is_late else ""),
-        "submission": sub_rec,
+        "submission": safe_sub,
         "ai_hidden_by_teacher": not allow_see,
         "disclaimer": bp.ACADEMIC_DISCLAIMER_VI,
     }

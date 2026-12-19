@@ -397,7 +397,7 @@ def get_course_detail(course_id: int, user_id: int, role: str) -> Optional[Dict[
                         "teacher_grade": ms[5] or "",
                         "teacher_feedback": ms[6] or "",
                         "submitted_at": _fmt_dt(ms[7]),
-                        "scan_id": int(ms[8]) if ms[8] else None,
+                        "scan_id": int(ms[8]) if (allow_see_ai and ms[8]) else None,
                         "ai_probability": float(ms[9]) if (allow_see_ai and ms[9] is not None) else None,
                         "risk_level": (ms[10] or "") if allow_see_ai else "",
                         "ai_hidden_by_teacher": not allow_see_ai,
@@ -456,6 +456,7 @@ def create_assignment(
     filter_references: bool = True,
     allow_student_see_ai: bool = True,
     allow_resubmit: bool = True,
+    role: str = "teacher",
 ) -> Optional[Dict[str, Any]]:
     clean_title = str(title or "").strip()[:255]
     if not clean_title:
@@ -469,9 +470,14 @@ def create_assignment(
 
     with db.get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(teacher_id)))
-        if not cursor.fetchone():
+        if role == "admin":
+            cursor.execute("SELECT id, teacher_id FROM courses WHERE id = ?;", (int(course_id),))
+        else:
+            cursor.execute("SELECT id, teacher_id FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(teacher_id)))
+        course_row = cursor.fetchone()
+        if not course_row:
             return None
+        owner_teacher_id = int(course_row[1])
 
         cursor.execute(
             """
@@ -485,7 +491,7 @@ def create_assignment(
             """,
             (
                 int(course_id),
-                int(teacher_id),
+                owner_teacher_id,
                 clean_title,
                 clean_inst or None,
                 due_dt,
@@ -505,7 +511,7 @@ def create_assignment(
     return {
         "id": aid,
         "course_id": int(course_id),
-        "teacher_id": int(teacher_id),
+        "teacher_id": owner_teacher_id,
         "title": clean_title,
         "instructions": clean_inst,
         "due_at": _fmt_dt(due_dt),
@@ -869,7 +875,7 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
             ai_prob = float(r[16]) if r[16] is not None else None
             my_subs.append({
                 "id": int(r[0]),
-                "scan_id": int(r[1]) if r[1] else None,
+                "scan_id": int(r[1]) if (allow_see_ai and r[1]) else None,
                 "version_number": ver_num,
                 "has_previous_version": ver_num > 1,
                 "original_filename": r[3] or "",
@@ -1073,7 +1079,7 @@ def get_previous_submission(submission_id: int) -> Optional[Dict[str, Any]]:
 
 
 def is_scan_ai_hidden_for_student(scan_id: int, student_id: int) -> bool:
-    """Kiểm tra lượt quét có thuộc đợt bài tập đang ẩn kết quả AI với sinh viên hay không (chống lách qua /history hoặc /report/pdf)."""
+    """Kiểm tra lượt quét có thuộc đợt bài tập đang ẩn kết quả AI với sinh viên hay không (chống lách qua /history, /compare hoặc /report/pdf)."""
     with db.get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
@@ -1086,6 +1092,52 @@ def is_scan_ai_hidden_for_student(scan_id: int, student_id: int) -> bool:
             (int(scan_id), int(student_id)),
         )
         return cursor.fetchone() is not None
+
+
+def is_scan_ai_hidden_public(scan_id: int) -> bool:
+    """Kiểm tra lượt quét có thuộc đợt bài tập đang ẩn kết quả AI (chặn lách qua cổng tra cứu công khai /verify/{audit_code})."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT TOP 1 1
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            WHERE s.scan_id = ? AND a.allow_student_see_ai = 0;
+            """,
+            (int(scan_id),),
+        )
+        return cursor.fetchone() is not None
+
+
+def get_submission_link_by_scan(scan_id: int) -> Optional[Dict[str, Any]]:
+    """Tra cứu liên kết giữa scan_id trong detection_history với bài nộp trong assignment_submissions (phục vụ bảo vệ toàn vẹn & phân quyền duyệt)."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT TOP 1 s.id, s.assignment_id, s.student_id, a.teacher_id, a.course_id,
+                         a.allow_student_see_ai, c.course_code, a.title
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            INNER JOIN courses c ON a.course_id = c.id
+            WHERE s.scan_id = ?;
+            """,
+            (int(scan_id),),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return {
+            "submission_id": int(row[0]),
+            "assignment_id": int(row[1]),
+            "student_id": int(row[2]),
+            "teacher_id": int(row[3]),
+            "course_id": int(row[4]),
+            "allow_student_see_ai": bool(row[5]),
+            "course_code": row[6] or "",
+            "assignment_title": row[7] or "",
+        }
 
 
 def has_student_submitted_assignment(assignment_id: int, student_id: int) -> bool:
@@ -1152,30 +1204,41 @@ def review_submission(
             """,
             (st, clean_grade or None, clean_fb or None, clean_reviewer, int(submission_id)),
         )
-        conn.commit()
 
-    # Đồng bộ lời phê & trạng thái sang detection_history để xuất Biên bản PDF QR có đầy đủ thông tin!
-    if scan_id:
-        pdf_note_parts = []
-        if assign_title:
-            pdf_note_parts.append(f"[{course_code} • {assign_title}]")
-        if clean_grade:
-            pdf_note_parts.append(f"Điểm GV: {clean_grade}")
-        if clean_fb:
-            pdf_note_parts.append(clean_fb)
-        combined_note = " — ".join(pdf_note_parts) if pdf_note_parts else ""
-        mapped_review_status = st if st in ("approved", "revise", "interview") else ""
-        try:
-            db.update_scan_review(
-                scan_id=scan_id,
-                reviewer_name=clean_reviewer,
-                reviewer_org=reviewer_org,
-                review_status=mapped_review_status,
-                teacher_note=combined_note,
-                class_code=course_code,
+        # Đồng bộ 2 chiều nguyên tử trong cùng 1 transaction sang detection_history để xuất Biên bản PDF QR khớp 100%!
+        if scan_id:
+            pdf_note_parts = []
+            if assign_title:
+                pdf_note_parts.append(f"[{course_code} • {assign_title}]")
+            if clean_grade:
+                pdf_note_parts.append(f"Điểm GV: {clean_grade}")
+            if clean_fb:
+                pdf_note_parts.append(clean_fb)
+            combined_note = (" — ".join(pdf_note_parts) if pdf_note_parts else "")[:2000]
+            mapped_review_status = st if st in ("approved", "revise", "interview") else ""
+            clean_org = str(reviewer_org or "").strip()[:255]
+            cursor.execute(
+                """
+                UPDATE detection_history
+                SET review_status = ?,
+                    teacher_note = ?,
+                    reviewed_by = ?,
+                    reviewed_by_org = ?,
+                    reviewed_at = GETDATE(),
+                    class_code = COALESCE(NULLIF(?, ''), class_code)
+                WHERE id = ?;
+                """,
+                (
+                    mapped_review_status or None,
+                    combined_note or None,
+                    clean_reviewer,
+                    clean_org or None,
+                    str(course_code or "").strip()[:60],
+                    int(scan_id),
+                ),
             )
-        except Exception:
-            pass
+
+        conn.commit()
 
     return {
         "submission_id": int(submission_id),

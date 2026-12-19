@@ -354,6 +354,166 @@ class TestClassroomDriveAPI(unittest.TestCase):
         course_folder = sm.SUBMISSIONS_ROOT / f"course_{course_id}"
         self.assertFalse(course_folder.exists())
 
+    def test_03_hidden_ai_no_leaks_integrity_and_two_way_review_sync(self):
+        """P0.1: Chống rò rỉ ẩn điểm AI trên mọi endpoint, chống SV xóa bài đã nộp và đồng bộ phê duyệt 2 chiều."""
+        temp_teacher2_email = f"gv_other_{uuid.uuid4().hex[:8]}@veritext.test"
+        course_id = None
+        scan_id = None
+        try:
+            # 0. Tạo giảng viên thứ 2 để test cô lập quyền phê duyệt bài nộp theo lớp
+            t2_reg = self.client.post("/api/v1/auth/register", json={
+                "email": temp_teacher2_email,
+                "password": "Password123!",
+                "confirm_password": "Password123!",
+                "full_name": "Giảng Viên Khác",
+                "role": "teacher",
+            })
+            self.assertEqual(t2_reg.status_code, 200, t2_reg.text)
+            teacher2_headers = {"Authorization": f"Bearer {t2_reg.json()['access_token']}"}
+
+            # 1. Tạo lớp mã riêng & đợt nộp ban đầu BẬT ẩn điểm AI (allow_student_see_ai=False)
+            uniq_code = f"SEC_{uuid.uuid4().hex[:6].upper()}"
+            c_res = self.client.post(
+                "/api/v1/courses",
+                json={"course_code": uniq_code, "course_name": "Kiểm định bảo mật ẩn điểm AI"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(c_res.status_code, 200, c_res.text)
+            course_id = c_res.json()["course"]["id"]
+            join_code = c_res.json()["course"]["join_code"]
+            self.created_course_ids.append(course_id)
+
+            a_res = self.client.post(
+                f"/api/v1/courses/{course_id}/assignments",
+                json={"title": "Đợt ẩn điểm AI P0.1", "allow_student_see_ai": False, "allow_resubmit": True},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(a_res.status_code, 200, a_res.text)
+            assign_id = a_res.json()["assignment"]["id"]
+
+            j_res = self.client.post("/api/v1/courses/join", json={"join_code": join_code}, headers=self.student_headers)
+            self.assertEqual(j_res.status_code, 200, j_res.text)
+
+            # Ghi nhận stats của SV trước khi nộp bài ẩn điểm AI
+            stats_before = self.client.get("/api/v1/stats", headers=self.student_headers).json()
+
+            # 2. SV nộp bài vào đợt ẩn AI -> response phải ẩn scan_id và không trả block analysis
+            essay = (
+                "Trí tuệ nhân tạo ngày nay đóng vai trò then chốt trong việc nâng cao hiệu quả xử lý dữ liệu học thuật. "
+                "Tuy nhiên việc sử dụng cần minh bạch và có kiểm chứng rõ ràng từ giảng viên phụ trách môn học."
+            )
+            sub_res = self.client.post(
+                f"/api/v1/assignments/{assign_id}/submit",
+                files={"file": ("BaiNop_AnAI.txt", io.BytesIO(essay.encode("utf-8")), "text/plain")},
+                headers=self.student_headers,
+            )
+            self.assertEqual(sub_res.status_code, 200, sub_res.text)
+            self.assertTrue(sub_res.json()["ai_hidden_by_teacher"])
+            self.assertNotIn("analysis", sub_res.json())
+            self.assertIsNone(sub_res.json()["submission"]["scan_id"])
+            sub_id = sub_res.json()["submission"]["id"]
+
+            # GV vẫn xem được đầy đủ scan_id và audit_code thật
+            gv_assign = self.client.get(f"/api/v1/assignments/{assign_id}", headers=self.teacher_headers).json()
+            sub_row = gv_assign["submissions"][0]
+            scan_id = sub_row["scan_id"]
+            audit_code = sub_row["audit_code"]
+            self.assertIsNotNone(scan_id)
+            self.assertTrue(audit_code)
+            self.created_scan_ids.append(scan_id)
+
+            # 3. Kiểm chứng 6 cửa ngõ chống rò rỉ ẩn AI cho Sinh viên
+            # 3a. /api/v1/history không được chứa scan_id ẩn
+            sv_hist = self.client.get(f"/api/v1/history?limit=100&class_code={uniq_code}", headers=self.student_headers)
+            self.assertEqual(sv_hist.status_code, 200)
+            self.assertFalse(any(it["id"] == scan_id for it in sv_hist.json()["history"]))
+
+            # 3b. /api/v1/history/export không được chứa scan_id ẩn
+            sv_csv = self.client.get(f"/api/v1/history/export?format=csv&class_code={uniq_code}", headers=self.student_headers)
+            self.assertEqual(sv_csv.status_code, 200)
+            self.assertNotIn(f"#{scan_id}", sv_csv.content.decode("utf-8-sig"))
+
+            # 3c. /api/v1/compare phải chặn 403 nếu SV truyền scan_id ẩn
+            sv_cmp = self.client.post(
+                "/api/v1/compare",
+                json={"old_scan_id": scan_id, "new_scan_id": scan_id},
+                headers=self.student_headers,
+            )
+            self.assertEqual(sv_cmp.status_code, 403)
+
+            # 3d. /api/v1/stats và /api/v1/classes/summary không lộ bài ẩn AI
+            stats_after = self.client.get("/api/v1/stats", headers=self.student_headers).json()
+            self.assertEqual(stats_after["total_scans"], stats_before["total_scans"])
+            self.assertEqual(stats_after["ai_count"], stats_before["ai_count"])
+            cls_sum = self.client.get("/api/v1/classes/summary", headers=self.student_headers).json()["classes"]
+            self.assertNotIn(uniq_code, cls_sum)
+
+            # 3e. /api/v1/verify/{audit_code} phải chặn khi đợt bài đang tắt công khai điểm AI
+            ver_hidden = self.client.get(f"/api/v1/verify/{audit_code}").json()
+            self.assertFalse(ver_hidden["valid"])
+            self.assertTrue(ver_hidden.get("ai_hidden_by_teacher"))
+
+            # 4. Chặn SV tự xóa scan_id của bài đã nộp (403) — bảo vệ toàn vẹn dữ liệu
+            del_attempt = self.client.delete(f"/api/v1/history/{scan_id}", headers=self.student_headers)
+            self.assertEqual(del_attempt.status_code, 403)
+
+            # 5. Đồng bộ phê duyệt 2 chiều (Drive <-> History) và khóa cô lập GV khác
+            # 5a. GV duyệt từ Drive (đặt điểm 9.0 / 10)
+            rev_drive = self.client.patch(
+                f"/api/v1/submissions/{sub_id}/review",
+                json={"submission_status": "approved", "teacher_grade": "9.0 / 10", "teacher_feedback": "Duyệt lần 1 từ Drive."},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(rev_drive.status_code, 200, rev_drive.text)
+
+            # 5b. GV khác không được duyệt qua PATCH /history/{scan_id}/review (403)
+            t2_rev = self.client.patch(
+                f"/api/v1/history/{scan_id}/review",
+                json={"review_status": "revise", "teacher_note": "Sửa lậu"},
+                headers=teacher2_headers,
+            )
+            self.assertEqual(t2_rev.status_code, 403)
+
+            # 5c. GV phụ trách sửa duyệt từ màn Lịch sử -> phải đồng bộ ngược về assignment_submissions & giữ nguyên teacher_grade!
+            rev_hist = self.client.patch(
+                f"/api/v1/history/{scan_id}/review",
+                json={"review_status": "revise", "teacher_note": "Cập nhật lời phê từ màn XAI/Lịch sử."},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(rev_hist.status_code, 200, rev_hist.text)
+
+            gv_after = self.client.get(f"/api/v1/assignments/{assign_id}", headers=self.teacher_headers).json()
+            synced_sub = gv_after["submissions"][0]
+            self.assertEqual(synced_sub["submission_status"], "revise")
+            self.assertEqual(synced_sub["teacher_feedback"], "Cập nhật lời phê từ màn XAI/Lịch sử.")
+            self.assertEqual(synced_sub["teacher_grade"], "9.0 / 10")
+
+            # 6. Khi GV bật lại allow_student_see_ai=True -> SV xem lại được lịch sử và cổng QR hoạt động lại
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/v1/assignments/{assign_id}",
+                    json={"allow_student_see_ai": True},
+                    headers=self.teacher_headers,
+                ).status_code,
+                200,
+            )
+            ver_open = self.client.get(f"/api/v1/verify/{audit_code}").json()
+            self.assertTrue(ver_open["valid"])
+            sv_hist_open = self.client.get(f"/api/v1/history?limit=100&class_code={uniq_code}", headers=self.student_headers).json()
+            self.assertTrue(any(it["id"] == scan_id for it in sv_hist_open["history"]))
+        finally:
+            if course_id:
+                self.client.delete(f"/api/v1/courses/{course_id}", headers=self.teacher_headers)
+                if course_id in self.created_course_ids:
+                    self.created_course_ids.remove(course_id)
+            if scan_id:
+                db.delete_scan(int(scan_id), role="admin")
+                if scan_id in self.created_scan_ids:
+                    self.created_scan_ids.remove(scan_id)
+            with db.get_connection() as conn:
+                conn.cursor().execute("DELETE FROM users WHERE email = ?;", (temp_teacher2_email,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

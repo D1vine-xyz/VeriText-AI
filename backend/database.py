@@ -1249,6 +1249,15 @@ def save_scan(
         return inserted_id
 
 
+_HIDDEN_STUDENT_SCAN_SQL = (
+    "NOT EXISTS ("
+    "SELECT 1 FROM assignment_submissions _sub_hide "
+    "INNER JOIN assignments _asg_hide ON _sub_hide.assignment_id = _asg_hide.id "
+    "WHERE _sub_hide.scan_id = h.id AND _asg_hide.allow_student_see_ai = 0"
+    ")"
+)
+
+
 def get_history(
     limit: int = 50,
     offset: int = 0,
@@ -1290,6 +1299,7 @@ def get_history(
         elif role == "student" and user_id is not None:
             conditions.append("h.user_id = ?")
             params.append(user_id)
+            conditions.append(_HIDDEN_STUDENT_SCAN_SQL)
         else:
             conditions.append("h.user_id IS NULL")
 
@@ -1509,8 +1519,9 @@ def update_scan_review(
     review_status: Optional[str] = None,
     teacher_note: Optional[str] = None,
     class_code: Optional[str] = None,
+    sync_submission: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Giảng viên cập nhật trạng thái duyệt, lời phê và mã lớp học phần cho lượt quét."""
+    """Giảng viên cập nhật trạng thái duyệt, lời phê và mã lớp học phần cho lượt quét (đồng bộ 2 chiều sang assignment_submissions)."""
     clean_status = ""
     if review_status is not None:
         rs = str(review_status).strip().lower()
@@ -1555,6 +1566,24 @@ def update_scan_review(
                 int(scan_id),
             ),
         )
+        if sync_submission:
+            mapped_sub_status = clean_status if clean_status in ("approved", "revise", "interview") else "submitted"
+            cursor.execute(
+                """
+                UPDATE assignment_submissions
+                SET submission_status = ?,
+                    teacher_feedback = ?,
+                    reviewed_by = ?,
+                    reviewed_at = GETDATE()
+                WHERE scan_id = ?;
+                """,
+                (
+                    mapped_sub_status,
+                    clean_note or None,
+                    clean_reviewer,
+                    int(scan_id),
+                ),
+            )
         conn.commit()
 
         return {
@@ -1600,26 +1629,27 @@ def get_class_summaries(user_id: Optional[int] = None, role: Optional[str] = Non
     """Thống kê số bài đã chấm và tỷ lệ AI trung bình theo từng mã lớp học phần (RBAC)."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        conditions = ["class_code IS NOT NULL AND class_code <> ''"]
+        conditions = ["h.class_code IS NOT NULL AND h.class_code <> ''"]
         params: List[Any] = []
         if role in ("teacher", "admin"):
             pass
         elif role == "student" and user_id is not None:
-            conditions.append("user_id = ?")
+            conditions.append("h.user_id = ?")
             params.append(int(user_id))
+            conditions.append(_HIDDEN_STUDENT_SCAN_SQL)
         else:
-            conditions.append("user_id IS NULL")
+            conditions.append("h.user_id IS NULL")
 
         where_sql = " WHERE " + " AND ".join(conditions)
         cursor.execute(
             f"""
-            SELECT class_code,
+            SELECT h.class_code,
                    COUNT(*) AS total_scans,
-                   AVG(ai_probability) AS avg_ai,
-                   SUM(CASE WHEN label = 'AI-generated' THEN 1 ELSE 0 END) AS ai_cnt
-            FROM detection_history
+                   AVG(h.ai_probability) AS avg_ai,
+                   SUM(CASE WHEN h.label = 'AI-generated' THEN 1 ELSE 0 END) AS ai_cnt
+            FROM detection_history h
             {where_sql}
-            GROUP BY class_code;
+            GROUP BY h.class_code;
             """,
             tuple(params),
         )
@@ -1695,19 +1725,19 @@ def get_statistics(user_id: Optional[int] = None, role: Optional[str] = None) ->
         if role in ("teacher", "admin"):
             where_clause = ""
         elif role == "student" and user_id is not None:
-            where_clause = "WHERE user_id = ?"
+            where_clause = f"WHERE h.user_id = ? AND {_HIDDEN_STUDENT_SCAN_SQL}"
             params.append(user_id)
         else:
-            where_clause = "WHERE user_id IS NULL"
+            where_clause = "WHERE h.user_id IS NULL"
 
         cursor.execute(
             f"""
             SELECT
                 COUNT(*) AS total,
-                SUM(CASE WHEN label = 'AI-generated' THEN 1 ELSE 0 END) AS ai_cnt,
-                AVG(inference_time_ms) AS avg_time,
-                SUM(word_count) AS total_words
-            FROM detection_history {where_clause};
+                SUM(CASE WHEN h.label = 'AI-generated' THEN 1 ELSE 0 END) AS ai_cnt,
+                AVG(h.inference_time_ms) AS avg_time,
+                SUM(h.word_count) AS total_words
+            FROM detection_history h {where_clause};
             """,
             tuple(params),
         )
