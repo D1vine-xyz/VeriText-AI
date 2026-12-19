@@ -560,13 +560,13 @@ def _parse_user_preferences(raw_val: Any, default_preset: Optional[str] = "balan
 def seed_sample_users():
     """Tạo sẵn 2 tài khoản mẫu để demo vấn đáp thuận tiện: 1 Giảng viên + 1 Sinh viên kèm hồ sơ học thuật."""
     teacher_classes = [
+        {"code": "23DTHD5", "name": "Công nghệ Phần mềm & AI Ứng dụng", "semester": "HK1 2026-2027", "student_count": 45, "preset": "balanced"},
         {"code": "SE347-K16", "name": "Kỹ thuật Phần mềm (K16-KTPM01)", "semester": "HK1 2026-2027", "student_count": 48, "preset": "balanced"},
-        {"code": "CS214-K16", "name": "Học máy & Xử lý Ngôn ngữ Tự nhiên", "semester": "HK1 2026-2027", "student_count": 42, "preset": "balanced"},
         {"code": "SE501-K15", "name": "Hội đồng Khóa luận Tốt nghiệp K15", "semester": "HK1 2026-2027", "student_count": 16, "preset": "strict"},
     ]
     student_classes = [
+        {"code": "23DTHD5", "name": "Công nghệ Phần mềm & AI Ứng dụng", "semester": "HK1 2026-2027", "student_count": 45, "preset": "balanced"},
         {"code": "SE347-K16", "name": "Đồ án Chuyên ngành Kỹ thuật Phần mềm", "semester": "HK1 2026-2027", "student_count": 48, "preset": "strict"},
-        {"code": "CS214-K16", "name": "Trí tuệ Nhân tạo & Xử lý Ngôn ngữ", "semester": "HK1 2026-2027", "student_count": 42, "preset": "balanced"},
     ]
     sample_accounts = [
         (

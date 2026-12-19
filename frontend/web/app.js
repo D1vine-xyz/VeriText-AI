@@ -1872,7 +1872,24 @@ window.togglePinHistoryItem = async function(id, nextPinned) {
   }
 };
 
-window.viewHistoryItem = async function(id) {
+window._inspectDriveReturnContext = null;
+
+function setInspectDriveReturnBanner(ctx) {
+  window._inspectDriveReturnContext = ctx || null;
+  const bar = document.getElementById("inspect-drive-return-bar");
+  const lbl = document.getElementById("inspect-drive-return-label");
+  if (!bar) return;
+  if (!ctx) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  if (lbl) {
+    lbl.textContent = ctx.label || "Đang xem phân tích XAI từ Đợt nộp bài (Classroom Drive)";
+  }
+}
+
+window.viewHistoryItem = async function(id, options = {}) {
   try {
     const res = await fetch(`${API_BASE}/api/v1/history/${id}`, {
       headers: getAuthHeaders(),
@@ -1880,13 +1897,19 @@ window.viewHistoryItem = async function(id) {
     if (res.ok) {
       const data = await res.json();
       currentScanId = id;
+      // Xóa tệp đang chọn cũ (nếu có) để tránh bám file thừa trên tab kiểm tra
+      if (currentUploadedFile) {
+        currentUploadedFile = null;
+        if (fileInput) fileInput.value = "";
+        fileInfo?.classList.add("hidden");
+      }
       textInput.value = data.full_text || data.text_snippet || "";
       updateTextCounts();
 
       const resolvedLabel = data.label || data.verdict;
       const isVi = data.language === "vi";
       const savedCoverage = (data.details && data.details.text_stats && data.details.text_stats.context_coverage)
-        || (isVi ? "256 Tokens (PhoBERT)" : "1024 Tokens");
+        || (isVi ? "Hybrid v4 (256/512 Tokens)" : "Hybrid v4 (1024 Tokens)");
 
       // Render lại kết quả trên tab inspect (bao gồm Audit Code, XAI & Anti-Bypass nếu có)
       renderResults({
@@ -1923,6 +1946,15 @@ window.viewHistoryItem = async function(id) {
         sentences: data.details ? data.details.sentences : [],
         total_processing_time_ms: data.inference_time_ms,
       });
+
+      if (options && options.fromDrive && _driveActiveAssignment) {
+        setInspectDriveReturnBanner({
+          assignmentId: _driveActiveAssignment.id,
+          label: `Đang xem XAI bài nộp thuộc lớp ${_driveActiveAssignment.course_code || ""} — ${_driveActiveAssignment.title || ""}`,
+        });
+      } else {
+        setInspectDriveReturnBanner(null);
+      }
 
       // Switch to Inspect Tab
       document.querySelector('[data-tab="tab-inspect"]').click();
@@ -3681,10 +3713,10 @@ function syncAcademicSidebar() {
     if (codeLbl) codeLbl.textContent = isTeacher ? "Mã Giảng viên (MSGV)" : "Mã Sinh viên (MSSV)";
     if (classLbl) classLbl.textContent = isTeacher ? "Cố vấn / Lớp phụ trách" : "Lớp sinh hoạt";
 
-    const classes = Array.isArray(currentUser.managed_classes) ? currentUser.managed_classes : [];
+    const unifiedCourses = getUnifiedCoursesList();
     if (classesBadge) {
-      classesBadge.textContent = String(classes.length);
-      classesBadge.classList.toggle("hidden", classes.length === 0);
+      classesBadge.textContent = String(unifiedCourses.length);
+      classesBadge.classList.toggle("hidden", unifiedCourses.length === 0);
     }
 
     const defPreset = currentUser.default_preset || "balanced";
@@ -3693,7 +3725,10 @@ function syncAcademicSidebar() {
     });
 
     if (gotoActionBtn) {
-      gotoActionBtn.textContent = isTeacher ? "Mở Chấm bài lớp (.ZIP)" : "Tải tệp / Ảnh để kiểm tra";
+      gotoActionBtn.textContent = isTeacher ? "Mở Lớp học & Chấm bài" : "Mở Lớp học & Nộp bài";
+    }
+    if (typeof loadDriveCourses === "function") {
+      loadDriveCourses(false);
     }
   } else {
     if (headName) headName.textContent = "Khách vãng lai";
@@ -3722,65 +3757,156 @@ function syncAcademicSidebar() {
   }
 }
 
+function getUnifiedCoursesList() {
+  const out = [];
+  const seen = new Set();
+  const driveList = Array.isArray(_driveCourses) ? _driveCourses : [];
+  driveList.forEach((c) => {
+    const code = String(c.course_code || "").trim();
+    if (!code) return;
+    seen.add(code.toLowerCase());
+    out.push({
+      isDrive: true,
+      id: c.id,
+      code,
+      name: c.course_name || code,
+      semester: c.semester || "HK1 2026-2027",
+      join_code: c.join_code || "",
+      student_count: Number(c.student_count || 0),
+      assignment_count: Number(c.assignment_count || 0),
+      submission_count: Number(c.submission_count || 0),
+      preset: "balanced",
+    });
+  });
+  const legacyList = Array.isArray(currentUser?.managed_classes) ? currentUser.managed_classes : [];
+  legacyList.forEach((cls, idx) => {
+    const code = String(cls.code || "").trim();
+    if (!code || seen.has(code.toLowerCase())) return;
+    seen.add(code.toLowerCase());
+    out.push({
+      isDrive: false,
+      legacyIdx: idx,
+      code,
+      name: cls.name || code,
+      semester: cls.semester || "HK1 2026-2027",
+      join_code: "",
+      student_count: Number(cls.student_count || 0),
+      assignment_count: 0,
+      submission_count: 0,
+      preset: cls.preset || "balanced",
+    });
+  });
+  return out;
+}
+
 function renderSidebarClasses() {
   const titleEl = document.getElementById("sb-classes-title");
   const subEl = document.getElementById("sb-classes-subtitle");
   const listEl = document.getElementById("sb-classes-list");
+  const addTitle = document.getElementById("sb-add-class-title");
+  const joinBox = document.getElementById("sb-join-class-fields");
+  const createBox = document.getElementById("sb-create-class-fields");
+  const classesBadge = document.getElementById("rail-classes-badge");
   if (!listEl) return;
 
-  const isTeacher = currentUser && currentUser.role === "teacher";
+  const isTeacher = isTeacherRole(currentUser);
   if (titleEl) {
-    titleEl.textContent = isTeacher ? "Lớp học phần đang quản lý" : "Môn học / Lớp đang theo học";
+    titleEl.textContent = isTeacher ? "Lớp học phần (Classroom Drive)" : "Lớp học phần đã tham gia";
   }
   if (subEl) {
     subEl.textContent = isTeacher
-      ? "Chọn nhanh lớp để áp dụng ngưỡng chấm hoặc xem lịch sử bài nộp riêng của lớp."
-      : "Chọn môn học để áp dụng đúng ngưỡng rà soát hoặc xem lại bài đã kiểm tra.";
+      ? "Nguồn đồng bộ duy nhất với Lớp Học & Nộp Bài — mở thư mục lớp, chấm .ZIP hoặc lọc lịch sử."
+      : "Mở lớp để nộp bài trực tuyến, gắn mã lớp khi tự kiểm tra hoặc nhập mã mời mới.";
   }
+  if (addTitle) {
+    addTitle.textContent = isTeacher ? "Tạo lớp học phần mới (Classroom Drive)" : "Tham gia lớp học bằng mã mời";
+  }
+  if (joinBox) joinBox.classList.toggle("hidden", isTeacher);
+  if (createBox) createBox.classList.toggle("hidden", !isTeacher);
 
   if (!currentUser) {
-    listEl.innerHTML = `<div class="drawer-empty-note">Đăng nhập tài khoản Giảng viên hoặc Sinh viên để quản lý danh sách lớp học lưu trên SQL Server.</div>`;
+    listEl.innerHTML = `<div class="drawer-empty-note">Đăng nhập tài khoản Giảng viên hoặc Sinh viên để đồng bộ lớp học phần trên SQL Server.</div>`;
     return;
   }
 
-  const classes = Array.isArray(currentUser.managed_classes) ? currentUser.managed_classes : [];
+  const classes = getUnifiedCoursesList();
+  if (classesBadge) {
+    classesBadge.textContent = String(classes.length);
+    classesBadge.classList.toggle("hidden", classes.length === 0);
+  }
   if (classes.length === 0) {
-    listEl.innerHTML = `<div class="drawer-empty-note">Chưa có lớp học nào. Hãy thêm lớp ở khung bên dưới!</div>`;
+    listEl.innerHTML = isTeacher
+      ? `<div class="drawer-empty-note">Chưa có lớp học nào. Hãy tạo lớp mới ngay bên dưới để nhận mã mời cho sinh viên.</div>`
+      : `<div class="drawer-empty-note">Chưa tham gia lớp nào. Nhập mã mời (ví dụ <code>VT-23D5</code>) ở bên dưới để vào lớp.</div>`;
     return;
   }
 
-  const presetLabel = { strict: "Khóa luận · 30%", balanced: "Tiểu luận · 50%", lenient: "Tham khảo · 70%" };
   listEl.innerHTML = "";
   classes.forEach((cls, idx) => {
     const card = document.createElement("div");
     card.className = "sb-class-card";
-    const actionLabel = isTeacher ? "Chấm lớp này" : "Tự rà bài";
-    const countTxt = Number(cls.student_count) ? ` • ${Number(cls.student_count)} SV` : "";
+    const countTxt = cls.isDrive
+      ? ` • ${cls.student_count} SV • ${cls.assignment_count} đợt`
+      : (cls.student_count ? ` • ${cls.student_count} SV` : "");
     const liveStat = classSummariesCache[cls.code];
     const statsHtml = liveStat
-      ? `<div class="sb-class-live-stats"><span>${liveStat.total_scans} bài đã chấm</span> · <span>TB ${liveStat.avg_ai_pct}% AI</span></div>`
-      : `<div class="sb-class-live-stats" style="color: var(--text-muted);">Chưa có lượt chấm gắn lớp này</div>`;
+      ? `<div class="sb-class-live-stats"><span>${liveStat.total_scans} lượt chấm</span> · <span>TB ${liveStat.avg_ai_pct}% AI</span></div>`
+      : `<div class="sb-class-live-stats" style="color: var(--text-muted);">${cls.isDrive ? `Mã mời: ${escapeHtml(cls.join_code)}` : "Nhãn lớp cá nhân"}</div>`;
+    const primaryBtn = cls.isDrive
+      ? `<button type="button" class="btn-drawer-primary" data-drive-open="${cls.id}">${isTeacher ? "Mở Lớp học" : "Vào nộp bài"}</button>`
+      : `<button type="button" class="btn-drawer-primary" data-class-run="${idx}">${isTeacher ? "Chấm .ZIP" : "Tự rà bài"}</button>`;
+    const extraZipBtn = (isTeacher && cls.isDrive)
+      ? `<button type="button" class="btn-drawer-mini" data-class-zip="${idx}" title="Chuyển sang chấm nhanh .ZIP gắn lớp này">.ZIP</button>`
+      : "";
+    const delBtn = (!cls.isDrive && cls.legacyIdx !== undefined)
+      ? `<button type="button" class="btn-drawer-mini text-danger" data-class-del="${cls.legacyIdx}" title="Xóa nhãn lớp cũ">Xóa</button>`
+      : "";
     card.innerHTML = `
       <div class="sb-class-card-top">
         <span class="sb-class-code">${escapeHtml(cls.code)}</span>
-        <span style="font-size: 11px; color: var(--text-muted);">${presetLabel[cls.preset] || "Tiểu luận · 50%"}</span>
+        <span style="font-size: 11px; color: var(--text-muted);">${cls.isDrive ? escapeHtml(cls.join_code) : "Nhãn cũ"}</span>
       </div>
       <div class="sb-class-name">${escapeHtml(cls.name)}</div>
-      <div class="sb-class-meta">${escapeHtml(cls.semester || "HK1 2026-2027")}${countTxt}</div>
+      <div class="sb-class-meta">${escapeHtml(cls.semester)}${countTxt}</div>
       ${statsHtml}
       <div class="sb-class-actions">
-        <button type="button" class="btn-drawer-primary" data-class-run="${idx}">${actionLabel}</button>
+        ${primaryBtn}
+        ${extraZipBtn}
         <button type="button" class="btn-drawer-mini" data-class-hist="${idx}" title="Xem lịch sử bài nộp thuộc lớp này">Lịch sử</button>
-        <button type="button" class="btn-drawer-mini text-danger" data-class-del="${idx}" title="Xóa lớp">Xóa</button>
+        ${delBtn}
       </div>
     `;
     listEl.appendChild(card);
   });
 
+  listEl.querySelectorAll("[data-drive-open]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cid = Number(btn.dataset.driveOpen);
+      if (!cid) return;
+      document.querySelector('[data-tab="tab-classroom"]')?.click();
+      applyClassroomSubMode("drive");
+      openDriveCourse(cid);
+      closeAcademicDrawer();
+    });
+  });
+
+  listEl.querySelectorAll("[data-class-zip]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cls = classes[Number(btn.dataset.classZip)];
+      if (!cls) return;
+      const batchClassSel = document.getElementById("batch-class-select");
+      if (batchClassSel) batchClassSel.value = cls.code;
+      if (batchNameInput) batchNameInput.value = `${cls.code} - ${cls.name}`;
+      document.querySelector('[data-tab="tab-classroom"]')?.click();
+      applyClassroomSubMode("zip");
+      closeAcademicDrawer();
+      showToast(`Đã chọn lớp ${cls.code} vào Chấm nhanh .ZIP.`, "info", 2800);
+    });
+  });
+
   listEl.querySelectorAll("[data-class-run]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.classRun);
-      const cls = (currentUser?.managed_classes || [])[idx];
+      const cls = classes[Number(btn.dataset.classRun)];
       if (!cls) return;
       const scanClassSel = document.getElementById("scan-class-select");
       const batchClassSel = document.getElementById("batch-class-select");
@@ -3789,23 +3915,23 @@ function renderSidebarClasses() {
         if (batchNameInput) batchNameInput.value = `${cls.code} - ${cls.name}`;
         if (batchPresetSelect) batchPresetSelect.value = cls.preset || "balanced";
         document.querySelector('[data-tab="tab-classroom"]')?.click();
+        applyClassroomSubMode("zip");
         closeAcademicDrawer();
-        showToast(`Đã chọn lớp ${cls.code} (${cls.name}) vào Tab Chấm Bài Lớp Học!`, "success", 3200);
+        showToast(`Đã chọn lớp ${cls.code} (${cls.name}) vào Chấm nhanh .ZIP!`, "success", 3200);
       } else {
         if (scanClassSel) scanClassSel.value = cls.code;
         applyPresetOnMainWorkspace(cls.preset || "balanced");
         document.querySelector('[data-tab="tab-inspect"]')?.click();
         closeAcademicDrawer();
         textInput?.focus();
-        showToast(`Đã gắn môn ${cls.code} (${cls.preset === "strict" ? "30%" : cls.preset === "lenient" ? "70%" : "50%"})!`, "info", 3200);
+        showToast(`Đã gắn môn ${cls.code}!`, "info", 2800);
       }
     });
   });
 
   listEl.querySelectorAll("[data-class-hist]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.classHist);
-      const cls = (currentUser?.managed_classes || [])[idx];
+      const cls = classes[Number(btn.dataset.classHist)];
       if (!cls) return;
       const histFilterClass = document.getElementById("hist-filter-class");
       if (histFilterClass) {
@@ -3829,7 +3955,7 @@ function renderSidebarClasses() {
       const idx = Number(btn.dataset.classDel);
       const next = [...(currentUser?.managed_classes || [])];
       const removed = next.splice(idx, 1)[0];
-      await saveUserProfilePatch({ managed_classes: next }, `Đã xóa lớp ${removed?.code || ""} khỏi danh sách.`);
+      await saveUserProfilePatch({ managed_classes: next }, `Đã xóa nhãn lớp ${removed?.code || ""}.`);
     });
   });
 }
@@ -4037,7 +4163,6 @@ function initAcademicSidebar() {
     if (saveBtn) saveBtn.disabled = true;
     const payload = {
       full_name: document.getElementById("sb-fullname")?.value.trim(),
-      role: document.getElementById("sb-role")?.value || "student",
       academic_code: document.getElementById("sb-code")?.value.trim() || "",
       school_name: document.getElementById("sb-school")?.value.trim() || "",
       department_name: document.getElementById("sb-dept")?.value.trim() || "",
@@ -4058,31 +4183,62 @@ function initAcademicSidebar() {
   });
   document.getElementById("btn-sb-logout")?.addEventListener("click", openLogoutConfirmModal);
 
-  // Add New Class
+  // Create real Classroom Drive course from Left Drawer (Teacher)
   document.getElementById("btn-sb-add-class")?.addEventListener("click", async () => {
     const code = (document.getElementById("sb-new-class-code")?.value || "").trim();
     const name = (document.getElementById("sb-new-class-name")?.value || "").trim();
     const semester = (document.getElementById("sb-new-class-sem")?.value || "HK1 2026-2027").trim();
-    const studentCount = Number(document.getElementById("sb-new-class-count")?.value || 0);
-    const preset = document.getElementById("sb-new-class-preset")?.value || "balanced";
 
-    if (!code && !name) {
-      showToast("Vui lòng nhập ít nhất Mã lớp hoặc Tên môn học!", "warning");
+    if (!code || !name) {
+      showToast("Vui lòng nhập đầy đủ Mã lớp và Tên môn học!", "warning");
       return;
     }
-    const next = [...(currentUser?.managed_classes || [])];
-    next.unshift({
-      code: code || "LOP",
-      name: name || code,
-      semester,
-      student_count: Number.isFinite(studentCount) ? Math.max(0, Math.min(999, Math.round(studentCount))) : 0,
-      preset,
-    });
-    const ok = await saveUserProfilePatch({ managed_classes: next }, `Đã thêm lớp ${code || name} thành công!`);
-    if (ok) {
+    const btn = document.getElementById("btn-sb-add-class");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ course_code: code, course_name: name, semester }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể tạo lớp học.");
       if (document.getElementById("sb-new-class-code")) document.getElementById("sb-new-class-code").value = "";
       if (document.getElementById("sb-new-class-name")) document.getElementById("sb-new-class-name").value = "";
-      if (document.getElementById("sb-new-class-count")) document.getElementById("sb-new-class-count").value = "";
+      showToast(`Đã tạo lớp ${code} — Mã mời: ${data.course?.join_code || ""}`, "success", 3600);
+      await loadDriveCourses(false);
+    } catch (err) {
+      showToast(err.message || "Lỗi tạo lớp học.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Join Classroom Drive course by join_code from Left Drawer (Student)
+  document.getElementById("btn-sb-join-class")?.addEventListener("click", async () => {
+    const codeInput = document.getElementById("sb-join-code-input");
+    const joinCode = (codeInput?.value || "").trim().toUpperCase();
+    if (joinCode.length < 4) {
+      showToast("Vui lòng nhập mã mời lớp hợp lệ (VD: VT-23D5).", "warning");
+      return;
+    }
+    const btn = document.getElementById("btn-sb-join-class");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/courses/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ join_code: joinCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể tham gia lớp học.");
+      if (codeInput) codeInput.value = "";
+      showToast(data.message || "Đã tham gia lớp học thành công!", "success", 3200);
+      await loadDriveCourses(false);
+    } catch (err) {
+      showToast(err.message || "Lỗi tham gia lớp.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -4113,11 +4269,23 @@ function initAcademicSidebar() {
   });
   document.getElementById("btn-sb-goto-action")?.addEventListener("click", () => {
     closeAcademicDrawer();
-    if (currentUser && currentUser.role === "teacher") {
+    if (currentUser) {
       document.querySelector('[data-tab="tab-classroom"]')?.click();
+      applyClassroomSubMode("drive");
     } else {
       document.querySelector('[data-tab="tab-inspect"]')?.click();
       fileInput?.click();
+    }
+  });
+
+  // Nút quay lại Đợt nộp bài khi xem XAI từ Classroom Drive
+  document.getElementById("btn-inspect-return-drive")?.addEventListener("click", () => {
+    const ctx = window._inspectDriveReturnContext;
+    setInspectDriveReturnBanner(null);
+    document.querySelector('[data-tab="tab-classroom"]')?.click();
+    applyClassroomSubMode("drive");
+    if (ctx && ctx.assignmentId) {
+      openDriveAssignment(ctx.assignmentId);
     }
   });
 
@@ -4349,7 +4517,7 @@ async function loadClassSummariesAndSync() {
 }
 
 function syncClassSelectors() {
-  const classes = Array.isArray(currentUser?.managed_classes) ? currentUser.managed_classes : [];
+  const classes = getUnifiedCoursesList();
   const summaryCodes = Object.keys(classSummariesCache || {});
 
   // 1. Dropdown chọn lớp ở khung quét chính
@@ -4751,7 +4919,18 @@ function initPersonalizationAndRolePanels() {
       }
       loadHistoryAndStats();
       loadClassSummariesAndSync();
-      showToast("Đã lưu đánh giá & lời phê — Biên bản PDF sẽ in kèm nhận xét này!", "success", 3400);
+      if (_driveActiveAssignment?.id) {
+        fetch(`${API_BASE}/api/v1/assignments/${_driveActiveAssignment.id}`, { headers: getAuthHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((updatedAssign) => {
+            if (updatedAssign) {
+              _driveActiveAssignment = updatedAssign;
+              renderDriveAssignmentDetail(updatedAssign);
+            }
+          })
+          .catch(() => {});
+      }
+      showToast("Đã lưu đánh giá & đồng bộ 2 chiều với Đợt nộp bài + PDF QR!", "success", 3400);
     } catch (err) {
       showToast(err.message || "Lỗi lưu đánh giá.", "error", 3600);
     } finally {
@@ -5318,12 +5497,17 @@ function initCommandPalette() {
       },
       {
         group: "Điều hướng nhanh",
-        title: "Chấm Bài Lớp Học (.ZIP & Trùng lặp chéo)",
-        sub: isTeacher ? "Chấm hàng loạt cả lớp & xuất bảng điểm Excel" : "Yêu cầu tài khoản Giảng viên",
-        keywords: "cham bai lop hoc zip excel classroom batch trung lap",
+        title: "Lớp Học & Nộp Bài Trực Tuyến (Drive & .ZIP)",
+        sub: isTeacher
+          ? "Quản lý lớp học phần, mở đợt nộp, nhập .ZIP, phê duyệt & xuất Excel 4 sheet"
+          : (isLoggedIn ? "Tham gia lớp bằng mã mời, nộp bài v1 → v2 & xem lời phê GV" : "Yêu cầu đăng nhập tài khoản Sinh viên hoặc Giảng viên"),
+        keywords: "lop hoc nop bai drive cham bai zip excel classroom batch trung lap",
         icon: CMD_ICONS.classIcon,
         badge: "Tab 2",
-        run: () => document.querySelector('[data-tab="tab-classroom"]')?.click(),
+        run: () => {
+          document.querySelector('[data-tab="tab-classroom"]')?.click();
+          applyClassroomSubMode("drive");
+        },
       },
       {
         group: "Điều hướng nhanh",
@@ -5337,8 +5521,8 @@ function initCommandPalette() {
       {
         group: "Điều hướng nhanh",
         title: "Kiến Trúc Hệ Thống & Chỉ số Benchmark",
-        sub: "Xem chi tiết PhoBERT v2, Ensemble 3 PLMs & bảng đối chứng",
-        keywords: "kien truc benchmark phobert ensemble architecture",
+        sub: "Xem chi tiết lõi AI Hybrid v4 (8 mô hình), 11/11 cổng Unseen & SQL Server 8 bảng",
+        keywords: "kien truc benchmark phobert hybrid v4 ensemble architecture",
         icon: CMD_ICONS.nav,
         badge: "Thanh trái",
         run: () => window.activateWorkspaceTab?.("tab-architecture", true),
@@ -5406,25 +5590,30 @@ function initCommandPalette() {
       },
     ];
 
-    // Danh sách chuyển nhanh Lớp học phần của tài khoản đang đăng nhập
-    const classes = Array.isArray(currentUser?.managed_classes) ? currentUser.managed_classes : [];
+    // Danh sách chuyển nhanh Lớp học phần (đồng bộ từ nguồn duy nhất /api/v1/courses)
+    const classes = getUnifiedCoursesList();
     classes.forEach((cls) => {
-      const presetTxt = cls.preset === "strict" ? "30%" : cls.preset === "lenient" ? "70%" : "50%";
+      const badgeTxt = cls.isDrive ? (cls.join_code || "Drive") : "Nhãn lớp";
       cmds.push({
         group: "Chuyển nhanh Lớp học phần",
         title: `${cls.code} — ${cls.name}`,
-        sub: `Áp dụng ngưỡng ${presetTxt} & gắn mã lớp ${cls.code} vào khung kiểm tra`,
-        keywords: `lop hoc mon ${cls.code} ${cls.name} ${cls.semester || ""}`,
+        sub: cls.isDrive
+          ? `Mở thư mục Lớp học phần (${cls.student_count} SV · ${cls.assignment_count} đợt nộp)`
+          : `Gắn mã lớp ${cls.code} vào khung kiểm tra`,
+        keywords: `lop hoc mon ${cls.code} ${cls.name} ${cls.join_code || ""} ${cls.semester || ""}`,
         icon: CMD_ICONS.classIcon,
-        badge: presetTxt,
+        badge: badgeTxt,
         run: () => {
-          const scanSel = document.getElementById("scan-class-select");
-          if (scanSel) scanSel.value = cls.code;
-          const batchSel = document.getElementById("batch-class-select");
-          if (batchSel) batchSel.value = cls.code;
-          applyPresetOnMainWorkspace?.(cls.preset || "balanced");
-          document.querySelector('[data-tab="tab-inspect"]')?.click();
-          showToast(`Đã chọn lớp ${cls.code} (ngưỡng ${presetTxt}).`, "info", 2400);
+          if (cls.isDrive && cls.id) {
+            document.querySelector('[data-tab="tab-classroom"]')?.click();
+            applyClassroomSubMode("drive");
+            openDriveCourse(cls.id);
+          } else {
+            const scanSel = document.getElementById("scan-class-select");
+            if (scanSel) scanSel.value = cls.code;
+            document.querySelector('[data-tab="tab-inspect"]')?.click();
+          }
+          showToast(`Đã mở lớp ${cls.code}.`, "info", 2200);
         },
       });
     });
@@ -5875,7 +6064,48 @@ function initClassroomDriveUI() {
     }
   });
 
-  // Giảng viên điều khiển đợt nộp (Đóng/Mở, Ẩn/Hiện % AI, Xuất Excel/ZIP, Làm mới)
+  // Giảng viên điều khiển đợt nộp (Nhập .ZIP, Đóng/Mở, Ẩn/Hiện % AI, Xuất Excel/ZIP, Làm mới)
+  const importZipInput = document.getElementById("drive-import-zip-input");
+  const importZipBtn = document.getElementById("btn-drive-import-zip");
+  const importZipLbl = document.getElementById("drive-import-zip-label");
+  importZipBtn?.addEventListener("click", () => {
+    if (!_driveActiveAssignment?.id) return;
+    importZipInput?.click();
+  });
+  importZipInput?.addEventListener("change", async () => {
+    const a = _driveActiveAssignment;
+    const files = Array.from(importZipInput.files || []);
+    importZipInput.value = "";
+    if (!a || files.length === 0) return;
+
+    if (importZipBtn) importZipBtn.disabled = true;
+    if (importZipLbl) importZipLbl.textContent = "Đang nhập & chấm AI...";
+    try {
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+      const res = await fetch(`${API_BASE}/api/v1/assignments/${a.id}/import-zip`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể nhập tệp .ZIP vào đợt nộp.");
+      showToast(data.message || `Đã nhập ${data.imported_count} bài nộp vào đợt!`, "success", 4200);
+      if (data.assignment) {
+        _driveActiveAssignment = data.assignment;
+        renderDriveAssignmentDetail(data.assignment);
+      } else {
+        await openDriveAssignment(a.id);
+      }
+      loadDriveCourses(false);
+    } catch (err) {
+      showToast(err.message || "Lỗi nhập .ZIP vào đợt nộp.", "error", 4200);
+    } finally {
+      if (importZipBtn) importZipBtn.disabled = false;
+      if (importZipLbl) importZipLbl.textContent = "Nhập .ZIP vào đợt nộp";
+    }
+  });
+
   document.getElementById("btn-drive-toggle-status")?.addEventListener("click", async () => {
     const a = _driveActiveAssignment;
     if (!a) return;
@@ -6025,6 +6255,8 @@ async function loadDriveCourses(showLoading = false) {
     if (!res.ok) throw new Error(data.detail || "Không tải được danh sách lớp.");
     _driveCourses = Array.isArray(data.courses) ? data.courses : [];
     renderDriveCoursesGrid();
+    renderSidebarClasses();
+    syncClassSelectors();
   } catch (err) {
     grid.innerHTML = "";
     stateBox.classList.remove("hidden");
@@ -6298,7 +6530,7 @@ function renderDriveStudentAssignmentView(a) {
       `<button type="button" class="btn-action-pill" onclick="downloadDriveSubmissionFile(${latest.id}, '${escapeHtml(latest.original_filename).replace(/'/g, "\\'")}')">Tải tệp gốc (v${latest.version_number})</button>`,
     ];
     if (!latest.ai_hidden_by_teacher && latest.scan_id) {
-      actionBtns.push(`<button type="button" class="btn-action-pill" onclick="viewHistoryItem(${latest.scan_id})">Xem phân tích XAI từng câu</button>`);
+      actionBtns.push(`<button type="button" class="btn-action-pill" onclick="viewHistoryItem(${latest.scan_id}, { fromDrive: true })">Xem phân tích XAI từng câu</button>`);
       actionBtns.push(`<button type="button" class="btn-action-pill" onclick="downloadPdf(${latest.scan_id})">Tải Biên bản PDF + QR</button>`);
     }
     if (!latest.ai_hidden_by_teacher && latest.has_previous_version) {
@@ -6359,7 +6591,7 @@ function renderDriveStudentAssignmentView(a) {
             <div class="drive-action-strip">
               <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${v.id}, '${escapeHtml(v.original_filename).replace(/'/g, "\\'")}')">Tải tệp</button>
               ${!v.ai_hidden_by_teacher && v.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${v.id})">So sánh v${v.version_number - 1}→v${v.version_number}</button>` : ""}
-              ${!v.ai_hidden_by_teacher && v.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${v.scan_id})">XAI</button>` : ""}
+              ${!v.ai_hidden_by_teacher && v.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${v.scan_id}, { fromDrive: true })">XAI</button>` : ""}
             </div>
           </div>
         `;
@@ -6387,15 +6619,23 @@ function renderDriveTeacherAssignmentView(a) {
     if (simPairs.length > 0) {
       simCard.classList.remove("hidden");
       if (el("drive-sim-count")) el("drive-sim-count").textContent = `${simPairs.length} cặp`;
-      simList.innerHTML = simPairs.map((p) => `
-        <div class="batch-sim-item">
-          <div>
-            <b>${escapeHtml(p.student_a || "")}</b> ↔ <b>${escapeHtml(p.student_b || "")}</b>
-            <div class="drive-table-submeta">${escapeHtml(p.reason || "")} (${Number(p.shared_word_count || 0)} từ chung)</div>
+      simList.innerHTML = simPairs.map((p) => {
+        const cmpBtn = (p.scan_id_a && p.scan_id_b)
+          ? `<button type="button" class="table-btn" onclick="openCompareWithScanIds(${Number(p.scan_id_a)}, ${Number(p.scan_id_b)})">So sánh 2 bài</button>`
+          : "";
+        return `
+          <div class="sim-pair-row">
+            <div class="sim-pair-info">
+              <div class="sim-pair-names"><b>${escapeHtml(p.student_a || "")}</b> ↔ <b>${escapeHtml(p.student_b || "")}</b></div>
+              <div class="sim-pair-reason">${escapeHtml(p.reason || "")} (${Number(p.shared_word_count || 0)} từ chung)</div>
+            </div>
+            <div class="sim-pair-actions">
+              <span class="sim-pct-badge ${p.level === "critical" ? "level-critical" : "level-high"}">${Number(p.similarity_pct || 0).toFixed(1)}%</span>
+              ${cmpBtn}
+            </div>
           </div>
-          <span class="risk-pill ${p.level === "critical" ? "risk-high" : "risk-moderate"}">${Number(p.similarity_pct || 0).toFixed(1)}%</span>
-        </div>
-      `).join("");
+        `;
+      }).join("");
     } else {
       simCard.classList.add("hidden");
       simList.innerHTML = "";
@@ -6439,7 +6679,7 @@ function renderDriveTeacherAssignmentView(a) {
               <div class="table-actions-inline" style="flex-wrap:wrap;justify-content:flex-end;">
                 <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${s.id}, '${safeFname}')" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
                 ${s.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${s.id})" title="So sánh với phiên bản trước">So sánh v${s.version_number - 1}→v${s.version_number}</button>` : ""}
-                ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id})">${UI_SVG.eye}<span>XAI</span></button>` : ""}
+                ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id}, { fromDrive: true })">${UI_SVG.eye}<span>XAI</span></button>` : ""}
                 ${s.scan_id ? `<button type="button" class="table-btn" onclick="downloadPdf(${s.scan_id})">${UI_SVG.pdf}<span>PDF</span></button>` : ""}
                 <button type="button" class="table-btn" style="font-weight:700;" onclick="openDriveReviewModal(${s.id})">Chấm duyệt</button>
               </div>

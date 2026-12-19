@@ -2398,6 +2398,169 @@ def export_assignment_endpoint(
     )
 
 
+@app.post("/api/v1/assignments/{assignment_id}/import-zip", tags=["Classroom Drive"])
+async def import_zip_into_assignment_endpoint(
+    assignment_id: int,
+    files: List[UploadFile] = File(...),
+    current_user: Dict[str, Any] = Depends(require_role(["teacher", "admin"])),
+):
+    """
+    Hợp nhất Chấm lô .ZIP vào Kho Nộp Bài Trực Tuyến (Classroom Drive):
+    - Giảng viên tải lên 1 tệp .ZIP (hoặc nhiều tệp bài nộp từ Moodle/USB/Email).
+    - Tự động khớp MSSV/họ tên sinh viên (hoặc tạo hồ sơ sinh viên nhập khẩu & ghi danh vào lớp),
+      lưu tệp gốc vào storage_manager, chạy AI Hybrid v4 + Anti-Bypass + XAI theo đúng cấu hình đợt nộp,
+      tạo phiên bản bài nộp trong assignment_submissions và quét trùng lặp chéo >= 75%.
+    """
+    if detector_instance is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mô hình AI chưa sẵn sàng.",
+        )
+
+    ctx = cdb.get_assignment_context_for_submit(assignment_id)
+    if not ctx:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy đợt bài tập này.")
+    if current_user["role"] != "admin" and int(ctx["teacher_id"]) != int(current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ giảng viên phụ trách lớp học phần này mới được nhập tệp .ZIP vào đợt nộp.",
+        )
+
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng chọn ít nhất 1 tệp .ZIP hoặc tệp bài làm của sinh viên.",
+        )
+    if len(files) > bp.MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Vượt quá giới hạn tối đa {bp.MAX_BATCH_FILES} tệp trong một lần nhập.",
+        )
+
+    uploaded_items = []
+    total_uploaded_bytes = 0
+    for f in files:
+        fname = f.filename or "untitled.txt"
+        max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
+        content = await _read_upload_bounded(
+            f,
+            max_allowed,
+            f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
+        )
+        total_uploaded_bytes += len(content)
+        if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB.",
+            )
+        uploaded_items.append((fname, content))
+
+    valid_docs, skipped_files = await run_in_threadpool(
+        bp.extract_files_from_uploads, uploaded_items, True
+    )
+    if not valid_docs:
+        reasons = "; ".join(f"{s['filename']}: {s['reason']}" for s in skipped_files[:5])
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Không trích xuất được bài nộp hợp lệ nào từ gói tải lên. Chi tiết: {reasons or 'Tệp rỗng hoặc sai định dạng.'}",
+        )
+
+    due_val = ctx.get("due_at")
+    is_late = bool(due_val and datetime.now() > due_val)
+
+    def _run_import_pipeline():
+        imported_items: List[Dict[str, Any]] = []
+        for doc in valid_docs:
+            try:
+                student_user = cdb.resolve_or_create_student_for_import(
+                    course_id=ctx["course_id"],
+                    student_label=doc.get("student_label") or "",
+                    filename=doc.get("filename") or "",
+                )
+                ext = str(doc.get("extension") or "").lower()
+                raw_bytes = doc.get("raw_bytes") or doc["text"].encode("utf-8")
+                file_meta = sm.save_submission_file(
+                    course_id=ctx["course_id"],
+                    assignment_id=assignment_id,
+                    student_id=student_user["id"],
+                    original_filename=doc["filename"],
+                    raw_bytes=raw_bytes,
+                )
+                doc_ocr_report = (
+                    {
+                        "ocr_used": True,
+                        "source_extension": ext,
+                        "ocr_pages": int(doc.get("ocr_pages", 0)),
+                        "ocr_total_pages": int(doc.get("ocr_total_pages", 0)),
+                        "ocr_note": doc.get("ocr_note", ""),
+                    }
+                    if doc.get("ocr_used")
+                    else None
+                )
+                analysis = _execute_full_analysis_and_save(
+                    clean_text=doc["text"],
+                    threshold=ctx["threshold"],
+                    title=f"[{ctx['course_code']}] {ctx['title']} — {doc['filename']}"[:250],
+                    filename=doc["filename"],
+                    strictness_preset=ctx["strictness_preset"],
+                    filter_quotes=ctx["filter_quotes"],
+                    filter_references=ctx["filter_references"],
+                    current_user=student_user,
+                    student_label=student_user["full_name"],
+                    ocr_report=doc_ocr_report,
+                    class_code=ctx["course_code"],
+                    override_whitelist=ctx.get("teacher_domain_whitelist") or [],
+                )
+                sub_rec = cdb.create_submission(
+                    assignment_id=assignment_id,
+                    student_id=student_user["id"],
+                    scan_id=analysis["scan_id"],
+                    file_meta=file_meta,
+                    is_late=is_late,
+                )
+                imported_items.append({
+                    "submission_id": sub_rec["id"],
+                    "scan_id": analysis["scan_id"],
+                    "student_id": student_user["id"],
+                    "student_name": student_user["full_name"],
+                    "student_email": student_user["email"],
+                    "filename": doc["filename"],
+                    "version_number": sub_rec["version_number"],
+                })
+            except Exception as e:
+                skipped_files.append({"filename": doc.get("filename", "unknown"), "reason": f"Lỗi nhập bài: {str(e)}"})
+
+        # Cập nhật đối chiếu trùng lặp chéo nội bộ toàn đợt nộp (>= 75%)
+        try:
+            docs_for_sim = cdb.get_latest_submissions_for_similarity(assignment_id)
+            sim_pairs = bp.detect_cross_student_similarity(docs_for_sim, threshold=0.75)
+            cdb.update_assignment_similarity(assignment_id, sim_pairs)
+        except Exception:
+            pass
+
+        updated_detail = cdb.get_assignment_detail(
+            assignment_id=assignment_id,
+            user_id=current_user["id"],
+            role=current_user["role"],
+        )
+        return {
+            "imported_items": imported_items,
+            "assignment": updated_detail,
+        }
+
+    result_pack = await run_in_threadpool(_run_import_pipeline)
+    imported_items = result_pack["imported_items"]
+    return {
+        "success": True,
+        "message": f"Đã nhập và chấm thành công {len(imported_items)} bài nộp vào đợt '{ctx['title']}'!",
+        "imported_count": len(imported_items),
+        "imported_items": imported_items,
+        "skipped_files": skipped_files,
+        "assignment": result_pack["assignment"],
+        "disclaimer": bp.ACADEMIC_DISCLAIMER_VI,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8000))

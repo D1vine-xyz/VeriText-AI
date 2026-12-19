@@ -514,6 +514,89 @@ class TestClassroomDriveAPI(unittest.TestCase):
                 conn.cursor().execute("DELETE FROM users WHERE email = ?;", (temp_teacher2_email,))
                 conn.commit()
 
+    def test_04_import_zip_into_assignment_unifies_batch_and_drive(self):
+        """P0.2: Nhập tệp .ZIP trực tiếp vào Đợt nộp bài -> khớp SV có sẵn + tạo SV nhập khẩu + trùng lặp chéo + Excel 4 sheet."""
+        course_id = None
+        imported_scan_ids = []
+        created_import_emails = []
+        try:
+            c_res = self.client.post(
+                "/api/v1/courses",
+                json={"course_code": f"ZIP_{uuid.uuid4().hex[:5].upper()}", "course_name": "Lớp Kiểm Thử Nhập ZIP"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(c_res.status_code, 200, c_res.text)
+            course_id = c_res.json()["course"]["id"]
+            self.created_course_ids.append(course_id)
+
+            a_res = self.client.post(
+                f"/api/v1/courses/{course_id}/assignments",
+                json={"title": "Đợt hợp nhất .ZIP vào Drive"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(a_res.status_code, 200, a_res.text)
+            assign_id = a_res.json()["assignment"]["id"]
+
+            essay_common = (
+                "Hệ thống kiểm định văn bản học thuật song ngữ hỗ trợ giảng viên rà soát bài tiểu luận minh bạch và công bằng. "
+                "Các bài nộp từ gói nén ZIP được hợp nhất trực tiếp vào kho lưu trữ lớp học phần để theo dõi phiên bản và xuất báo cáo."
+            )
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w") as zf:
+                # Khớp đúng sinh viên mẫu có sẵn (MSSV 22110086)
+                zf.writestr("22110086_Nguyen_Van_Sinh_Vien.txt", essay_common.encode("utf-8"))
+                # Sinh viên mới từ gói Moodle offline -> tự tạo tài khoản nhập khẩu & ghi danh vào lớp
+                zf.writestr("23999001_Le_Offline_Import.txt", (essay_common + " Trân trọng cảm ơn.").encode("utf-8"))
+
+            # Sinh viên không được phép nhập .ZIP vào đợt nộp (403)
+            sv_forbid = self.client.post(
+                f"/api/v1/assignments/{assign_id}/import-zip",
+                files=[("files", ("lop_offline.zip", io.BytesIO(zip_buf.getvalue()), "application/zip"))],
+                headers=self.student_headers,
+            )
+            self.assertEqual(sv_forbid.status_code, 403)
+
+            # Giảng viên nhập .ZIP thành công
+            imp_res = self.client.post(
+                f"/api/v1/assignments/{assign_id}/import-zip",
+                files=[("files", ("lop_offline.zip", io.BytesIO(zip_buf.getvalue()), "application/zip"))],
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(imp_res.status_code, 200, imp_res.text)
+            imp_data = imp_res.json()
+            self.assertEqual(imp_data["imported_count"], 2)
+            for it in imp_data["imported_items"]:
+                imported_scan_ids.append(it["scan_id"])
+                if str(it.get("student_email") or "").endswith("@import.veritext.local"):
+                    created_import_emails.append(it["student_email"])
+
+            assign_detail = imp_data["assignment"]
+            self.assertEqual(assign_detail["submitted_count"], 2)
+            self.assertGreaterEqual(assign_detail["similarity_pair_count"], 1)
+            # Xác nhận có 1 bài khớp sinhvien@veritext.ai (22110086) và 1 bài của SV nhập khẩu 23999001
+            emails = {s["student_email"] for s in assign_detail["submissions"]}
+            self.assertIn("sinhvien@veritext.ai", emails)
+            self.assertTrue(any(e.endswith("@import.veritext.local") for e in emails))
+
+            # Tải được ZIP toàn bộ tệp gốc và Excel 4 sheet từ chính đợt nộp vừa import
+            zip_dl = self.client.get(f"/api/v1/assignments/{assign_id}/export?format=zip", headers=self.teacher_headers)
+            self.assertEqual(zip_dl.status_code, 200)
+            with zipfile.ZipFile(io.BytesIO(zip_dl.content), "r") as zf_out:
+                self.assertEqual(len(zf_out.namelist()), 2)
+        finally:
+            if course_id:
+                self.client.delete(f"/api/v1/courses/{course_id}", headers=self.teacher_headers)
+                if course_id in self.created_course_ids:
+                    self.created_course_ids.remove(course_id)
+            for sid in imported_scan_ids:
+                db.delete_scan(int(sid), role="admin")
+            if created_import_emails:
+                with db.get_connection() as conn:
+                    cur = conn.cursor()
+                    for em in created_import_emails:
+                        cur.execute("DELETE FROM users WHERE email = ?;", (em,))
+                    conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

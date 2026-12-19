@@ -124,7 +124,8 @@ def _is_safe_zip_member(member_name: str) -> bool:
 
 
 def extract_files_from_uploads(
-    uploaded_items: List[Tuple[str, bytes]]
+    uploaded_items: List[Tuple[str, bytes]],
+    include_raw_bytes: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Nhận danh sách (filename, bytes) gồm tệp tài liệu lẻ hoặc file .ZIP,
@@ -162,7 +163,7 @@ def extract_files_from_uploads(
             skipped_files.append({"filename": doc_name, "reason": "Văn bản quá ngắn (< 5 từ)."})
             return
 
-        valid_docs.append({
+        doc_entry = {
             "filename": os.path.basename(doc_name),
             "student_label": parse_student_label(doc_name),
             "extension": ext,
@@ -171,7 +172,10 @@ def extract_files_from_uploads(
             "ocr_pages": int(meta.get("ocr_pages", 0)),
             "ocr_total_pages": int(meta.get("ocr_total_pages", 0)),
             "ocr_note": meta.get("ocr_note", ""),
-        })
+        }
+        if include_raw_bytes:
+            doc_entry["raw_bytes"] = raw_bytes
+        valid_docs.append(doc_entry)
 
     for fname, content in uploaded_items:
         lower_name = (fname or "").lower()

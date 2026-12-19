@@ -203,7 +203,7 @@
           <div class="drawer-field-row">
             <div class="drawer-field">
               <label for="sb-role">Vai trò</label>
-              <select id="sb-role" class="drawer-input">
+              <select id="sb-role" class="drawer-input" disabled title="Vai trò được khóa theo phân quyền RBAC">
                 <option value="student">Sinh viên</option>
                 <option value="teacher">Giảng viên</option>
               </select>
@@ -254,31 +254,27 @@
         <div id="sb-classes-list" class="sb-classes-list"></div>
 
         <div id="sb-add-class-wrap" class="sb-add-class-card hidden">
-          <div class="sb-add-class-title">Thêm lớp / môn học mới</div>
-          <div class="drawer-field-row">
+          <div id="sb-add-class-title" class="sb-add-class-title">Tạo lớp học phần mới (Classroom Drive)</div>
+          <div id="sb-join-class-fields" class="hidden">
             <div class="drawer-field">
-              <input type="text" id="sb-new-class-code" class="drawer-input" placeholder="Mã lớp (VD: SE347)">
+              <input type="text" id="sb-join-code-input" class="drawer-input" placeholder="Nhập mã mời lớp (VD: VT-23D5)" maxlength="24" style="text-transform:uppercase;">
             </div>
-            <div class="drawer-field">
-              <input type="number" id="sb-new-class-count" class="drawer-input" min="0" max="999" placeholder="Sĩ số (VD: 45)">
-            </div>
+            <button type="button" id="btn-sb-join-class" class="btn-drawer-primary" style="width: 100%;">Tham gia lớp học phần</button>
           </div>
-          <div class="drawer-field">
-            <input type="text" id="sb-new-class-name" class="drawer-input" placeholder="Tên môn / Lớp học (VD: Công nghệ Phần mềm K16)">
-          </div>
-          <div class="drawer-field-row">
-            <div class="drawer-field">
-              <input type="text" id="sb-new-class-sem" class="drawer-input" value="HK1 2026-2027" placeholder="Học kỳ">
+          <div id="sb-create-class-fields">
+            <div class="drawer-field-row">
+              <div class="drawer-field">
+                <input type="text" id="sb-new-class-code" class="drawer-input" placeholder="Mã lớp (VD: 23DTHD5)">
+              </div>
+              <div class="drawer-field">
+                <input type="text" id="sb-new-class-sem" class="drawer-input" value="HK1 2026-2027" placeholder="Học kỳ">
+              </div>
             </div>
             <div class="drawer-field">
-              <select id="sb-new-class-preset" class="drawer-input">
-                <option value="strict">Khóa luận (30%)</option>
-                <option value="balanced" selected>Tiểu luận (50%)</option>
-                <option value="lenient">Tham khảo (70%)</option>
-              </select>
+              <input type="text" id="sb-new-class-name" class="drawer-input" placeholder="Tên môn / Lớp học (VD: Công nghệ Phần mềm)">
             </div>
+            <button type="button" id="btn-sb-add-class" class="btn-drawer-primary" style="width: 100%;">Tạo lớp &amp; Sinh mã mời</button>
           </div>
-          <button type="button" id="btn-sb-add-class" class="btn-drawer-primary" style="width: 100%;">Thêm vào danh sách lớp</button>
         </div>
       </div>
 
@@ -421,6 +417,15 @@
     <!-- TAB 1: THẨM ĐỊNH VĂN BẢN (JUSTDONE HERO + CARD) -->
     <!-- ==================================================================== -->
     <section id="tab-inspect" class="tab-pane active">
+
+      <!-- Context Return Bar khi mở XAI từ Đợt nộp bài (Classroom Drive) -->
+      <div id="inspect-drive-return-bar" class="inspect-drive-return-bar hidden">
+        <div class="inspect-drive-return-left">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span id="inspect-drive-return-label">Đang xem phân tích XAI từ Đợt nộp bài</span>
+        </div>
+        <button type="button" id="btn-inspect-return-drive" class="btn-action-pill">← Quay lại Đợt nộp bài</button>
+      </div>
 
       <!-- Hero Header (Clean Academic Tone) -->
       <div class="hero-section">
@@ -1215,6 +1220,11 @@
                   </div>
                   <!-- Teacher Assignment Controls -->
                   <div id="drive-ad-teacher-actions" class="drive-assign-actions hidden">
+                    <input type="file" id="drive-import-zip-input" multiple accept=".zip,.docx,.doc,.pdf,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" class="hidden">
+                    <button type="button" id="btn-drive-import-zip" class="btn-action-pill" title="Nhập tệp .ZIP hoặc nhiều tệp bài làm (Moodle/Email) thẳng vào đợt nộp này">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                      <span id="drive-import-zip-label">Nhập .ZIP vào đợt nộp</span>
+                    </button>
                     <button type="button" id="btn-drive-toggle-status" class="btn-action-pill">Đóng đợt nộp</button>
                     <button type="button" id="btn-drive-toggle-see-ai" class="btn-action-pill">Ẩn % AI với SV</button>
                     <button type="button" id="btn-drive-export-xlsx" class="btn-export-excel">

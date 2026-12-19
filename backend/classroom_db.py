@@ -7,6 +7,8 @@ Hỗ trợ vòng khép kín Sinh viên <-> Giảng viên trên Microsoft SQL Ser
 """
 
 import json
+import os
+import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -911,6 +913,124 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
 # ==============================================================================
 # 3. KHO BÀI NỘP ĐA PHIÊN BẢN, ĐỐI CHIẾU v1->v2 & PHÊ DUYỆT
 # ==============================================================================
+
+def resolve_or_create_student_for_import(
+    course_id: int,
+    student_label: str,
+    filename: str = "",
+) -> Dict[str, Any]:
+    """
+    Ánh xạ tệp bài nộp nhập từ gói .ZIP vào tài khoản sinh viên thật trong SQL Server:
+    1) Ưu tiên khớp theo MSSV (chuỗi 5-14 chữ số đầu tên tệp/nhãn) hoặc khớp tên trong lớp/hệ thống.
+    2) Nếu sinh viên chưa có tài khoản (bài thu từ Moodle/USB ngoài), tự tạo hồ sơ sinh viên nhập khẩu
+       và tự động ghi danh vào lớp học phần để hợp nhất 100% vào Classroom Drive.
+    """
+    import hashlib
+    import unicodedata
+
+    raw_label = str(student_label or "").strip() or os.path.splitext(os.path.basename(filename or "Sinh_Vien"))[0]
+    code_match = re.search(r"\b(\d{5,14})\b", f"{raw_label} {filename}")
+    parsed_code = code_match.group(1) if code_match else ""
+
+    clean_name = raw_label
+    if parsed_code:
+        clean_name = re.sub(rf"\b{re.escape(parsed_code)}\b", " ", clean_name)
+    clean_name = re.sub(r"[_\-]+", " ", clean_name)
+    clean_name = re.sub(r"\s+", " ", clean_name).strip(" -_")
+    if len(clean_name) < 2:
+        clean_name = f"Sinh viên {parsed_code}" if parsed_code else (raw_label[:120] or "Sinh viên nhập .ZIP")
+    clean_name = clean_name[:120]
+
+    def _norm_key(s: str) -> str:
+        nfd = unicodedata.normalize("NFD", str(s or "").strip().lower())
+        no_acc = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn").replace("đ", "d")
+        return re.sub(r"\s+", " ", no_acc).strip()
+
+    target_norm = _norm_key(clean_name)
+
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        matched_row = None
+
+        if parsed_code:
+            cursor.execute(
+                "SELECT TOP 1 id, email, full_name, role, academic_code FROM users WHERE role = 'student' AND academic_code = ?;",
+                (parsed_code,),
+            )
+            matched_row = cursor.fetchone()
+
+        if not matched_row and target_norm:
+            cursor.execute(
+                """
+                SELECT u.id, u.email, u.full_name, u.role, u.academic_code
+                FROM course_enrollments e
+                INNER JOIN users u ON e.student_id = u.id
+                WHERE e.course_id = ? AND u.role = 'student';
+                """,
+                (int(course_id),),
+            )
+            for cand in cursor.fetchall():
+                if _norm_key(cand[2]) == target_norm:
+                    matched_row = cand
+                    break
+
+        if matched_row:
+            student_id = int(matched_row[0])
+            email = matched_row[1] or ""
+            full_name = matched_row[2] or clean_name
+            academic_code = matched_row[4] or parsed_code
+            created_new = False
+        else:
+            key_basis = f"{int(course_id)}|{parsed_code or target_norm or os.path.basename(filename).lower()}"
+            digest = hashlib.sha256(key_basis.encode("utf-8")).hexdigest()[:12]
+            email = f"zip_{digest}@import.veritext.local"
+
+            cursor.execute(
+                "SELECT TOP 1 id, email, full_name, role, academic_code FROM users WHERE email = ?;",
+                (email,),
+            )
+            existing_imp = cursor.fetchone()
+            if existing_imp:
+                student_id = int(existing_imp[0])
+                full_name = existing_imp[2] or clean_name
+                academic_code = existing_imp[4] or parsed_code
+                created_new = False
+            else:
+                random_pwd_hash = db.hash_password(secrets.token_hex(24))
+                cursor.execute(
+                    """
+                    INSERT INTO users (email, password_hash, full_name, role, academic_code, auth_provider)
+                    OUTPUT INSERTED.id
+                    VALUES (?, ?, ?, 'student', ?, 'local');
+                    """,
+                    (email, random_pwd_hash, clean_name, parsed_code or None),
+                )
+                student_id = int(cursor.fetchone()[0])
+                full_name = clean_name
+                academic_code = parsed_code
+                created_new = True
+
+        # Tự động ghi danh vào lớp học phần nếu chưa có trong course_enrollments
+        cursor.execute(
+            "SELECT TOP 1 id FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
+            (int(course_id), student_id),
+        )
+        if not cursor.fetchone():
+            cursor.execute(
+                "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
+                (int(course_id), student_id),
+            )
+        conn.commit()
+
+    return {
+        "id": student_id,
+        "email": email,
+        "full_name": full_name,
+        "role": "student",
+        "academic_code": academic_code,
+        "created_new": created_new,
+    }
+
 
 def create_submission(
     assignment_id: int,
