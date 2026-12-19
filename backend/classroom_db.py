@@ -1371,6 +1371,217 @@ def review_submission(
     }
 
 
+def list_open_assignments_for_student(student_id: int) -> List[Dict[str, Any]]:
+    """Liệt kê tất cả đợt bài tập đang mở mà sinh viên có thể nộp hoặc nộp lại ngay từ màn Tự kiểm tra."""
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT a.id, a.course_id, c.course_code, c.course_name, a.title, a.due_at,
+                   a.threshold, a.strictness_preset, a.allow_resubmit, a.allow_student_see_ai,
+                   (SELECT MAX(s.version_number) FROM assignment_submissions s
+                    WHERE s.assignment_id = a.id AND s.student_id = ?) AS latest_ver
+            FROM assignments a
+            INNER JOIN courses c ON a.course_id = c.id
+            INNER JOIN course_enrollments e ON e.course_id = c.id AND e.student_id = ?
+            WHERE a.status = 'open' AND c.is_archived = 0
+            ORDER BY CASE WHEN a.due_at IS NULL THEN 1 ELSE 0 END, a.due_at ASC, a.id DESC;
+            """,
+            (int(student_id), int(student_id)),
+        )
+        out: List[Dict[str, Any]] = []
+        for r in cursor.fetchall():
+            latest_ver = int(r[10] or 0)
+            allow_resub = bool(r[8])
+            if latest_ver > 0 and not allow_resub:
+                continue
+            out.append({
+                "id": int(r[0]),
+                "course_id": int(r[1]),
+                "course_code": r[2] or "",
+                "course_name": r[3] or "",
+                "title": r[4] or "",
+                "due_at": _fmt_dt(r[5]),
+                "threshold": float(r[6] or 0.5),
+                "strictness_preset": r[7] or "balanced",
+                "allow_resubmit": allow_resub,
+                "allow_student_see_ai": bool(r[9]),
+                "latest_version": latest_ver,
+                "next_version": latest_ver + 1,
+            })
+        return out
+
+
+def get_notifications_summary(user_id: int, role: str) -> Dict[str, Any]:
+    """
+    Tổng hợp thông báo hành động trong ứng dụng (In-app Unread Badge) tính trực tiếp từ SQL Server:
+    - Sinh viên: đợt bài đang mở chưa nộp + bài đã được GV yêu cầu sửa (v2) / mời trao đổi / đã duyệt.
+    - Giảng viên/Admin: bài nộp mới chờ phê duyệt + bài có cảnh báo Bypass / nguy cơ AI cao.
+    """
+    items: List[Dict[str, Any]] = []
+    with db.get_connection() as conn:
+        cursor = conn.cursor()
+        if role in ("teacher", "admin"):
+            owner_filter = "" if role == "admin" else "AND c.teacher_id = ?"
+            params = () if role == "admin" else (int(user_id),)
+
+            cursor.execute(
+                f"""
+                SELECT COUNT(*),
+                       SUM(CASE WHEN dh.has_bypass_warning = 1 OR dh.ai_probability >= a.threshold THEN 1 ELSE 0 END)
+                FROM assignment_submissions s
+                INNER JOIN assignments a ON s.assignment_id = a.id
+                INNER JOIN courses c ON a.course_id = c.id
+                LEFT JOIN detection_history dh ON s.scan_id = dh.id
+                WHERE s.is_latest = 1 AND s.submission_status = 'submitted' AND c.is_archived = 0 {owner_filter};
+                """,
+                params,
+            )
+            cnt_row = cursor.fetchone()
+            pending_review_count = int((cnt_row[0] if cnt_row else 0) or 0)
+            alert_count = int((cnt_row[1] if cnt_row else 0) or 0)
+
+            cursor.execute(
+                f"""
+                SELECT TOP 8 s.id, a.id, c.id, c.course_code, a.title, u.full_name,
+                             s.version_number, s.submitted_at, dh.ai_probability, dh.has_bypass_warning, a.threshold
+                FROM assignment_submissions s
+                INNER JOIN assignments a ON s.assignment_id = a.id
+                INNER JOIN courses c ON a.course_id = c.id
+                INNER JOIN users u ON s.student_id = u.id
+                LEFT JOIN detection_history dh ON s.scan_id = dh.id
+                WHERE s.is_latest = 1 AND s.submission_status = 'submitted' AND c.is_archived = 0 {owner_filter}
+                ORDER BY CASE WHEN dh.has_bypass_warning = 1 THEN 0 ELSE 1 END, s.submitted_at DESC;
+                """,
+                params,
+            )
+            for r in cursor.fetchall():
+                ai_p = float(r[8] or 0.0)
+                has_bp = bool(r[9])
+                th = float(r[10] or 0.5)
+                is_alert = has_bp or ai_p >= th
+                items.append({
+                    "type": "bypass_alert" if has_bp else "pending_review",
+                    "tone": "danger" if has_bp else ("warning" if is_alert else "info"),
+                    "title": f"[{r[3]}] {r[5]} đã nộp v{int(r[6] or 1)}",
+                    "subtitle": f"{r[4]} • {round(ai_p * 100, 1)}% AI" + (" • Cảnh báo Anti-Bypass" if has_bp else " • Chờ phê duyệt"),
+                    "submission_id": int(r[0]),
+                    "assignment_id": int(r[1]),
+                    "course_id": int(r[2]),
+                    "timestamp": _fmt_dt(r[7]),
+                })
+
+            return {
+                "role": role,
+                "badge_count": pending_review_count,
+                "pending_review_count": pending_review_count,
+                "alert_count": alert_count,
+                "pending_assignments_count": 0,
+                "needs_revision_count": 0,
+                "items": items,
+            }
+
+        # Vai trò Sinh viên
+        cursor.execute(
+            """
+            SELECT COUNT(*)
+            FROM assignments a
+            INNER JOIN courses c ON a.course_id = c.id
+            INNER JOIN course_enrollments e ON e.course_id = c.id AND e.student_id = ?
+            WHERE a.status = 'open' AND c.is_archived = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM assignment_submissions s
+                  WHERE s.assignment_id = a.id AND s.student_id = ?
+              );
+            """,
+            (int(user_id), int(user_id)),
+        )
+        pending_assignments_count = int((cursor.fetchone()[0]) or 0)
+
+        cursor.execute(
+            """
+            SELECT COUNT(*)
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            INNER JOIN courses c ON a.course_id = c.id
+            WHERE s.student_id = ? AND s.is_latest = 1 AND c.is_archived = 0
+              AND s.submission_status IN ('revise', 'interview');
+            """,
+            (int(user_id),),
+        )
+        needs_revision_count = int((cursor.fetchone()[0]) or 0)
+
+        # Ưu tiên đưa bài cần chỉnh sửa / mời trao đổi lên đầu
+        cursor.execute(
+            """
+            SELECT TOP 5 s.id, a.id, c.id, c.course_code, a.title, s.submission_status,
+                         s.teacher_feedback, s.teacher_grade, s.reviewed_at, s.version_number
+            FROM assignment_submissions s
+            INNER JOIN assignments a ON s.assignment_id = a.id
+            INNER JOIN courses c ON a.course_id = c.id
+            WHERE s.student_id = ? AND s.is_latest = 1 AND c.is_archived = 0
+              AND s.submission_status IN ('revise', 'interview', 'approved')
+            ORDER BY CASE WHEN s.submission_status IN ('revise', 'interview') THEN 0 ELSE 1 END,
+                     s.reviewed_at DESC;
+            """,
+            (int(user_id),),
+        )
+        for r in cursor.fetchall():
+            st = r[5] or "approved"
+            st_lbl = "Cần chỉnh sửa & nộp lại" if st == "revise" else ("Mời trao đổi" if st == "interview" else "Đạt yêu cầu")
+            tone = "danger" if st == "interview" else ("warning" if st == "revise" else "success")
+            fb_short = str(r[6] or "").strip()[:90]
+            grade_txt = f"Điểm {r[7]} • " if r[7] else ""
+            items.append({
+                "type": st,
+                "tone": tone,
+                "title": f"[{r[3]}] {st_lbl} (v{int(r[9] or 1)})",
+                "subtitle": f"{r[4]} • {grade_txt}{fb_short or 'Giảng viên đã cập nhật nhận xét.'}",
+                "submission_id": int(r[0]),
+                "assignment_id": int(r[1]),
+                "course_id": int(r[2]),
+                "timestamp": _fmt_dt(r[8]),
+            })
+
+        # Bổ sung các đợt bài tập đang mở chưa nộp
+        cursor.execute(
+            """
+            SELECT TOP 5 a.id, c.id, c.course_code, a.title, a.due_at, a.created_at
+            FROM assignments a
+            INNER JOIN courses c ON a.course_id = c.id
+            INNER JOIN course_enrollments e ON e.course_id = c.id AND e.student_id = ?
+            WHERE a.status = 'open' AND c.is_archived = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM assignment_submissions s
+                  WHERE s.assignment_id = a.id AND s.student_id = ?
+              )
+            ORDER BY CASE WHEN a.due_at IS NULL THEN 1 ELSE 0 END, a.due_at ASC, a.id DESC;
+            """,
+            (int(user_id), int(user_id)),
+        )
+        for r in cursor.fetchall():
+            due_str = _fmt_dt(r[4]) or "Không giới hạn"
+            items.append({
+                "type": "open_assignment",
+                "tone": "info",
+                "title": f"[{r[2]}] Đợt bài chưa nộp: {r[3]}",
+                "subtitle": f"Hạn nộp: {due_str} • Bấm để nộp bài ngay",
+                "assignment_id": int(r[0]),
+                "course_id": int(r[1]),
+                "timestamp": _fmt_dt(r[5]),
+            })
+
+        return {
+            "role": role,
+            "badge_count": pending_assignments_count + needs_revision_count,
+            "pending_assignments_count": pending_assignments_count,
+            "needs_revision_count": needs_revision_count,
+            "pending_review_count": 0,
+            "alert_count": 0,
+            "items": items[:8],
+        }
+
+
 # ==============================================================================
 # 4. SEED LỚP HỌC & ĐỢT BÀI TẬP MẪU IDEMPOTENT (SẴN SÀNG DEMO NGAY)
 # ==============================================================================

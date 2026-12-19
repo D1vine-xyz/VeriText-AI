@@ -597,6 +597,107 @@ class TestClassroomDriveAPI(unittest.TestCase):
                         cur.execute("DELETE FROM users WHERE email = ?;", (em,))
                     conn.commit()
 
+    def test_05_submit_from_source_scan_and_notifications_summary(self):
+        """P0.3: Nối Tự kiểm tra -> Nộp thẳng bằng source_scan_id (chống IDOR) & API Thông báo Unread Badge cho SV/GV."""
+        course_id = None
+        cleanup_scan_ids = []
+        try:
+            # 1. Tạo lớp + đợt bài tập mở & SV1 tham gia
+            c_res = self.client.post(
+                "/api/v1/courses",
+                json={"course_code": f"P03_{uuid.uuid4().hex[:5].upper()}", "course_name": "Lớp Kiểm Thử Nộp Thẳng & Thông Báo"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(c_res.status_code, 200, c_res.text)
+            course_id = c_res.json()["course"]["id"]
+            join_code = c_res.json()["course"]["join_code"]
+            self.created_course_ids.append(course_id)
+
+            a_res = self.client.post(
+                f"/api/v1/courses/{course_id}/assignments",
+                json={"title": "Đợt kiểm thử Nộp thẳng P0.3", "allow_resubmit": True},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(a_res.status_code, 200, a_res.text)
+            assign_id = a_res.json()["assignment"]["id"]
+
+            self.assertEqual(
+                self.client.post("/api/v1/courses/join", json={"join_code": join_code}, headers=self.student_headers).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.post("/api/v1/courses/join", json={"join_code": join_code}, headers=self.student2_headers).status_code,
+                200,
+            )
+
+            # 2. SV1 mở danh sách đợt có thể nộp thẳng & kiểm tra badge thông báo có đợt chưa nộp
+            open_res = self.client.get("/api/v1/assignments/open-for-submit", headers=self.student_headers)
+            self.assertEqual(open_res.status_code, 200)
+            self.assertTrue(any(it["id"] == assign_id for it in open_res.json()["assignments"]))
+
+            sv_notif_before = self.client.get("/api/v1/notifications/summary", headers=self.student_headers).json()
+            self.assertGreaterEqual(sv_notif_before["pending_assignments_count"], 1)
+
+            # 3. SV1 tự kiểm tra trên tab chính trước khi nộp -> lấy self_scan_id
+            essay = (
+                "Chiều nay em tự kiểm tra trước bài tiểu luận trên hệ thống VeriText AI để chỉnh sửa những câu còn khô cứng. "
+                "Sau khi viết lại phần thực nghiệm bằng số liệu tự đo trên máy cá nhân, em chuyển nộp thẳng vào đợt bài tập."
+            )
+            self_scan = self.client.post(
+                "/api/v1/detect/web",
+                json={"text": essay, "threshold": 0.5, "title": "Ban_Tu_Kiem_Tra_P03"},
+                headers=self.student_headers,
+            )
+            self.assertEqual(self_scan.status_code, 200, self_scan.text)
+            self_scan_id = self_scan.json()["scan_id"]
+            cleanup_scan_ids.append(self_scan_id)
+
+            # 4. Anti-IDOR: SV2 không thể mượn source_scan_id của SV1 để nộp bài (404)
+            idor_sub = self.client.post(
+                f"/api/v1/assignments/{assign_id}/submit",
+                data={"source_scan_id": str(self_scan_id)},
+                headers=self.student2_headers,
+            )
+            self.assertEqual(idor_sub.status_code, 404)
+
+            # 5. SV1 nộp thẳng từ self_scan_id -> thành công v1 & lưu tệp vật lý
+            sub_res = self.client.post(
+                f"/api/v1/assignments/{assign_id}/submit",
+                data={"source_scan_id": str(self_scan_id)},
+                headers=self.student_headers,
+            )
+            self.assertEqual(sub_res.status_code, 200, sub_res.text)
+            sub_id = sub_res.json()["submission"]["id"]
+            sub_scan_id = sub_res.json()["submission"]["scan_id"]
+            if sub_scan_id:
+                cleanup_scan_ids.append(sub_scan_id)
+            self.assertEqual(sub_res.json()["submission"]["version_number"], 1)
+
+            # 6. GV kiểm tra /api/v1/notifications/summary -> thấy bài nộp mới chờ duyệt
+            gv_notif = self.client.get("/api/v1/notifications/summary", headers=self.teacher_headers).json()
+            self.assertGreaterEqual(gv_notif["pending_review_count"], 1)
+            self.assertTrue(any(it.get("assignment_id") == assign_id for it in gv_notif["items"]))
+
+            # 7. GV đánh dấu 'revise' -> SV1 kiểm tra /api/v1/notifications/summary thấy ngay thông báo cần sửa v2
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/v1/submissions/{sub_id}/review",
+                    json={"submission_status": "revise", "teacher_feedback": "Bổ sung thêm biểu đồ rồi nộp lại v2."},
+                    headers=self.teacher_headers,
+                ).status_code,
+                200,
+            )
+            sv_notif_after = self.client.get("/api/v1/notifications/summary", headers=self.student_headers).json()
+            self.assertGreaterEqual(sv_notif_after["needs_revision_count"], 1)
+            self.assertTrue(any(it.get("type") == "revise" and it.get("assignment_id") == assign_id for it in sv_notif_after["items"]))
+        finally:
+            if course_id:
+                self.client.delete(f"/api/v1/courses/{course_id}", headers=self.teacher_headers)
+                if course_id in self.created_course_ids:
+                    self.created_course_ids.remove(course_id)
+            for sid in cleanup_scan_ids:
+                db.delete_scan(int(sid), role="admin")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

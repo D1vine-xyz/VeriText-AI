@@ -47,11 +47,25 @@
         <button class="nav-tab" data-tab="tab-classroom">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
           <span>Lớp Học &amp; Nộp Bài</span>
+          <span id="nav-classroom-badge" class="nav-unread-badge hidden" aria-label="Thông báo cần xử lý">0</span>
         </button>
         <button class="nav-tab" data-tab="tab-history">Lịch Sử &amp; Thống Kê</button>
       </nav>
 
       <div class="nav-right">
+        <div class="notif-nav-wrap hidden" id="notif-nav-wrap">
+          <button id="btn-open-notifications" class="btn-action-pill btn-notif-trigger" type="button" title="Thông báo lớp học, bài nộp và lời phê" aria-label="Thông báo lớp học">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="nav-notif-badge" class="nav-unread-badge hidden">0</span>
+          </button>
+          <div id="notif-dropdown" class="notif-dropdown hidden" role="menu" aria-label="Danh sách thông báo">
+            <div class="notif-dropdown-head">
+              <strong>Thông báo Lớp học</strong>
+              <button type="button" id="btn-refresh-notifs" class="btn-text-only">Làm mới</button>
+            </div>
+            <div id="notif-dropdown-list" class="notif-dropdown-list"></div>
+          </div>
+        </div>
         <button id="btn-open-cmd-palette" class="btn-cmd-trigger" type="button" title="Mở Bảng Lệnh Nhanh (Ctrl + K)" aria-label="Tìm nhanh lệnh hoặc bài quét (Ctrl + K)">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <kbd class="cmd-trigger-kbd">Ctrl K</kbd>
@@ -935,6 +949,10 @@
             <strong id="result-audit-code">VT-000000-00000000</strong>
           </button>
           <div class="result-footer-right">
+            <button id="btn-submit-scan-to-drive" class="btn-action-pill btn-submit-to-drive hidden" type="button" title="Chuyển thẳng bài vừa tự kiểm tra này vào Đợt nộp bài của lớp học phần">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              <span>Nộp bản này vào bài tập…</span>
+            </button>
             <button id="btn-copy-summary" class="btn-action-pill btn-copy-summary" type="button" title="Sao chép bản tóm tắt kết quả để gửi phản hồi cho sinh viên">
               <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
               <span>Sao chép nhận xét</span>
@@ -2447,6 +2465,30 @@
         <button type="button" class="modal-close-btn" data-close-drive-modal="drive-diff-modal" aria-label="Đóng">&times;</button>
       </div>
       <div id="drive-diff-modal-body" class="drive-diff-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL NỘP THẲNG BẢN TỰ KIỂM TRA VÀO ĐỢT BÀI TẬP -->
+  <div id="drive-quick-submit-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Nộp bản tự kiểm tra vào đợt bài tập">
+    <div class="auth-modal-card drive-modal-card">
+      <div class="auth-modal-header">
+        <h3>Nộp Bản Này Vào Đợt Bài Tập</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-quick-submit-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="drive-quick-submit-form" class="drive-modal-form">
+        <div id="drive-qs-source-info" class="drive-review-meta"></div>
+        <div class="batch-field">
+          <label for="drive-qs-assignment-select">Chọn đợt bài tập đang mở *</label>
+          <select id="drive-qs-assignment-select" class="auth-input" required></select>
+        </div>
+        <p style="margin:0;font-size:12px;color:var(--text-muted);line-height:1.5;">
+          Hệ thống sẽ tự động lưu bản nộp vào thư mục lớp học và chấm lại theo đúng ngưỡng, bộ lọc học thuật và Từ điển chuyên ngành của Giảng viên phụ trách đợt bài.
+        </p>
+        <div class="drive-modal-footer">
+          <button type="button" class="btn-action-pill" data-close-drive-modal="drive-quick-submit-modal">Hủy</button>
+          <button type="submit" id="btn-drive-qs-confirm" class="btn-submit-main drive-btn-compact">Xác nhận nộp thẳng</button>
+        </div>
+      </form>
     </div>
   </div>
 

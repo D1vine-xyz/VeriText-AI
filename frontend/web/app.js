@@ -3730,7 +3730,13 @@ function syncAcademicSidebar() {
     if (typeof loadDriveCourses === "function") {
       loadDriveCourses(false);
     }
+    if (typeof loadNotificationsSummary === "function") {
+      loadNotificationsSummary();
+    }
   } else {
+    if (typeof resetNotificationsUI === "function") {
+      resetNotificationsUI();
+    }
     if (headName) headName.textContent = "Khách vãng lai";
     if (headRolePill) {
       headRolePill.textContent = "Khách";
@@ -4591,6 +4597,16 @@ const REVIEW_STATUS_META = {
 function renderRoleEvaluationPanels(data) {
   const teacherCard = document.getElementById("teacher-review-card");
   const studentCard = document.getElementById("student-coach-card");
+  const quickSubmitBtn = document.getElementById("btn-submit-scan-to-drive");
+  if (quickSubmitBtn) {
+    const canQuickSubmit = Boolean(
+      currentUser &&
+      currentUser.role === "student" &&
+      currentScanId &&
+      !(data && data.guest_mode)
+    );
+    quickSubmitBtn.classList.toggle("hidden", !canQuickSubmit);
+  }
   if (!teacherCard || !studentCard) return;
 
   if (!currentUser || Boolean(data && data.guest_mode) || !currentScanId) {
@@ -6098,6 +6114,7 @@ function initClassroomDriveUI() {
         await openDriveAssignment(a.id);
       }
       loadDriveCourses(false);
+      if (typeof loadNotificationsSummary === "function") loadNotificationsSummary();
     } catch (err) {
       showToast(err.message || "Lỗi nhập .ZIP vào đợt nộp.", "error", 4200);
     } finally {
@@ -6183,6 +6200,7 @@ function initClassroomDriveUI() {
       closeDriveModal("drive-review-modal");
       showToast(data.message || "Đã lưu phê duyệt & đồng bộ Biên bản PDF QR!", "success");
       if (_driveActiveAssignment?.id) await openDriveAssignment(_driveActiveAssignment.id);
+      if (typeof loadNotificationsSummary === "function") loadNotificationsSummary();
     } catch (err) {
       showToast(err.message || "Lỗi lưu phê duyệt.", "error");
     } finally {
@@ -6738,6 +6756,7 @@ async function submitDriveStudentAssignment() {
     if (!res.ok) throw new Error(data.detail || "Không thể nộp bài.");
     showToast(data.message || "Đã nộp bài thành công!", "success");
     setDriveSelectedFile(null);
+    if (typeof loadNotificationsSummary === "function") loadNotificationsSummary();
     const txtEl = document.getElementById("drive-sv-text-input");
     if (txtEl) txtEl.value = "";
     await openDriveAssignment(a.id);
@@ -6926,3 +6945,189 @@ window.openDriveDiffModal = async function(submissionId) {
     if (body) body.innerHTML = `<div class="drive-state-box">${escapeHtml(err.message || "Lỗi đối chiếu phiên bản.")}</div>`;
   }
 };
+
+
+// ==============================================================================
+// P0.3: NỐI TỰ KIỂM TRA -> NỘP THẲNG VÀO ĐỢT BÀI TẬP & THÔNG BÁO UNREAD BADGE
+// ==============================================================================
+
+function resetNotificationsUI() {
+  const wrap = document.getElementById("notif-nav-wrap");
+  const navBadge = document.getElementById("nav-classroom-badge");
+  const bellBadge = document.getElementById("nav-notif-badge");
+  const dropdown = document.getElementById("notif-dropdown");
+  if (wrap) wrap.classList.add("hidden");
+  if (navBadge) navBadge.classList.add("hidden");
+  if (bellBadge) bellBadge.classList.add("hidden");
+  if (dropdown) dropdown.classList.add("hidden");
+}
+
+async function loadNotificationsSummary() {
+  if (!currentUser || !currentUser.id) {
+    resetNotificationsUI();
+    return;
+  }
+  const wrap = document.getElementById("notif-nav-wrap");
+  const navBadge = document.getElementById("nav-classroom-badge");
+  const bellBadge = document.getElementById("nav-notif-badge");
+  const listEl = document.getElementById("notif-dropdown-list");
+  if (wrap) wrap.classList.remove("hidden");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/notifications/summary`, { headers: getAuthHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    const cnt = Number(data.badge_count || 0);
+    const badgeTxt = cnt > 99 ? "99+" : String(cnt);
+    if (navBadge) {
+      navBadge.textContent = badgeTxt;
+      navBadge.classList.toggle("hidden", cnt <= 0);
+    }
+    if (bellBadge) {
+      bellBadge.textContent = badgeTxt;
+      bellBadge.classList.toggle("hidden", cnt <= 0);
+    }
+
+    if (listEl) {
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (items.length === 0) {
+        listEl.innerHTML = `<div style="padding:18px 14px;text-align:center;font-size:12.5px;color:var(--text-muted);">Không có thông báo mới cần xử lý.</div>`;
+      } else {
+        const dotMap = { danger: "ui-dot-red", warning: "ui-dot-amber", success: "ui-dot-green", info: "ui-dot-blue" };
+        listEl.innerHTML = "";
+        items.forEach((it) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "notif-item-btn";
+          const dotCls = dotMap[it.tone] || "ui-dot-blue";
+          btn.innerHTML = `
+            <div class="notif-item-top"><span class="ui-dot ${dotCls}"></span><span>${escapeHtml(it.title || "")}</span></div>
+            <div class="notif-item-sub">${escapeHtml(it.subtitle || "")}</div>
+            ${it.timestamp ? `<div class="notif-item-time">${escapeHtml(it.timestamp)}</div>` : ""}
+          `;
+          btn.addEventListener("click", () => {
+            document.getElementById("notif-dropdown")?.classList.add("hidden");
+            document.querySelector('[data-tab="tab-classroom"]')?.click();
+            applyClassroomSubMode("drive");
+            if (it.assignment_id) {
+              openDriveAssignment(it.assignment_id);
+            } else if (it.course_id) {
+              openDriveCourse(it.course_id);
+            }
+          });
+          listEl.appendChild(btn);
+        });
+      }
+    }
+  } catch (_) {}
+}
+
+(function initP03NotificationsAndQuickSubmit() {
+  const bellBtn = document.getElementById("btn-open-notifications");
+  const dropdown = document.getElementById("notif-dropdown");
+  bellBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!dropdown) return;
+    const willOpen = dropdown.classList.contains("hidden");
+    dropdown.classList.toggle("hidden", !willOpen);
+    if (willOpen) loadNotificationsSummary();
+  });
+  document.getElementById("btn-refresh-notifs")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    loadNotificationsSummary();
+  });
+  document.addEventListener("click", (e) => {
+    if (dropdown && !dropdown.classList.contains("hidden")) {
+      const wrap = document.getElementById("notif-nav-wrap");
+      if (wrap && !wrap.contains(e.target)) {
+        dropdown.classList.add("hidden");
+      }
+    }
+  });
+
+  // Nút "Nộp bản này vào bài tập..." ngay trên kết quả Tự kiểm tra (Sinh viên)
+  document.getElementById("btn-submit-scan-to-drive")?.addEventListener("click", async () => {
+    if (!currentUser || currentUser.role !== "student") {
+      showToast("Tính năng nộp bài chỉ áp dụng cho tài khoản Sinh viên.", "warning");
+      return;
+    }
+    if (!currentScanId) {
+      showToast("Chưa có lượt tự kiểm tra nào được lưu để nộp bài.", "warning");
+      return;
+    }
+    const sel = document.getElementById("drive-qs-assignment-select");
+    const infoBox = document.getElementById("drive-qs-source-info");
+    const confirmBtn = document.getElementById("btn-drive-qs-confirm");
+    if (infoBox) {
+      const srcLabel = currentUploadedFile
+        ? `Tệp gốc đính kèm: <b>${escapeHtml(currentUploadedFile.name)}</b>`
+        : `Lượt tự kiểm tra <b>#${currentScanId}</b> (${(textInput?.value || "").trim().split(/\s+/).filter(Boolean).length} từ)`;
+      infoBox.innerHTML = `Nguồn nộp bài: ${srcLabel}`;
+    }
+    if (sel) sel.innerHTML = `<option value="">Đang tải danh sách đợt bài tập đang mở...</option>`;
+    if (confirmBtn) confirmBtn.disabled = true;
+    openDriveModal("drive-quick-submit-modal");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/assignments/open-for-submit`, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không tải được danh sách đợt bài tập.");
+      const assigns = Array.isArray(data.assignments) ? data.assignments : [];
+      if (assigns.length === 0) {
+        if (sel) sel.innerHTML = `<option value="">Chưa có đợt bài tập nào đang mở — hãy nhập mã lớp trước</option>`;
+        if (confirmBtn) confirmBtn.disabled = true;
+        return;
+      }
+      if (sel) {
+        sel.innerHTML = assigns.map((a) => {
+          const verHint = a.latest_version > 0 ? `Nộp lại v${a.next_version}` : "Nộp mới v1";
+          return `<option value="${a.id}">[${escapeHtml(a.course_code)}] ${escapeHtml(a.title)} (${verHint})</option>`;
+        }).join("");
+      }
+      if (confirmBtn) confirmBtn.disabled = false;
+    } catch (err) {
+      if (sel) sel.innerHTML = `<option value="">${escapeHtml(err.message || "Lỗi tải danh sách")}</option>`;
+      showToast(err.message || "Lỗi tải danh sách đợt bài tập.", "error");
+    }
+  });
+
+  document.getElementById("drive-quick-submit-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const aid = Number(document.getElementById("drive-qs-assignment-select")?.value || 0);
+    if (!aid || !currentScanId) return;
+    const btn = document.getElementById("btn-drive-qs-confirm");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Đang nộp & chấm bài...";
+    }
+    try {
+      const fd = new FormData();
+      if (currentUploadedFile) {
+        fd.append("file", currentUploadedFile);
+      } else {
+        fd.append("source_scan_id", String(currentScanId));
+      }
+      const res = await fetch(`${API_BASE}/api/v1/assignments/${aid}/submit`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Không thể nộp bài vào đợt này.");
+      closeDriveModal("drive-quick-submit-modal");
+      showToast(data.message || "Đã chuyển nộp bài thành công!", "success", 3800);
+      loadNotificationsSummary();
+      loadDriveCourses(false);
+      document.querySelector('[data-tab="tab-classroom"]')?.click();
+      applyClassroomSubMode("drive");
+      await openDriveAssignment(aid);
+    } catch (err) {
+      showToast(err.message || "Lỗi nộp bài.", "error", 4000);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Xác nhận nộp thẳng";
+      }
+    }
+  });
+})();

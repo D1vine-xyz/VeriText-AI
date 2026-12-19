@@ -1945,6 +1945,23 @@ def create_assignment_endpoint(
     return {"success": True, "assignment": assign}
 
 
+@app.get("/api/v1/assignments/open-for-submit", tags=["Classroom Drive"])
+def list_open_assignments_for_submit_endpoint(
+    current_user: Dict[str, Any] = Depends(require_role(["student"])),
+):
+    """Liệt kê tất cả đợt bài tập đang mở mà sinh viên có thể nộp thẳng từ kết quả Tự kiểm tra."""
+    items = cdb.list_open_assignments_for_student(current_user["id"])
+    return {"total": len(items), "assignments": items}
+
+
+@app.get("/api/v1/notifications/summary", tags=["Classroom Drive"])
+def get_notifications_summary_endpoint(
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Tổng hợp số lượng thông báo hành động (badge) và danh sách mục mới nhất cho cả Sinh viên & Giảng viên."""
+    return cdb.get_notifications_summary(user_id=current_user["id"], role=current_user["role"])
+
+
 @app.get("/api/v1/assignments/{assignment_id}", tags=["Classroom Drive"])
 def get_assignment_detail_endpoint(
     assignment_id: int,
@@ -2028,6 +2045,7 @@ async def submit_assignment_endpoint(
     file: Optional[UploadFile] = File(default=None),
     text: Optional[str] = Form(default=None),
     title: Optional[str] = Form(default=None),
+    source_scan_id: Optional[int] = Form(default=None),
     current_user: Dict[str, Any] = Depends(require_role(["student"])),
 ):
     """
@@ -2093,10 +2111,26 @@ async def submit_assignment_endpoint(
         safe_stem = sm._sanitize_filename_stem(title or ctx["title"] or "bai_nop", "bai_nop")
         orig_filename = f"{safe_stem}.txt"
         raw_bytes = extracted_text.encode("utf-8")
+    elif source_scan_id is not None:
+        if cdb.is_scan_ai_hidden_for_student(int(source_scan_id), current_user["id"]):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Không thể dùng lượt chấm đang ẩn điểm AI làm nguồn nộp bài.",
+            )
+        src_rec = db.get_scan_by_id(int(source_scan_id), user_id=current_user["id"], role="student")
+        if not src_rec or int(src_rec.get("user_id") or 0) != int(current_user["id"]):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy lượt tự kiểm tra hợp lệ của bạn để chuyển nộp bài.",
+            )
+        extracted_text = str(src_rec.get("full_text") or src_rec.get("text_snippet") or "").strip()
+        safe_stem = sm._sanitize_filename_stem(title or src_rec.get("title") or ctx["title"] or "bai_nop", "bai_nop")
+        orig_filename = f"{safe_stem}.txt"
+        raw_bytes = extracted_text.encode("utf-8")
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vui lòng chọn tệp bài làm (.DOCX, .PDF, .TXT, ảnh) hoặc dán nội dung văn bản để nộp.",
+            detail="Vui lòng chọn tệp bài làm (.DOCX, .PDF, .TXT, ảnh), dán nội dung hoặc chọn bài vừa tự kiểm tra để nộp.",
         )
 
     if len(extracted_text) < 30:
