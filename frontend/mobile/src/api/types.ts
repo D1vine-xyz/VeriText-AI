@@ -114,7 +114,9 @@ export interface BypassReport {
 export interface FilterReport {
   filter_applied: boolean;
   quotes_removed?: number;
+  quotes_removed_count?: number;
   references_removed?: boolean;
+  references_stripped?: boolean;
   filter_summary?: string;
 }
 
@@ -264,6 +266,7 @@ export interface VerifyAuditResponse {
   valid: boolean;
   audit_code: string;
   message: string;
+  ai_hidden_by_teacher?: boolean;
   certificate?: VerifyCertificate;
 }
 

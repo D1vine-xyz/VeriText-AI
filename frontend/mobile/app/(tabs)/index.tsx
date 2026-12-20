@@ -204,9 +204,12 @@ export default function ScanScreen() {
         source_scan_id: scanResult.scan_id,
       });
       setSubmitModalOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["drive-assignment", aid] }).catch(() => undefined);
       queryClient.invalidateQueries({ queryKey: ["drive-courses"] }).catch(() => undefined);
       queryClient.invalidateQueries({ queryKey: ["drive-course-detail"] }).catch(() => undefined);
       queryClient.invalidateQueries({ queryKey: ["notifications-summary"] }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["history"] }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["stats"] }).catch(() => undefined);
       router.push(`/assignment/${aid}` as Href);
     } catch (err: unknown) {
       setQuickSubmitErr(
@@ -218,8 +221,20 @@ export default function ScanScreen() {
   };
 
   const presetSyncedRef = useRef(false);
+  const prevUserIdRef = useRef<number | null>(user?.id ?? null);
 
   useEffect(() => {
+    const nextUid = user?.id ?? null;
+    if (prevUserIdRef.current !== null && prevUserIdRef.current !== nextUid) {
+      // Đăng xuất hoặc đổi tài khoản -> xóa kết quả phiên trước chống rò rỉ dữ liệu & scan_id cũ
+      setScanResult(null);
+      setAttachment(null);
+      setText("");
+      setOcrFilledNote(null);
+      setLocalError(null);
+      setSubmitModalOpen(false);
+    }
+    prevUserIdRef.current = nextUid;
     if (user?.default_preset && !presetSyncedRef.current) {
       setPreset(user.default_preset);
       presetSyncedRef.current = true;

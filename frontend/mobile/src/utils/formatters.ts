@@ -24,7 +24,10 @@ export function normalizeServerUrl(raw: string): string {
  */
 export function stripLeadingSymbols(raw: string | null | undefined): string {
   if (!raw) return "";
-  return String(raw).replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  // Chỉ loại bỏ emoji/ký tự trang trí/dấu đầu dòng, GIỮ NGUYÊN ngoặc [23DTHD5], ("...") và văn bản học thuật
+  return String(raw)
+    .replace(/^[\s\p{Extended_Pictographic}\p{So}\p{Sk}•·▪▫►▶★☆✓✔✕✖⚠⚡🔒🔓🔍📄📊📌⭐✨🤖✅❌❗❓\uFE0F\u200D]+/u, "")
+    .trim();
 }
 
 export function getAuthorshipTierLabel(tierCodeOrLabel: string | null | undefined): string {
@@ -43,12 +46,17 @@ export function getRiskMeta(riskLevel: string | null | undefined): {
   label: string;
   tone: SemanticTone;
 } {
-  switch (riskLevel) {
+  const norm = String(riskLevel || "").trim().toLowerCase();
+  switch (norm) {
     case "high":
       return { label: "Nguy cơ cao", tone: "danger" };
     case "moderate":
+    case "medium":
       return { label: "Cần xem xét", tone: "warning" };
+    case "low":
+      return { label: "Cảnh báo nhẹ", tone: "info" };
     case "safe":
+    case "none":
       return { label: "An toàn", tone: "success" };
     default:
       return { label: "Chưa xếp hạng", tone: "neutral" };

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -95,6 +95,10 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
 
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
 
+  useEffect(() => {
+    setSelectedCourseId(null);
+  }, [user?.id]);
+
   const coursesQuery = useQuery({
     queryKey: ["drive-courses", user?.id],
     queryFn: fetchCoursesApi,
@@ -108,11 +112,16 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
     staleTime: 20_000,
   });
 
+  const loadedCourses = coursesQuery.data?.courses ?? [];
   const activeCourseId =
-    selectedCourseId ?? coursesQuery.data?.courses?.[0]?.id ?? null;
+    (selectedCourseId !== null && loadedCourses.some((c) => c.id === selectedCourseId)
+      ? selectedCourseId
+      : null) ??
+    loadedCourses[0]?.id ??
+    null;
 
   const courseDetailQuery = useQuery({
-    queryKey: ["drive-course-detail", activeCourseId],
+    queryKey: ["drive-course-detail", user?.id, activeCourseId],
     queryFn: () => fetchCourseDetailApi(activeCourseId as number),
     enabled: isAuthenticated && Boolean(activeCourseId),
   });
@@ -369,7 +378,7 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
           </View>
           {notifItems.slice(0, 3).map((item, idx) => (
             <Pressable
-              key={`${item.type}-${item.assignment_id ?? idx}`}
+              key={`${item.type}-${item.assignment_id ?? "a"}-${item.submission_id ?? idx}`}
               onPress={() => {
                 if (item.assignment_id) {
                   router.push(`/assignment/${item.assignment_id}` as Href);
@@ -667,6 +676,15 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
 
           {courseDetailQuery.isLoading ? (
             <LoadingBlock message="Đang tải danh sách đợt bài tập..." />
+          ) : courseDetailQuery.isError ? (
+            <ErrorState
+              message={
+                courseDetailQuery.error instanceof Error
+                  ? courseDetailQuery.error.message
+                  : "Không thể tải chi tiết lớp học phần."
+              }
+              onRetry={() => courseDetailQuery.refetch()}
+            />
           ) : !detail || detail.assignments.length === 0 ? (
             <EmptyState
               title="Chưa có đợt nộp bài"

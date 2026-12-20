@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -813,7 +815,10 @@ export default function CompareVersionsScreen() {
         transparent
         onRequestClose={() => setPickerTarget(null)}
       >
-        <View style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}
+        >
           <View
             style={[
               styles.modalSheet,
@@ -854,6 +859,7 @@ export default function CompareVersionsScreen() {
             <FlatList
               data={filteredModalItems}
               keyExtractor={(item) => String(item.id)}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.modalListContent}
               ListEmptyComponent={
                 <Text style={[styles.emptyModalText, { color: theme.textSub }]}>
@@ -902,7 +908,7 @@ export default function CompareVersionsScreen() {
               }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScreenContainer>
   );

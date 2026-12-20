@@ -360,7 +360,7 @@ export function ScanResultView({ data }: ScanResultViewProps) {
                     style={[styles.chipText, { color: theme.danger }]}
                     numberOfLines={1}
                   >
-                    {stripLeadingSymbols(sample)}
+                    {sample}
                   </Text>
                 </View>
               ))}
@@ -411,7 +411,7 @@ export function ScanResultView({ data }: ScanResultViewProps) {
               <Text style={[styles.infoBannerText, { color: theme.textSub }]}>
                 {filterReport.filter_summary
                   ? stripLeadingSymbols(filterReport.filter_summary)
-                  : `Đã lọc ${filterReport.quotes_removed || 0} trích dẫn${filterReport.references_removed ? " và phần Tài liệu tham khảo" : ""}.`}
+                  : `Đã lọc ${filterReport.quotes_removed_count ?? filterReport.quotes_removed ?? 0} trích dẫn${(filterReport.references_stripped ?? filterReport.references_removed) ? " và phần Tài liệu tham khảo" : ""}.`}
               </Text>
             </View>
           </View>
@@ -775,7 +775,7 @@ export function ScanResultView({ data }: ScanResultViewProps) {
       </Card>
 
       {/* 7. BANNER NÂNG CẤP DÀNH CHO KHÁCH (OPTION 2 RBAC) */}
-      {data.guest_mode || !user ? (
+      {!user ? (
         <Card
           style={{
             backgroundColor: theme.cardElevated,

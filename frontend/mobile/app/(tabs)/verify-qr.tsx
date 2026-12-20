@@ -531,6 +531,58 @@ export default function VerifyQrScreen() {
               />
             ) : null}
           </Card>
+        ) : result.ai_hidden_by_teacher ? (
+          <Card
+            style={{
+              backgroundColor: theme.warningBg,
+              borderColor: theme.warningBorder,
+            }}
+          >
+            <View style={styles.forgeryHead}>
+              <View
+                style={[
+                  styles.forgeryIconBox,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: theme.warningBorder,
+                  },
+                ]}
+              >
+                <ShieldAlert size={22} color={theme.warning} />
+              </View>
+              <View style={styles.flex1}>
+                <StatusBadge label="ĐANG TẠM ẨN ĐIỂM AI" tone="warning" />
+                <Text style={[styles.forgeryTitle, { color: theme.warning }]}>
+                  Biên bản thuộc đợt nộp ẩn công khai AI
+                </Text>
+              </View>
+            </View>
+
+            {result.audit_code ? (
+              <Text style={[styles.forgeryCode, { color: theme.text }]} selectable>
+                Mã kiểm tra: {result.audit_code}
+              </Text>
+            ) : null}
+
+            <Text style={[styles.forgeryMsg, { color: theme.text }]}>
+              {stripLeadingSymbols(result.message)}
+            </Text>
+
+            {mode === "camera" ? (
+              <AppButton
+                label="Quét lại mã QR"
+                variant="outline"
+                compact
+                icon={<RotateCcw size={15} color={theme.text} />}
+                onPress={() => {
+                  verifyMutation.reset();
+                  scanLockRef.current = false;
+                  setScannerActive(true);
+                }}
+                style={styles.rescanAfterBtn}
+              />
+            ) : null}
+          </Card>
         ) : (
           <Card
             style={{

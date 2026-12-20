@@ -47,7 +47,9 @@ function RootNavigator() {
     return () => sub.remove();
   }, []);
 
-  // Chỉ xác thực lại /auth/me khi ĐÃ có JWT lưu trữ (tuyệt đối không gọi khi ở chế độ Khách -> 0 lỗi 401)
+  const serverBaseUrl = useSettingsStore((s) => s.serverBaseUrl);
+
+  // Chỉ xác thực lại /auth/me khi ĐÃ có JWT lưu trữ hoặc đổi Server URL (tuyệt đối không gọi khi ở chế độ Khách -> 0 lỗi 401)
   useEffect(() => {
     if (!authHydrated || !settingsHydrated || !token) return;
     let active = true;
@@ -63,7 +65,7 @@ function RootNavigator() {
     return () => {
       active = false;
     };
-  }, [authHydrated, settingsHydrated, token, updateUser]);
+  }, [authHydrated, settingsHydrated, token, serverBaseUrl, updateUser]);
 
   if (!authHydrated || !settingsHydrated) {
     return (

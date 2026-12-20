@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,7 +77,9 @@ function getSafeStatusMeta(status?: string): {
 
 export default function AssignmentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const assignmentId = Number(id || 0);
+  const parsedId = Number(id);
+  const isValidId = Number.isInteger(parsedId) && parsedId > 0;
+  const assignmentId = isValidId ? parsedId : 0;
   const theme = useAppTheme();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
@@ -119,6 +122,7 @@ export default function AssignmentDetailScreen() {
     queryClient.invalidateQueries({ queryKey: ["drive-courses"] });
     queryClient.invalidateQueries({ queryKey: ["notifications-summary"] });
     queryClient.invalidateQueries({ queryKey: ["history"] });
+    queryClient.invalidateQueries({ queryKey: ["scan"] });
   };
 
   const submitFileMutation = useMutation({
@@ -220,6 +224,51 @@ export default function AssignmentDetailScreen() {
     }
   };
 
+  const normalizeImageBeforeSubmit = async (
+    uri: string,
+    origWidth: number,
+    fallbackName: string,
+    fallbackMime: string,
+    webFile?: File
+  ) => {
+    const jpgName = fallbackName.replace(/\.[^.]+$/, "") + ".jpg";
+    const ctx = ImageManipulator.manipulate(uri);
+    let rendered: Awaited<ReturnType<typeof ctx.renderAsync>> | null = null;
+    try {
+      if (origWidth > 1600) {
+        ctx.resize({ width: 1600 });
+      }
+      rendered = await ctx.renderAsync();
+      const saved = await rendered.saveAsync({
+        compress: 0.85,
+        format: SaveFormat.JPEG,
+      });
+      return {
+        uri: saved.uri,
+        name: jpgName,
+        mimeType: "image/jpeg",
+      };
+    } catch {
+      return {
+        uri,
+        name: fallbackName,
+        mimeType: fallbackMime || "image/jpeg",
+        webFile,
+      };
+    } finally {
+      try {
+        ctx.release();
+      } catch {
+        // Bỏ qua
+      }
+      try {
+        rendered?.release();
+      } catch {
+        // Bỏ qua
+      }
+    }
+  };
+
   const handlePickAndSubmit = async () => {
     setSubmitErr(null);
     setSubmitMsg(null);
@@ -236,12 +285,20 @@ export default function AssignmentDetailScreen() {
       });
       if (res.canceled || !res.assets || res.assets.length === 0) return;
       const asset = res.assets[0];
-      submitFileMutation.mutate({
-        uri: asset.uri,
-        name: asset.name || "bai_nop.docx",
-        mimeType: asset.mimeType || "application/octet-stream",
-        webFile: (asset as { file?: File }).file,
-      });
+      const mime = asset.mimeType || "application/octet-stream";
+      const fname = asset.name || "bai_nop.docx";
+      const webFile = (asset as { file?: File }).file;
+      if (mime.startsWith("image/") || /\.(heic|heif|png|jpe?g|webp|bmp|tiff?)$/i.test(fname)) {
+        const prepared = await normalizeImageBeforeSubmit(asset.uri, 2000, fname, mime, webFile);
+        submitFileMutation.mutate(prepared);
+      } else {
+        submitFileMutation.mutate({
+          uri: asset.uri,
+          name: fname,
+          mimeType: mime,
+          webFile,
+        });
+      }
     } catch (err) {
       setSubmitErr(
         err instanceof Error ? err.message : "Không thể chọn tệp từ thiết bị."
@@ -264,12 +321,14 @@ export default function AssignmentDetailScreen() {
       });
       if (res.canceled || !res.assets || res.assets.length === 0) return;
       const asset = res.assets[0];
-      submitFileMutation.mutate({
-        uri: asset.uri,
-        name: asset.fileName || `bai_nop_ocr_${Date.now()}.jpg`,
-        mimeType: asset.mimeType || "image/jpeg",
-        webFile: asset.file,
-      });
+      const prepared = await normalizeImageBeforeSubmit(
+        asset.uri,
+        asset.width || 2000,
+        asset.fileName || `bai_nop_ocr_${Date.now()}.jpg`,
+        asset.mimeType || "image/jpeg",
+        asset.file
+      );
+      submitFileMutation.mutate(prepared);
     } catch (err) {
       setSubmitErr(
         err instanceof Error ? err.message : "Không thể mở Camera chụp ảnh."
@@ -376,7 +435,12 @@ export default function AssignmentDetailScreen() {
         </View>
       </View>
 
-      {assignQuery.isLoading ? (
+      {!isValidId ? (
+        <ErrorState
+          message="Mã đợt bài tập không hợp lệ."
+          onRetry={handleBack}
+        />
+      ) : assignQuery.isLoading ? (
         <LoadingBlock message="Đang tải chi tiết đợt bài tập..." />
       ) : assignQuery.isError || !data ? (
         <ErrorState
@@ -652,6 +716,7 @@ export default function AssignmentDetailScreen() {
                         label="Nộp văn bản trực tiếp"
                         compact
                         loading={submitTextMutation.isPending}
+                        disabled={submittingBusy}
                         icon={<Send size={14} color={theme.primaryText} />}
                         onPress={handleSubmitText}
                       />

@@ -465,6 +465,7 @@ export default function AccountScreen() {
   const handleSaveServerUrl = async () => {
     const normalized = await setServerBaseUrl(draftUrl);
     setDraftUrl(normalized);
+    queryClient.clear();
     setUrlSavedNotice(`Đã lưu địa chỉ máy chủ: ${normalized}`);
     triggerLightHaptic();
   };
@@ -472,6 +473,7 @@ export default function AccountScreen() {
   const handlePresetUsb = async () => {
     const normalized = await setServerBaseUrl("http://localhost:8000");
     setDraftUrl(normalized);
+    queryClient.clear();
     setUrlSavedNotice("Đã chọn chế độ USB (http://localhost:8000).");
     triggerLightHaptic();
   };
@@ -482,6 +484,7 @@ export default function AccountScreen() {
     setHealthData(null);
     setHealthError(null);
     setHealthCheckedUrl(null);
+    queryClient.clear();
     setUrlSavedNotice(`Đã khôi phục mặc định (${DEFAULT_SERVER_URL}).`);
     triggerLightHaptic();
   };
@@ -494,11 +497,15 @@ export default function AccountScreen() {
     setUrlSavedNotice(null);
     try {
       const res = await pingHealth(normalized);
+      if (!res || typeof res !== "object" || !res.models_loaded || typeof res.models_loaded !== "object") {
+        throw new Error("Phản hồi /health không đúng cấu trúc của VeriText AI Backend.");
+      }
       setHealthData(res);
       setHealthCheckedUrl(normalized);
       if (normalized !== serverBaseUrl) {
         const saved = await setServerBaseUrl(normalized);
         setDraftUrl(saved);
+        queryClient.clear();
         setUrlSavedNotice(`Kết nối thành công và đã tự động lưu ${saved}`);
       }
       triggerLightHaptic();
@@ -554,9 +561,9 @@ export default function AccountScreen() {
 
   const roleMeta = getRoleMeta(user?.role);
 
-  const modelStatusList = healthData
+  const modelStatusList = healthData?.models_loaded
     ? [
-        { key: "phobert", label: "PhoBERT v4.4", loaded: healthData.models_loaded.phobert },
+        { key: "phobert", label: "PhoBERT v4.4", loaded: Boolean(healthData.models_loaded.phobert) },
         ...(typeof healthData.models_loaded.phobert_v3_anchor === "boolean"
           ? [
               {

@@ -711,8 +711,8 @@ export default function HistoryTabScreen() {
         data={historyQuery.isLoading || historyQuery.isError ? [] : items}
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}
-        ListHeaderComponent={renderHeader}
-        ListEmptyComponent={renderEmptyOrStatus}
+        ListHeaderComponent={renderHeader()}
+        ListEmptyComponent={renderEmptyOrStatus()}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

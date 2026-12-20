@@ -80,6 +80,8 @@ describe("formatters", () => {
     assert.equal(stripLeadingSymbols("🤖 Văn bản AI"), "Văn bản AI");
     assert.equal(stripLeadingSymbols("  ⚠️  Nghi vấn đạo văn"), "Nghi vấn đạo văn");
     assert.equal(stripLeadingSymbols("••• 100% đạt chuẩn"), "100% đạt chuẩn");
+    assert.equal(stripLeadingSymbols("[23DTHD5] Tiểu luận — bai.docx"), "[23DTHD5] Tiểu luận — bai.docx");
+    assert.equal(stripLeadingSymbols('"word" (ký tự ẩn)'), '"word" (ký tự ẩn)');
     assert.equal(stripLeadingSymbols(null), "");
   });
 
@@ -94,8 +96,12 @@ describe("formatters", () => {
 
   it("maps risk levels, review statuses, and language labels", () => {
     assert.deepEqual(getRiskMeta("high"), { label: "Nguy cơ cao", tone: "danger" });
+    assert.deepEqual(getRiskMeta("HIGH"), { label: "Nguy cơ cao", tone: "danger" });
+    assert.deepEqual(getRiskMeta("MEDIUM"), { label: "Cần xem xét", tone: "warning" });
+    assert.deepEqual(getRiskMeta("LOW"), { label: "Cảnh báo nhẹ", tone: "info" });
     assert.deepEqual(getRiskMeta("moderate"), { label: "Cần xem xét", tone: "warning" });
     assert.deepEqual(getRiskMeta("safe"), { label: "An toàn", tone: "success" });
+    assert.deepEqual(getRiskMeta("NONE"), { label: "An toàn", tone: "success" });
     assert.deepEqual(getRiskMeta("other"), { label: "Chưa xếp hạng", tone: "neutral" });
 
     assert.deepEqual(getReviewStatusMeta("approved"), { label: "Đạt yêu cầu", tone: "success" });

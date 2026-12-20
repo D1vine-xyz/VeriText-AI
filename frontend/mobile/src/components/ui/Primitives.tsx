@@ -47,6 +47,7 @@ export function ScreenContainer({
         style={styles.flex1}
         contentContainerStyle={[styles.scrollContent, contentStyle]}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         refreshControl={refreshControl}
       >

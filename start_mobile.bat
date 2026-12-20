@@ -26,7 +26,7 @@ where adb >nul 2>&1
 if %ERRORLEVEL% EQU 0 (
     echo [*] Phat hien ADB. Dang thiet lap USB port forwarding ^(tcp:8000 -^> tcp:8000^)...
     adb reverse tcp:8000 tcp:8000 >nul 2>&1
-    if %ERRORLEVEL% EQU 0 (
+    if not errorlevel 1 (
         echo [v] Da ket noi ADB reverse! Dien thoai Android qua USB co the dung http://localhost:8000
     ) else (
         echo [i] Khong co thiet bi Android qua USB hoac chua bat USB Debugging ^(bo qua ADB reverse^).

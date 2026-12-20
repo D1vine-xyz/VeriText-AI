@@ -127,6 +127,13 @@ export async function apiRequest<T>(
       throw new ApiClientError(res.status, detail);
     }
 
+    if (!isJson && res.status !== 204) {
+      throw new ApiClientError(
+        res.status,
+        `Địa chỉ ${baseUrl} không trả về JSON hợp lệ của VeriText AI Backend (Content-Type: ${contentType || "không xác định"}).`
+      );
+    }
+
     return parsed as T;
   } catch (err: unknown) {
     if (err instanceof ApiClientError) {
