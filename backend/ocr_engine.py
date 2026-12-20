@@ -84,8 +84,11 @@ def _get_easyocr_reader(force_cpu: bool = False):
             import easyocr
 
             use_gpu = _should_use_gpu()
-            _easyocr_reader = easyocr.Reader(["vi", "en"], gpu=use_gpu, verbose=False)
-            _ocr_using_gpu = use_gpu
+            hr = sys.modules.get("hybrid_runtime") if use_gpu else None
+            gpu_lock = getattr(hr, "_DEVICE_LOCK", None) if hr is not None else None
+            with (gpu_lock if gpu_lock is not None else nullcontext()):
+                _ocr_using_gpu = use_gpu
+                _easyocr_reader = easyocr.Reader(["vi", "en"], gpu=use_gpu, verbose=False)
     return _easyocr_reader
 
 

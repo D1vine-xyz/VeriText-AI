@@ -182,10 +182,10 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     author_name = scan_data.get("author_name") or "Khách vãng lai"
     lang_code = scan_data.get("language", "en")
     is_vi = lang_code == "vi"
-    word_count = int(scan_data.get("word_count", 0))
-    char_count = int(scan_data.get("char_count", 0))
-    proc_time = scan_data.get("inference_time_ms", 0.0)
-    ai_prob_meta = float(scan_data.get("ai_probability", 0.0))
+    word_count = int(scan_data.get("word_count") or 0)
+    char_count = int(scan_data.get("char_count") or 0)
+    proc_time = float(scan_data.get("inference_time_ms") or 0.0)
+    ai_prob_meta = float(scan_data.get("ai_probability") or 0.0)
     details_meta = scan_data.get("details") or {}
     chunk_meta = (details_meta.get("model_breakdown") or {}).get("chunk_analysis") or {}
     chunk_count_meta = int(chunk_meta.get("chunk_count") or 1)
@@ -288,7 +288,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
 
     # 3. Khung kết luận chính thức (Official Verdict Box)
     raw_verdict = scan_data.get("verdict") or scan_data.get("label") or ""
-    ai_prob = float(scan_data.get("ai_probability", 0.0))
+    ai_prob = float(scan_data.get("ai_probability") or 0.0)
     is_ai = raw_verdict == "AI-generated" or (not raw_verdict and ai_prob >= 0.5)
     human_prob = 1.0 - ai_prob
     confidence = xml_escape(str(scan_data.get("confidence", "Cao")))
@@ -322,7 +322,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         "AI_ASSISTED": "Nghi vấn AI biên tập / Paraphrase",
         "HUMAN_PURE": "Tự viết hoàn toàn (Human-Written)",
     }
-    raw_tier = scan_data.get("authorship_tier") or scan_data.get("details", {}).get("authorship_tier")
+    raw_tier = scan_data.get("authorship_tier") or details_meta.get("authorship_tier")
     tier_code = raw_tier.get("code") if isinstance(raw_tier, dict) else str(raw_tier or "")
     tier_display = tier_map_pdf.get(tier_code, "")
 
@@ -354,7 +354,9 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
 
     # 3b. Khung Cảnh báo Gian lận Kỹ thuật (Anti-Bypass Alert) nếu phát hiện
     has_bypass = bool(scan_data.get("has_bypass_warning"))
-    bypass_report = scan_data.get("bypass_report") or scan_data.get("details", {}).get("bypass_report") or {}
+    bypass_report = scan_data.get("bypass_report") or details_meta.get("bypass_report") or {}
+    if not isinstance(bypass_report, dict):
+        bypass_report = {}
     if has_bypass or bypass_report.get("has_bypass_warning"):
         bypass_summary = xml_escape(str(bypass_report.get("summary") or "Phát hiện dấu hiệu chèn ký tự ẩn hoặc ký tự đồng hình nhằm qua mặt bộ lọc AI."))
         flagged = bypass_report.get("flagged_samples") or []
@@ -375,8 +377,11 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         story.append(Spacer(1, 10))
 
     # 3c. Bảng Bằng Chứng Giải Thích Ngôn Ngữ Học (Explainable AI - XAI)
-    xai = scan_data.get("xai_metrics") or scan_data.get("details", {}).get("xai_metrics")
+    xai = scan_data.get("xai_metrics") or details_meta.get("xai_metrics")
     if isinstance(xai, dict) and xai.get("burstiness_score") is not None:
+        sent_stats = xai.get("sentence_stats") or {}
+        if not isinstance(sent_stats, dict):
+            sent_stats = {}
         story.append(Paragraph("<b>1. Bằng Chứng Giải Thích Ngôn Ngữ Học (Explainable AI - XAI)</b>", section_heading))
         b_score = xai.get("burstiness_score", 0.0)
         p_score = xai.get("perplexity_score", 0.0)
@@ -403,7 +408,7 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
             [
                 Paragraph("<b>MATTR</b> (Độ đa dạng từ vựng)", body_style),
                 Paragraph(f"<b>{lex_score}%</b>", body_style),
-                Paragraph(f"TB {xai.get('sentence_stats', {}).get('avg_length', 0)} từ/câu (Độ lệch chuẩn ±{xai.get('sentence_stats', {}).get('std_length', 0)})", body_style),
+                Paragraph(f"TB {sent_stats.get('avg_length', 0)} từ/câu (Độ lệch chuẩn ±{sent_stats.get('std_length', 0)})", body_style),
             ],
             [
                 Paragraph("<b>Cụm từ mẫu AI</b> (LLM Clichés)", body_style),
@@ -431,8 +436,11 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
     # 4. Bảng phân rã điểm số các mô hình thành phần (Ensemble Decomposition)
     story.append(Paragraph("<b>2. Đóng Góp Của Mô Hình Đánh Giá (Model Breakdown)</b>", section_heading))
 
-    details = scan_data.get("details", {})
-    mb = details.get("model_breakdown", {}).get("individual_models", {})
+    details = details_meta if isinstance(details_meta, dict) else {}
+    mb_root = details.get("model_breakdown") or {}
+    mb = (mb_root.get("individual_models") if isinstance(mb_root, dict) else None) or {}
+    if not isinstance(mb, dict):
+        mb = {}
 
     if is_vi:
         p_phobert = float(mb.get("phobert", {}).get("probability", ai_prob))
@@ -566,12 +574,15 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
             ]
         ]
 
-        for s in sentences[:30]:  # Tối đa 30 câu đầu tiên trong báo cáo PDF để tránh tràn trang
-            color_hex = "#EF4444" if s["highlight_color"] == "red" else "#EAB308" if s["highlight_color"] == "yellow" else "#10B981"
+        for s_idx, s in enumerate(sentences[:30], start=1):  # Tối đa 30 câu đầu tiên trong báo cáo PDF để tránh tràn trang
+            if not isinstance(s, dict):
+                continue
+            h_color = str(s.get("highlight_color") or "green")
+            color_hex = "#EF4444" if h_color == "red" else "#EAB308" if h_color == "yellow" else "#10B981"
             assessment = str(s.get("assessment") or "")
-            if s["highlight_color"] == "red":
+            if h_color == "red":
                 level_text = "Chắc chắn AI"
-            elif s["highlight_color"] == "yellow":
+            elif h_color == "yellow":
                 level_text = "Nghi vấn"
             elif "Tiêu đề" in assessment:
                 level_text = "Tiêu đề / Trung tính"
@@ -579,10 +590,10 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
                 level_text = "Tự nhiên"
 
             row = [
-                Paragraph(str(s["sentence_index"]), body_style),
-                Paragraph(f"<b>{_safe_pdf_text(s['ai_percentage'])}</b>", body_style),
+                Paragraph(str(s.get("sentence_index", s_idx)), body_style),
+                Paragraph(f"<b>{_safe_pdf_text(s.get('ai_percentage', '0%'))}</b>", body_style),
                 Paragraph(f"<font color='{color_hex}'><b>{level_text}</b></font>", body_style),
-                Paragraph(_safe_pdf_text(s["sentence"], max_len=650), body_style),
+                Paragraph(_safe_pdf_text(s.get("sentence", ""), max_len=650), body_style),
             ]
             sent_rows.append(row)
 

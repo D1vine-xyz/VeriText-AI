@@ -276,8 +276,8 @@ class UpdatePreferencesRequest(BaseModel):
 
 
 class UpdateScanReviewRequest(BaseModel):
-    review_status: Optional[str] = Field(default="", description="Trạng thái duyệt: approved / revise / interview / ''")
-    teacher_note: Optional[str] = Field(default="", max_length=2000, description="Lời phê / nhận xét của giảng viên")
+    review_status: Optional[str] = Field(default=None, description="Trạng thái duyệt: approved / revise / interview / '' (None = giữ nguyên)")
+    teacher_note: Optional[str] = Field(default=None, max_length=2000, description="Lời phê / nhận xét của giảng viên (None = giữ nguyên)")
     class_code: Optional[str] = Field(default=None, max_length=60, description="Gán hoặc cập nhật mã lớp học phần")
 
 
@@ -432,11 +432,13 @@ def update_my_profile(
     current_role = str(current_user.get("role") or "student").strip().lower()
     allowed_role_update: Optional[str] = None
     if req.role is not None:
-        requested_role = (
-            "teacher"
-            if req.role.strip().lower() in ("teacher", "giangvien", "giảng viên")
-            else "student"
-        )
+        raw_role = req.role.strip().lower()
+        if raw_role in ("admin", "quantri", "quản trị"):
+            requested_role = "admin"
+        elif raw_role in ("teacher", "giangvien", "giảng viên"):
+            requested_role = "teacher"
+        else:
+            requested_role = "student"
         if requested_role != current_role and current_role != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -884,7 +886,8 @@ def _execute_full_analysis_and_save(
         threshold=eff_threshold,
     )
 
-    auto_title = title or (f"Tài liệu: {filename}" if filename else sanitized_text[:45] + ("..." if len(sanitized_text) > 45 else ""))
+    raw_auto_title = title or (f"Tài liệu: {filename}" if filename else sanitized_text[:45] + ("..." if len(sanitized_text) > 45 else ""))
+    auto_title = bp._EXCEL_ILLEGAL_CTRL_RE.sub(" ", str(raw_auto_title)).strip() or "Tài liệu thẩm định"
     eval_word_count = len(eval_text.split())
     overall_pred["preset_used"] = preset_label
 
@@ -1075,6 +1078,8 @@ async def detect_uploaded_file(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nội dung văn bản trong tệp quá ngắn (yêu cầu ít nhất 5 từ).",
         )
+    if len(extracted_text) > MAX_INPUT_TEXT_CHARS:
+        extracted_text = extracted_text[:MAX_INPUT_TEXT_CHARS]
 
     ocr_report = {
         "ocr_used": bool(parse_meta.get("ocr_used")),
@@ -1440,6 +1445,11 @@ def save_teacher_review(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Chỉ giảng viên phụ trách lớp học phần này mới được phê duyệt bài nộp.",
         )
+    if not db.get_scan_by_id(scan_id, user_id=current_user["id"], role=current_user["role"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lượt quét hoặc bạn không có quyền đánh giá.",
+        )
     org_parts = [p for p in [current_user.get("department_name"), current_user.get("school_name")] if p]
     reviewer_org = " — ".join(org_parts)
     try:
@@ -1465,7 +1475,12 @@ def toggle_scan_bookmark(
     req: TogglePinRequest,
     current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Đánh dấu sao (ghim) hoặc bỏ ghim một lượt quét quan trọng (kiểm tra RBAC — yêu cầu đăng nhập)."""
+    """Đánh dấu sao (ghim) hoặc bỏ ghim một lượt quét quan trọng (kiểm tra RBAC & ẩn điểm AI)."""
+    if current_user["role"] == "student" and cdb.is_scan_ai_hidden_for_student(scan_id, current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Giảng viên đang tắt quyền xem điểm AI cho bài nộp này.",
+        )
     result = db.toggle_scan_pin(scan_id=scan_id, is_pinned=req.is_pinned, user_id=current_user["id"], role=current_user["role"])
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy lượt quét hoặc bạn không có quyền ghim.")
@@ -1477,8 +1492,8 @@ def delete_scan_record(
     scan_id: int,
     current_user: Dict[str, Any] = Depends(auth.get_current_user),
 ):
-    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL (chặn sinh viên xóa lượt chấm của bài đã nộp vào Lớp học)."""
-    if current_user["role"] == "student" and cdb.get_submission_link_by_scan(scan_id):
+    """Xóa một bản ghi lịch sử thẩm định khỏi CSDL (bảo vệ toàn vẹn bài nộp chính thức trong Classroom Drive)."""
+    if current_user["role"] != "admin" and cdb.get_submission_link_by_scan(scan_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Không thể xóa lượt chấm đã gắn với bài nộp chính thức trong Lớp học.",
@@ -1568,13 +1583,6 @@ def verify_audit_certificate(audit_code: str):
         }
 
     scan_id = int(m.group(1))
-    if cdb.is_scan_ai_hidden_public(scan_id):
-        return {
-            "valid": False,
-            "audit_code": clean_code,
-            "ai_hidden_by_teacher": True,
-            "message": "Giảng viên đang tắt chế độ công khai điểm AI cho bài nộp thuộc biên bản này.",
-        }
     record = db.get_scan_public_verification(scan_id)
     if not record:
         return {
@@ -1589,6 +1597,14 @@ def verify_audit_certificate(audit_code: str):
             "valid": False,
             "audit_code": clean_code,
             "message": "CẢNH BÁO GIẢ MẠO: Chữ ký số không khớp! Biên bản PDF có dấu hiệu bị chỉnh sửa kết quả.",
+        }
+
+    if cdb.is_scan_ai_hidden_public(scan_id):
+        return {
+            "valid": False,
+            "audit_code": clean_code,
+            "ai_hidden_by_teacher": True,
+            "message": "Giảng viên đang tắt chế độ công khai điểm AI cho bài nộp thuộc biên bản này.",
         }
 
     return {
@@ -1640,21 +1656,28 @@ async def classroom_batch_scan(
     t0 = time.time()
     uploaded_items = []
     total_uploaded_bytes = 0
-    for f in files:
-        fname = f.filename or "untitled.txt"
-        max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
-        content = await _read_upload_bounded(
-            f,
-            max_allowed,
-            f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
-        )
-        total_uploaded_bytes += len(content)
-        if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB cho mỗi đợt chấm.",
+    try:
+        for f in files:
+            fname = f.filename or "untitled.txt"
+            max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
+            content = await _read_upload_bounded(
+                f,
+                max_allowed,
+                f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
             )
-        uploaded_items.append((fname, content))
+            total_uploaded_bytes += len(content)
+            if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB cho mỗi đợt chấm.",
+                )
+            uploaded_items.append((fname, content))
+    finally:
+        for f in files:
+            try:
+                await f.close()
+            except Exception:
+                pass
 
     valid_docs, skipped_files = await run_in_threadpool(bp.extract_files_from_uploads, uploaded_items)
     if not valid_docs:
@@ -1692,8 +1715,9 @@ async def classroom_batch_scan(
                     if doc.get("ocr_used")
                     else None
                 )
+                doc_text = str(doc["text"] or "")[:MAX_INPUT_TEXT_CHARS]
                 res = _execute_full_analysis_and_save(
-                    clean_text=doc["text"],
+                    clean_text=doc_text,
                     threshold=threshold,
                     title=doc["filename"],
                     filename=doc["filename"],
@@ -1710,7 +1734,7 @@ async def classroom_batch_scan(
                     "scan_id": res["scan_id"],
                     "filename": doc["filename"],
                     "student_label": doc["student_label"],
-                    "text": doc["text"],
+                    "text": doc_text,
                 })
                 r_level = res["risk_level"]
                 if r_level == "high":
@@ -2180,13 +2204,23 @@ async def submit_assignment_endpoint(
             class_code=ctx["course_code"],
             override_whitelist=ctx["teacher_domain_whitelist"],
         )
-        sub_rec = cdb.create_submission(
-            assignment_id=assignment_id,
-            student_id=current_user["id"],
-            scan_id=analysis["scan_id"],
-            file_meta=file_meta,
-            is_late=is_late,
-        )
+        created_scan_id = analysis.get("scan_id")
+        try:
+            sub_rec = cdb.create_submission(
+                assignment_id=assignment_id,
+                student_id=current_user["id"],
+                scan_id=created_scan_id,
+                file_meta=file_meta,
+                is_late=is_late,
+                enforce_student_rules=True,
+            )
+        except Exception:
+            if created_scan_id:
+                try:
+                    db.delete_scan(int(created_scan_id), role="admin")
+                except Exception:
+                    pass
+            raise
 
         # Cập nhật tự động cảnh báo trùng lặp chéo nội bộ trong đợt bài (CPU TF-IDF, 0 tốn VRAM)
         try:
@@ -2200,6 +2234,12 @@ async def submit_assignment_endpoint(
 
     try:
         res_pack = await run_in_threadpool(_run_submit_pipeline)
+    except ValueError as ve:
+        sm.delete_submission_file(file_meta.get("stored_rel_path"))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(ve),
+        )
     except Exception as exc:
         sm.delete_submission_file(file_meta.get("stored_rel_path"))
         raise HTTPException(
@@ -2473,21 +2513,28 @@ async def import_zip_into_assignment_endpoint(
 
     uploaded_items = []
     total_uploaded_bytes = 0
-    for f in files:
-        fname = f.filename or "untitled.txt"
-        max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
-        content = await _read_upload_bounded(
-            f,
-            max_allowed,
-            f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
-        )
-        total_uploaded_bytes += len(content)
-        if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB.",
+    try:
+        for f in files:
+            fname = f.filename or "untitled.txt"
+            max_allowed = MAX_BATCH_ZIP_BYTES if fname.lower().endswith(".zip") else MAX_UPLOAD_SIZE_BYTES
+            content = await _read_upload_bounded(
+                f,
+                max_allowed,
+                f"Tệp '{fname}' vượt quá giới hạn dung lượng cho phép ({max_allowed // (1024 * 1024)} MB).",
             )
-        uploaded_items.append((fname, content))
+            total_uploaded_bytes += len(content)
+            if total_uploaded_bytes > MAX_BATCH_ZIP_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"Tổng dung lượng tải lên vượt quá giới hạn {MAX_BATCH_ZIP_BYTES // (1024 * 1024)} MB.",
+                )
+            uploaded_items.append((fname, content))
+    finally:
+        for f in files:
+            try:
+                await f.close()
+            except Exception:
+                pass
 
     valid_docs, skipped_files = await run_in_threadpool(
         bp.extract_files_from_uploads, uploaded_items, True
@@ -2505,6 +2552,8 @@ async def import_zip_into_assignment_endpoint(
     def _run_import_pipeline():
         imported_items: List[Dict[str, Any]] = []
         for doc in valid_docs:
+            saved_rel_path = None
+            saved_scan_id = None
             try:
                 student_user = cdb.resolve_or_create_student_for_import(
                     course_id=ctx["course_id"],
@@ -2512,7 +2561,8 @@ async def import_zip_into_assignment_endpoint(
                     filename=doc.get("filename") or "",
                 )
                 ext = str(doc.get("extension") or "").lower()
-                raw_bytes = doc.get("raw_bytes") or doc["text"].encode("utf-8")
+                doc_text = str(doc.get("text") or "")[:MAX_INPUT_TEXT_CHARS]
+                raw_bytes = doc.get("raw_bytes") or doc_text.encode("utf-8")
                 file_meta = sm.save_submission_file(
                     course_id=ctx["course_id"],
                     assignment_id=assignment_id,
@@ -2520,6 +2570,7 @@ async def import_zip_into_assignment_endpoint(
                     original_filename=doc["filename"],
                     raw_bytes=raw_bytes,
                 )
+                saved_rel_path = file_meta.get("stored_rel_path")
                 doc_ocr_report = (
                     {
                         "ocr_used": True,
@@ -2532,7 +2583,7 @@ async def import_zip_into_assignment_endpoint(
                     else None
                 )
                 analysis = _execute_full_analysis_and_save(
-                    clean_text=doc["text"],
+                    clean_text=doc_text,
                     threshold=ctx["threshold"],
                     title=f"[{ctx['course_code']}] {ctx['title']} — {doc['filename']}"[:250],
                     filename=doc["filename"],
@@ -2545,16 +2596,18 @@ async def import_zip_into_assignment_endpoint(
                     class_code=ctx["course_code"],
                     override_whitelist=ctx.get("teacher_domain_whitelist") or [],
                 )
+                saved_scan_id = analysis.get("scan_id")
                 sub_rec = cdb.create_submission(
                     assignment_id=assignment_id,
                     student_id=student_user["id"],
-                    scan_id=analysis["scan_id"],
+                    scan_id=saved_scan_id,
                     file_meta=file_meta,
                     is_late=is_late,
+                    enforce_student_rules=False,
                 )
                 imported_items.append({
                     "submission_id": sub_rec["id"],
-                    "scan_id": analysis["scan_id"],
+                    "scan_id": saved_scan_id,
                     "student_id": student_user["id"],
                     "student_name": student_user["full_name"],
                     "student_email": student_user["email"],
@@ -2562,6 +2615,13 @@ async def import_zip_into_assignment_endpoint(
                     "version_number": sub_rec["version_number"],
                 })
             except Exception as e:
+                if saved_rel_path:
+                    sm.delete_submission_file(saved_rel_path)
+                if saved_scan_id:
+                    try:
+                        db.delete_scan(int(saved_scan_id), role="admin")
+                    except Exception:
+                        pass
                 skipped_files.append({"filename": doc.get("filename", "unknown"), "reason": f"Lỗi nhập bài: {str(e)}"})
 
         # Cập nhật đối chiếu trùng lặp chéo nội bộ toàn đợt nộp (>= 75%)

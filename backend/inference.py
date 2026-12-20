@@ -130,7 +130,7 @@ class AITextDetector:
             torch.set_num_threads(num_threads)
 
         self._hybrid = None
-        if all((load_bert, load_roberta, load_longformer, load_phobert)) and any(
+        if all((load_bert, load_roberta, load_longformer, load_phobert)) and all(
             os.path.isfile(os.path.join(self.models_dir, f"{lang}_hybrid_stacking_v4.joblib"))
             for lang in ("en", "vi")
         ):
@@ -823,6 +823,8 @@ class AITextDetector:
         Phục vụ tính năng Highlight màu (AI Hotspots) cho Chrome Extension và Web UI.
         Hỗ trợ cả Tiếng Việt (PhoBERT) và Tiếng Anh (Ensemble PLMs).
         """
+        if not text or not text.strip():
+            return []
         raw_sentences = self._split_sentences(text)
         sentences = [s for s in raw_sentences if len(s.split()) >= 2]
 
@@ -830,11 +832,11 @@ class AITextDetector:
             sentences = [text.strip()]
 
         eval_sentences = sentences[:max_sentences]
+        if not eval_sentences:
+            return []
         norm_force = (force_language or "").strip().lower()
         lang = norm_force if norm_force in ("vi", "en") else detect_language(text)
         if self._hybrid is not None:
-            if not eval_sentences or not text.strip():
-                return []
             probs = self._hybrid.score(eval_sentences, "vi" if lang == "vi" else "en")[0]
             return self._format_sentence_results(eval_sentences, probs, threshold=threshold)
 

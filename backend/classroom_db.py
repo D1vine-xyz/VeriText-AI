@@ -35,18 +35,26 @@ def _parse_due_at(raw_due: Optional[str]) -> Optional[datetime]:
     txt = str(raw_due).strip()
     if not txt:
         return None
+    # Hỗ trợ chuẩn ISO-8601 có múi giờ (Z hoặc +07:00) -> quy đổi sang giờ địa phương máy chủ
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", txt):
+        dt_date = datetime.strptime(txt, "%Y-%m-%d")
+        return dt_date.replace(hour=23, minute=59, second=0)
+    try:
+        iso_candidate = txt[:-1] + "+00:00" if txt.endswith(("Z", "z")) else txt
+        dt_iso = datetime.fromisoformat(iso_candidate)
+        if dt_iso.tzinfo is not None:
+            dt_iso = dt_iso.astimezone().replace(tzinfo=None)
+        return dt_iso.replace(microsecond=0)
+    except ValueError:
+        pass
     for fmt in (
         "%Y-%m-%dT%H:%M:%S",
         "%Y-%m-%dT%H:%M",
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M",
-        "%Y-%m-%d",
     ):
         try:
-            dt = datetime.strptime(txt[:19], fmt)
-            if fmt == "%Y-%m-%d":
-                dt = dt.replace(hour=23, minute=59, second=0)
-            return dt
+            return datetime.strptime(txt[:19], fmt)
         except ValueError:
             continue
     raise ValueError("Định dạng hạn nộp không hợp lệ (hỗ trợ YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM).")
@@ -241,11 +249,15 @@ def join_course_by_code(student_id: int, join_code: str) -> Tuple[Optional[Dict[
         )
         already = cursor.fetchone() is not None
         if not already:
-            cursor.execute(
-                "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
-                (course_id, int(student_id)),
-            )
-            conn.commit()
+            try:
+                cursor.execute(
+                    "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
+                    (course_id, int(student_id)),
+                )
+                conn.commit()
+            except db.pyodbc.IntegrityError:
+                conn.rollback()
+                already = True
 
         return (
             {
@@ -436,6 +448,19 @@ def delete_course(course_id: int, teacher_id: int, role: str = "teacher") -> boo
             cursor.execute("SELECT id FROM courses WHERE id = ? AND teacher_id = ?;", (int(course_id), int(teacher_id)))
         if not cursor.fetchone():
             return False
+        # Xóa trước các bản ghi detection_history thuộc đợt ẩn điểm AI để tránh rò rỉ ngược vào /history sau khi xóa lớp
+        cursor.execute(
+            """
+            DELETE FROM detection_history
+            WHERE id IN (
+                SELECT s.scan_id
+                FROM assignment_submissions s
+                INNER JOIN assignments a ON s.assignment_id = a.id
+                WHERE a.course_id = ? AND a.allow_student_see_ai = 0 AND s.scan_id IS NOT NULL
+            );
+            """,
+            (int(course_id),),
+        )
         cursor.execute("DELETE FROM courses WHERE id = ?;", (int(course_id),))
         conn.commit()
     sm.delete_course_folder(int(course_id))
@@ -589,6 +614,19 @@ def delete_assignment(assignment_id: int, teacher_id: int, role: str = "teacher"
         if not row:
             return False
         course_id = int(row[0])
+        # Bảo vệ quyền ẩn điểm AI: xóa các lượt scan ẩn trước khi cascade xóa assignment_submissions
+        cursor.execute(
+            """
+            DELETE FROM detection_history
+            WHERE id IN (
+                SELECT s.scan_id
+                FROM assignment_submissions s
+                INNER JOIN assignments a ON s.assignment_id = a.id
+                WHERE a.id = ? AND a.allow_student_see_ai = 0 AND s.scan_id IS NOT NULL
+            );
+            """,
+            (int(assignment_id),),
+        )
         cursor.execute("DELETE FROM assignments WHERE id = ?;", (int(assignment_id),))
         conn.commit()
     sm.delete_assignment_folder(course_id, int(assignment_id))
@@ -756,27 +794,32 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
             sub_rows = cursor.fetchall()
             submissions: List[Dict[str, Any]] = []
             submitted_student_ids = set()
-            high_cnt = mod_cnt = safe_cnt = bp_cnt = rev_cnt = 0
+            high_cnt = mod_cnt = safe_cnt = bp_cnt = rev_cnt = scored_cnt = 0
             ai_sum = 0.0
 
             for r in sub_rows:
                 sid = int(r[1])
                 submitted_student_ids.add(sid)
-                ai_prob = float(r[21] or 0.0)
-                has_bp = bool(r[27])
-                r_level = r[29] or ("high" if (ai_prob >= 0.75 or has_bp) else "moderate" if ai_prob >= 0.45 else "safe")
-                if r_level == "high":
-                    high_cnt += 1
-                elif r_level == "moderate":
-                    mod_cnt += 1
+                has_scan = r[6] is not None and r[21] is not None
+                ai_prob = float(r[21]) if has_scan else None
+                has_bp = bool(r[27]) if has_scan else False
+                if has_scan and ai_prob is not None:
+                    r_level = r[29] or ("high" if (ai_prob >= 0.75 or has_bp) else "moderate" if ai_prob >= 0.45 else "safe")
+                    if r_level == "high":
+                        high_cnt += 1
+                    elif r_level == "moderate":
+                        mod_cnt += 1
+                    else:
+                        safe_cnt += 1
+                    ai_sum += ai_prob
+                    scored_cnt += 1
                 else:
-                    safe_cnt += 1
+                    r_level = "unknown"
                 if has_bp:
                     bp_cnt += 1
                 st_val = r[13] or "submitted"
                 if st_val in ("approved", "revise", "interview"):
                     rev_cnt += 1
-                ai_sum += ai_prob
 
                 ver_num = int(r[7] or 1)
                 submissions.append({
@@ -802,8 +845,8 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
                     "submitted_at": _fmt_dt(r[18]),
                     "language": r[19] or "vi",
                     "verdict": r[20] or "",
-                    "ai_probability": round(ai_prob, 4),
-                    "human_probability": round(float(r[22] if r[22] is not None else (1.0 - ai_prob)), 4),
+                    "ai_probability": round(ai_prob, 4) if ai_prob is not None else None,
+                    "human_probability": round(float(r[22] if r[22] is not None else (1.0 - ai_prob)), 4) if ai_prob is not None else None,
                     "confidence": r[23] or "",
                     "word_count": int(r[24] or 0),
                     "perplexity_score": r[25],
@@ -848,7 +891,7 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
                 "safe_count": safe_cnt,
                 "bypass_count": bp_cnt,
                 "reviewed_count": rev_cnt,
-                "avg_ai_probability": round(ai_sum / total_sub, 4) if total_sub > 0 else 0.0,
+                "avg_ai_probability": round(ai_sum / scored_cnt, 4) if scored_cnt > 0 else 0.0,
                 "similarity_pairs": sim_pairs,
                 "similarity_pair_count": len(sim_pairs),
                 "submissions": submissions,
@@ -928,9 +971,19 @@ def resolve_or_create_student_for_import(
     import hashlib
     import unicodedata
 
+    def _is_date_token(num_str: str) -> bool:
+        if len(num_str) != 8:
+            return False
+        # Tránh nhận nhầm ngày YYYYMMDD (vd 20261220) hoặc DDMMYYYY (vd 20122026) thành MSSV dùng chung nhiều sinh viên
+        if re.fullmatch(r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])", num_str):
+            return True
+        if re.fullmatch(r"(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}", num_str):
+            return True
+        return False
+
     raw_label = str(student_label or "").strip() or os.path.splitext(os.path.basename(filename or "Sinh_Vien"))[0]
-    code_match = re.search(r"\b(\d{5,14})\b", f"{raw_label} {filename}")
-    parsed_code = code_match.group(1) if code_match else ""
+    code_candidates = [c for c in re.findall(r"\b(\d{5,14})\b", f"{raw_label} {filename}") if not _is_date_token(c)]
+    parsed_code = code_candidates[0] if code_candidates else ""
 
     clean_name = raw_label
     if parsed_code:
@@ -954,10 +1007,15 @@ def resolve_or_create_student_for_import(
 
         if parsed_code:
             cursor.execute(
-                "SELECT TOP 1 id, email, full_name, role, academic_code FROM users WHERE role = 'student' AND academic_code = ?;",
+                "SELECT TOP 1 id, email, full_name, role, academic_code FROM users WHERE role = 'student' AND is_active = 1 AND academic_code = ?;",
                 (parsed_code,),
             )
-            matched_row = cursor.fetchone()
+            cand_row = cursor.fetchone()
+            # Nếu khớp tài khoản sinh viên thật -> giữ; nếu khớp tài khoản nhập khẩu tự động thì kiểm tra trùng tên để tránh gộp nhầm 2 SV dùng chung số đề
+            if cand_row:
+                cand_email = str(cand_row[1] or "").lower()
+                if (not cand_email.endswith("@import.veritext.local")) or (not target_norm) or (_norm_key(cand_row[2]) == target_norm):
+                    matched_row = cand_row
 
         if not matched_row and target_norm:
             cursor.execute(
@@ -965,7 +1023,7 @@ def resolve_or_create_student_for_import(
                 SELECT u.id, u.email, u.full_name, u.role, u.academic_code
                 FROM course_enrollments e
                 INNER JOIN users u ON e.student_id = u.id
-                WHERE e.course_id = ? AND u.role = 'student';
+                WHERE e.course_id = ? AND u.role = 'student' AND u.is_active = 1;
                 """,
                 (int(course_id),),
             )
@@ -981,7 +1039,7 @@ def resolve_or_create_student_for_import(
             academic_code = matched_row[4] or parsed_code
             created_new = False
         else:
-            key_basis = f"{int(course_id)}|{parsed_code or target_norm or os.path.basename(filename).lower()}"
+            key_basis = f"{int(course_id)}|{parsed_code}|{target_norm or os.path.basename(filename).lower()}"
             digest = hashlib.sha256(key_basis.encode("utf-8")).hexdigest()[:12]
             email = f"zip_{digest}@import.veritext.local"
 
@@ -997,29 +1055,46 @@ def resolve_or_create_student_for_import(
                 created_new = False
             else:
                 random_pwd_hash = db.hash_password(secrets.token_hex(24))
-                cursor.execute(
-                    """
-                    INSERT INTO users (email, password_hash, full_name, role, academic_code, auth_provider)
-                    OUTPUT INSERTED.id
-                    VALUES (?, ?, ?, 'student', ?, 'local');
-                    """,
-                    (email, random_pwd_hash, clean_name, parsed_code or None),
-                )
-                student_id = int(cursor.fetchone()[0])
-                full_name = clean_name
-                academic_code = parsed_code
-                created_new = True
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO users (email, password_hash, full_name, role, academic_code, auth_provider)
+                        OUTPUT INSERTED.id
+                        VALUES (?, ?, ?, 'student', ?, 'local');
+                        """,
+                        (email, random_pwd_hash, clean_name, parsed_code or None),
+                    )
+                    student_id = int(cursor.fetchone()[0])
+                    full_name = clean_name
+                    academic_code = parsed_code
+                    created_new = True
+                except db.pyodbc.IntegrityError:
+                    conn.rollback()
+                    cursor.execute(
+                        "SELECT TOP 1 id, email, full_name, role, academic_code FROM users WHERE email = ?;",
+                        (email,),
+                    )
+                    race_row = cursor.fetchone()
+                    if not race_row:
+                        raise
+                    student_id = int(race_row[0])
+                    full_name = race_row[2] or clean_name
+                    academic_code = race_row[4] or parsed_code
+                    created_new = False
 
-        # Tự động ghi danh vào lớp học phần nếu chưa có trong course_enrollments
+        # Tự động ghi danh vào lớp học phần nếu chưa có trong course_enrollments (chống race IntegrityError)
         cursor.execute(
             "SELECT TOP 1 id FROM course_enrollments WHERE course_id = ? AND student_id = ?;",
             (int(course_id), student_id),
         )
         if not cursor.fetchone():
-            cursor.execute(
-                "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
-                (int(course_id), student_id),
-            )
+            try:
+                cursor.execute(
+                    "INSERT INTO course_enrollments (course_id, student_id) VALUES (?, ?);",
+                    (int(course_id), student_id),
+                )
+            except db.pyodbc.IntegrityError:
+                pass
         conn.commit()
 
     return {
@@ -1038,14 +1113,36 @@ def create_submission(
     scan_id: Optional[int],
     file_meta: Dict[str, Any],
     is_late: bool = False,
+    enforce_student_rules: bool = True,
 ) -> Dict[str, Any]:
     with db.get_connection() as conn:
         cursor = conn.cursor()
+        # Khóa nguyên tử theo cặp (assignment_id, student_id) chống race condition bấm đúp / trùng is_latest=1
         cursor.execute(
-            "SELECT COALESCE(MAX(version_number), 0) FROM assignment_submissions WHERE assignment_id = ? AND student_id = ?;",
+            "SELECT status, allow_resubmit FROM assignments WITH (UPDLOCK, ROWLOCK) WHERE id = ?;",
+            (int(assignment_id),),
+        )
+        asg_row = cursor.fetchone()
+        if not asg_row:
+            raise ValueError("Đợt bài tập không còn tồn tại.")
+        if enforce_student_rules and str(asg_row[0] or "open") != "open":
+            raise ValueError("Đợt bài tập này đã được Giảng viên đóng, không nhận thêm bài nộp mới.")
+
+        cursor.execute(
+            """
+            SELECT COALESCE(MAX(version_number), 0), COUNT(1)
+            FROM assignment_submissions WITH (UPDLOCK, HOLDLOCK)
+            WHERE assignment_id = ? AND student_id = ?;
+            """,
             (int(assignment_id), int(student_id)),
         )
-        next_ver = int(cursor.fetchone()[0] or 0) + 1
+        ver_row = cursor.fetchone()
+        max_ver = int(ver_row[0] or 0)
+        existing_cnt = int(ver_row[1] or 0)
+        if enforce_student_rules and existing_cnt > 0 and not bool(asg_row[1]):
+            raise ValueError("Đợt bài tập này chỉ cho phép nộp 1 lần duy nhất (Giảng viên đã tắt nộp lại).")
+
+        next_ver = max_ver + 1
 
         # Hạ cờ is_latest của các bản nộp trước đó của sinh viên này
         cursor.execute(
@@ -1327,13 +1424,14 @@ def review_submission(
 
         # Đồng bộ 2 chiều nguyên tử trong cùng 1 transaction sang detection_history để xuất Biên bản PDF QR khớp 100%!
         if scan_id:
+            raw_fb = db._strip_drive_note_prefix(clean_fb)
             pdf_note_parts = []
             if assign_title:
                 pdf_note_parts.append(f"[{course_code} • {assign_title}]")
             if clean_grade:
                 pdf_note_parts.append(f"Điểm GV: {clean_grade}")
-            if clean_fb:
-                pdf_note_parts.append(clean_fb)
+            if raw_fb:
+                pdf_note_parts.append(raw_fb)
             combined_note = (" — ".join(pdf_note_parts) if pdf_note_parts else "")[:2000]
             mapped_review_status = st if st in ("approved", "revise", "interview") else ""
             clean_org = str(reviewer_org or "").strip()[:255]

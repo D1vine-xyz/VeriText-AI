@@ -559,7 +559,12 @@ def analyze_linguistic_xai(
     for phrase, pat in cliche_patterns:
         occurrences = sum(1 for _ in pat.finditer(lower_text))
         if occurrences > 0:
-            is_whitelisted = any(w == phrase or w in phrase or phrase in w for w in wl_norm)
+            is_whitelisted = any(
+                w == phrase
+                or bool(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", phrase))
+                or bool(re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", w))
+                for w in wl_norm
+            )
             if is_whitelisted:
                 whitelisted_excluded.append(phrase)
                 continue

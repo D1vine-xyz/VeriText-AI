@@ -698,6 +698,127 @@ class TestClassroomDriveAPI(unittest.TestCase):
             for sid in cleanup_scan_ids:
                 db.delete_scan(int(sid), role="admin")
 
+    def test_06_hardening_cross_teacher_idor_delete_guard_and_edge_cases(self):
+        """Kiểm toán bảo mật & dữ liệu biên: cô lập đa Giảng viên, chặn xóa bài nộp, tìm kiếm Unicode/số dài, partial PATCH, ZIP trùng ngày."""
+        import classroom_db as cdb
+
+        temp_teacher2_email = f"gv_iso_{uuid.uuid4().hex[:8]}@veritext.test"
+        course_id = None
+        cleanup_scan_ids = []
+        created_import_emails = []
+        try:
+            # 1. Tạo Giảng viên B để kiểm chứng cô lập hoàn toàn khỏi lớp/bài nộp của Giảng viên A
+            t2_reg = self.client.post("/api/v1/auth/register", json={
+                "email": temp_teacher2_email,
+                "password": "Password123!",
+                "confirm_password": "Password123!",
+                "full_name": "Giảng Viên Cô Lập B",
+                "role": "teacher",
+            })
+            self.assertEqual(t2_reg.status_code, 200, t2_reg.text)
+            t2_headers = {"Authorization": f"Bearer {t2_reg.json()['access_token']}"}
+
+            # 2. GV A tạo lớp + đợt nộp ẩn điểm AI có hạn nộp chuẩn ISO UTC (có Z)
+            c_res = self.client.post(
+                "/api/v1/courses",
+                json={"course_code": f"ISO_{uuid.uuid4().hex[:5].upper()}", "course_name": "Lớp Kiểm Định Bảo Mật"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(c_res.status_code, 200, c_res.text)
+            course_id = c_res.json()["course"]["id"]
+            join_code = c_res.json()["course"]["join_code"]
+            self.created_course_ids.append(course_id)
+
+            a_res = self.client.post(
+                f"/api/v1/courses/{course_id}/assignments",
+                json={
+                    "title": "Đợt kiểm tra cô lập & biên",
+                    "due_at": "2027-12-30T16:59Z",
+                    "allow_student_see_ai": False,
+                    "allow_resubmit": True,
+                },
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(a_res.status_code, 200, a_res.text)
+            assign_id = a_res.json()["assignment"]["id"]
+
+            self.client.post("/api/v1/courses/join", json={"join_code": join_code}, headers=self.student_headers)
+
+            essay = (
+                "Báo cáo thực hành hệ thống phân tán trình bày chi tiết quy trình kiểm thử tải và cô lập quyền truy cập. "
+                "Nhóm thực hiện đo trực tiếp trên môi trường máy chủ nội bộ và ghi nhận kết quả đầy đủ."
+            )
+            sub_res = self.client.post(
+                f"/api/v1/assignments/{assign_id}/submit",
+                files={"file": ("O'Brien_Report.txt", io.BytesIO(essay.encode("utf-8")), "text/plain")},
+                headers=self.student_headers,
+            )
+            self.assertEqual(sub_res.status_code, 200, sub_res.text)
+
+            gv_assign = self.client.get(f"/api/v1/assignments/{assign_id}", headers=self.teacher_headers).json()
+            scan_id = gv_assign["submissions"][0]["scan_id"]
+            sub_id = gv_assign["submissions"][0]["id"]
+            cleanup_scan_ids.append(scan_id)
+
+            # 3. Cô lập đa Giảng viên (P0-1 & P0-2): GV B không xem được, không ghim được, không xuất PDF, không xóa được bài của GV A
+            self.assertEqual(self.client.get(f"/api/v1/history/{scan_id}", headers=t2_headers).status_code, 404)
+            self.assertEqual(self.client.get(f"/api/v1/report/pdf/{scan_id}", headers=t2_headers).status_code, 404)
+            self.assertEqual(self.client.patch(f"/api/v1/history/{scan_id}/pin", json={"is_pinned": True}, headers=t2_headers).status_code, 404)
+            self.assertEqual(self.client.delete(f"/api/v1/history/{scan_id}", headers=t2_headers).status_code, 403)
+            # Chính GV A cũng bị chặn 403 khi cố xóa scan đang gắn bài nộp từ màn Lịch sử (tránh làm scan_id thành NULL)
+            self.assertEqual(self.client.delete(f"/api/v1/history/{scan_id}", headers=self.teacher_headers).status_code, 403)
+
+            # 4. Chặn oracle mã xác thực giả trên bài ẩn điểm AI (mã chữ ký sai phải báo giả mạo, không tiết lộ ai_hidden_by_teacher)
+            forged_code = f"VT-{scan_id:06d}-00000000"
+            forged_res = self.client.get(f"/api/v1/verify/{forged_code}").json()
+            self.assertFalse(forged_res["valid"])
+            self.assertFalse(bool(forged_res.get("ai_hidden_by_teacher")))
+
+            # 5. Tìm kiếm Lịch sử an toàn với chữ số Unicode ('²') và số >64-bit không gây 500
+            self.assertEqual(self.client.get("/api/v1/history?q=%C2%B2", headers=self.teacher_headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/v1/history?q=99999999999999999999999999", headers=self.teacher_headers).status_code, 200)
+
+            # 6. Partial PATCH /history/{id}/review không xóa nhầm teacher_note và không lặp tiền tố
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/v1/submissions/{sub_id}/review",
+                    json={"submission_status": "approved", "teacher_grade": "8.5", "teacher_feedback": "Nội dung rõ ràng."},
+                    headers=self.teacher_headers,
+                ).status_code,
+                200,
+            )
+            partial_r = self.client.patch(
+                f"/api/v1/history/{scan_id}/review",
+                json={"review_status": "revise"},
+                headers=self.teacher_headers,
+            )
+            self.assertEqual(partial_r.status_code, 200, partial_r.text)
+            self.assertIn("Nội dung rõ ràng.", partial_r.json()["review"]["teacher_note"])
+
+            # 7. Nhập ZIP chứa 2 tệp có tiền tố ngày giống nhau (20261220_...) KHÔNG gộp nhầm 2 sinh viên
+            s_a = cdb.resolve_or_create_student_for_import(course_id, "20261220 Nguyen Van A", "20261220_NguyenVanA.txt")
+            s_b = cdb.resolve_or_create_student_for_import(course_id, "20261220 Tran Thi B", "20261220_TranThiB.txt")
+            self.assertNotEqual(s_a["id"], s_b["id"])
+            created_import_emails.extend([s_a["email"], s_b["email"]])
+
+            # 8. Xóa đợt nộp ẩn AI -> xóa luôn scan ẩn, không rò ngược vào /history của sinh viên
+            self.assertEqual(self.client.delete(f"/api/v1/assignments/{assign_id}", headers=self.teacher_headers).status_code, 200)
+            sv_hist_after = self.client.get("/api/v1/history?limit=50", headers=self.student_headers).json()["history"]
+            self.assertFalse(any(it["id"] == scan_id for it in sv_hist_after))
+        finally:
+            if course_id:
+                self.client.delete(f"/api/v1/courses/{course_id}", headers=self.teacher_headers)
+                if course_id in self.created_course_ids:
+                    self.created_course_ids.remove(course_id)
+            for sid in cleanup_scan_ids:
+                db.delete_scan(int(sid), role="admin")
+            with db.get_connection() as conn:
+                cur = conn.cursor()
+                for em in [temp_teacher2_email] + created_import_emails:
+                    if em and (em.endswith("@veritext.test") or em.endswith("@import.veritext.local")):
+                        cur.execute("DELETE FROM users WHERE email = ?;", (em,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

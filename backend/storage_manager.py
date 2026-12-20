@@ -34,6 +34,8 @@ ALLOWED_SUBMISSION_EXTS = {
     ".jpeg",
     ".webp",
     ".bmp",
+    ".tif",
+    ".tiff",
 }
 MAX_SUBMISSION_FILE_BYTES = 15 * 1024 * 1024  # 15 MB
 
@@ -85,7 +87,7 @@ def save_submission_file(
     if ext not in ALLOWED_SUBMISSION_EXTS:
         raise ValueError(
             f"Định dạng '{ext or 'không xác định'}' không được hỗ trợ. "
-            "Vui lòng nộp tệp .DOCX, .DOC, .PDF, .TXT hoặc ảnh .PNG/.JPG/.WEBP."
+            "Vui lòng nộp tệp .DOCX, .DOC, .PDF, .TXT hoặc ảnh .PNG/.JPG/.WEBP/.BMP/.TIFF."
         )
 
     sha256_hex = hashlib.sha256(raw_bytes).hexdigest()

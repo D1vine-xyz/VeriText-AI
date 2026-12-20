@@ -258,6 +258,55 @@ class TestBatchProcessor(unittest.TestCase):
         self.assertTrue(h_csv.startswith(b"\xef\xbb\xbf"))
         self.assertIn("SE347-K16", h_csv.decode("utf-8-sig"))
 
+    def test_06_excel_ctrl_char_sanitization_and_zip_resilience(self):
+        """Kiểm tra chống lỗi IllegalCharacterError (ký tự điều khiển) trên cả 3 bộ xuất Excel & chịu lỗi ZIP."""
+        from openpyxl import load_workbook
+
+        # 1. Ký tự điều khiển \x0b (Word Shift+Enter) và \x0c (PDF form feed) không làm sập openpyxl
+        dirty_hist = [{
+            "id": 401,
+            "timestamp": "2026-12-20 10:00:00",
+            "title": "Bài tập\x0bChương 1\x0cTest",
+            "class_code": "=CLASS\x07",
+            "author_name": "Nguyễn\x00Văn A",
+            "language": "vi",
+            "word_count": 88,
+            "verdict": "Human-written",
+            "ai_probability": 0.12,
+            "review_status": "approved",
+            "teacher_note": "Tốt\x0bnhưng cần căn lề\x1f",
+            "has_bypass_warning": False,
+            "is_pinned": False,
+        }]
+        xlsx_bytes = bp.generate_history_excel_bytes(dirty_hist, user_label="=GV\x0bTest", filter_summary="q=\x0cabc")
+        wb = load_workbook(io.BytesIO(xlsx_bytes))
+        self.assertIn("Nhat_Ky_Tham_Dinh", wb.sheetnames)
+        self.assertNotIn("\x0b", str(wb["Nhat_Ky_Tham_Dinh"]["E5"].value))
+
+        # 2. PDF None-safety (details=None / numeric=None không làm sập pdf_report)
+        from pdf_report import generate_pdf_report
+        pdf_bytes = generate_pdf_report({
+            "id": 999,
+            "title": "Biên bản test biên",
+            "language": "vi",
+            "word_count": None,
+            "char_count": None,
+            "ai_probability": None,
+            "details": None,
+        })
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+
+        # 3. Domain Whitelist so khớp theo ranh giới từ (không miễn trừ nhầm "AI" bên trong chữ "vai")
+        import text_forensics as tfx
+        xai_res = tfx.analyze_linguistic_xai(
+            "Trí tuệ nhân tạo đóng vai trò then chốt trong bối cảnh hiện nay. "
+            "Giải pháp này đóng vai trò then chốt với ngành phần mềm.",
+            language="vi",
+            domain_whitelist=["AI"],
+        )
+        self.assertNotIn("đóng vai trò then chốt", xai_res.get("whitelisted_excluded", []))
+        self.assertGreaterEqual(xai_res.get("ai_cliche_count", 0), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

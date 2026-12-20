@@ -33,12 +33,16 @@ MAX_SINGLE_FILE_BYTES = 15 * 1024 * 1024     # 15 MB / file
 MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB / đợt chấm
 
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_EXCEL_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _escape_spreadsheet_cell(value: Any) -> Any:
-    """Chống CSV / Excel Formula Injection (DDE Injection) từ tên tệp sinh viên nộp."""
-    if isinstance(value, str) and value and value[0] in FORMULA_PREFIXES:
-        return "'" + value
+    """Làm sạch ký tự điều khiển cấm của XML/openpyxl và chống Formula Injection (DDE Injection)."""
+    if isinstance(value, str):
+        cleaned = _EXCEL_ILLEGAL_CTRL_RE.sub(" ", value)
+        if cleaned and cleaned[0] in FORMULA_PREFIXES:
+            return "'" + cleaned
+        return cleaned
     return value
 
 TIER_LABELS_VI = {
@@ -146,10 +150,10 @@ def extract_files_from_uploads(
         if len(raw_bytes) > MAX_SINGLE_FILE_BYTES:
             skipped_files.append({"filename": doc_name, "reason": "Vượt quá 15 MB."})
             return
-        total_bytes += len(raw_bytes)
-        if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES:
+        if total_bytes + len(raw_bytes) > MAX_TOTAL_UNCOMPRESSED_BYTES:
             skipped_files.append({"filename": doc_name, "reason": "Vượt tổng dung lượng giải nén 100 MB."})
             return
+        total_bytes += len(raw_bytes)
 
         try:
             meta = extract_text_with_meta(doc_name, raw_bytes)
@@ -212,8 +216,22 @@ def extract_files_from_uploads(
                             skipped_files.append({"filename": os.path.basename(member_name), "reason": "Tệp trong ZIP > 15 MB."})
                             continue
                         # Đọc giới hạn tối đa MAX_SINGLE_FILE_BYTES + 1 để chống giả mạo header Zip Bomb
-                        with zf.open(info) as member_stream:
-                            raw = member_stream.read(MAX_SINGLE_FILE_BYTES + 1)
+                        # Bọc try/except riêng từng tệp để 1 tệp đặt mật khẩu/lỗi nén không làm hủy cả gói ZIP
+                        try:
+                            with zf.open(info) as member_stream:
+                                raw = member_stream.read(MAX_SINGLE_FILE_BYTES + 1)
+                        except RuntimeError as enc_err:
+                            skipped_files.append({
+                                "filename": os.path.basename(member_name),
+                                "reason": f"Không giải nén được tệp (có thể đặt mật khẩu): {str(enc_err)}",
+                            })
+                            continue
+                        except Exception as mem_err:
+                            skipped_files.append({
+                                "filename": os.path.basename(member_name),
+                                "reason": f"Tệp trong ZIP bị lỗi giải nén: {str(mem_err)}",
+                            })
+                            continue
                         if len(raw) > MAX_SINGLE_FILE_BYTES:
                             skipped_files.append({"filename": os.path.basename(member_name), "reason": "Tệp thực tế trong ZIP vượt quá 15 MB."})
                             continue
@@ -316,13 +334,13 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
 
     # Header Metadata
     ws.merge_cells("A1:M1")
-    ws["A1"] = f"BẢNG ĐIỂM KIỂM ĐỊNH LIÊM CHÍNH HỌC THUẬT — {batch_detail.get('batch_name', 'Lớp học').upper()}"
+    ws["A1"] = _escape_spreadsheet_cell(f"BẢNG ĐIỂM KIỂM ĐỊNH LIÊM CHÍNH HỌC THUẬT — {str(batch_detail.get('batch_name') or 'Lớp học').upper()}")
     ws["A1"].font = title_font
     ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 28
 
     ws.merge_cells("A2:M2")
-    ws["A2"] = (
+    ws["A2"] = _escape_spreadsheet_cell(
         f"Giảng viên phụ trách: {batch_detail.get('teacher_name', 'Giảng viên')}   |   "
         f"Thời gian chấm: {batch_detail.get('created_at', datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}   |   "
         f"Tổng số bài: {batch_detail.get('total_files', 0)}   |   "
@@ -391,7 +409,7 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
 
         ws.row_dimensions[row_idx].height = 20
         for col_idx, val in enumerate(row_values, start=1):
-            cell = ws.cell(row=row_idx, column=col_idx, value=val)
+            cell = ws.cell(row=row_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
             cell.font = bold_font if col_idx in (5, 6) else body_font
             cell.fill = fill_bypass if (col_idx == 8 and s.get("has_bypass_warning")) else row_fill
             cell.border = border_all
@@ -427,8 +445,8 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
         ("Xác suất AI trung bình toàn lớp (%)", round(float(batch_detail.get("avg_ai_probability", 0.0)) * 100, 2)),
     ]
     for r_idx, (k, v) in enumerate(summary_rows, start=1):
-        c1 = ws2.cell(row=r_idx, column=1, value=k)
-        c2 = ws2.cell(row=r_idx, column=2, value=v)
+        c1 = ws2.cell(row=r_idx, column=1, value=_escape_spreadsheet_cell(k))
+        c2 = ws2.cell(row=r_idx, column=2, value=_escape_spreadsheet_cell(v))
         if r_idx == 1:
             ws2.merge_cells("A1:B1")
             c1.font = title_font
@@ -496,7 +514,7 @@ def generate_batch_excel_bytes(batch_detail: Dict[str, Any]) -> bytes:
             ]
             ws3.row_dimensions[r_idx].height = 21
             for col_idx, val in enumerate(p_vals, start=1):
-                c = ws3.cell(row=r_idx, column=col_idx, value=val)
+                c = ws3.cell(row=r_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
                 c.font = bold_font if col_idx in (4, 5) else body_font
                 c.fill = p_fill
                 c.border = border_all
@@ -745,7 +763,7 @@ def generate_history_excel_bytes(
     ws.row_dimensions[1].height = 26
 
     ws.merge_cells("A2:O2")
-    ws["A2"] = (
+    ws["A2"] = _escape_spreadsheet_cell(
         f"Tài khoản xuất: {user_label}  |  Thời điểm: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  |  "
         f"Tổng số bài: {total} (AI: {ai_cnt} · TB {avg_ai}% AI · Anti-Bypass: {bypass_cnt} · Đã ghim: {pinned_cnt})  |  "
         f"Bộ lọc: {filter_summary}"
@@ -798,7 +816,7 @@ def generate_history_excel_bytes(
         ]
         ws.row_dimensions[r_idx].height = 20
         for col_idx, val in enumerate(vals, start=1):
-            cell = ws.cell(row=r_idx, column=col_idx, value=val)
+            cell = ws.cell(row=r_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
             cell.font = bold_font if col_idx in (2, 10, 11) else body_font
             cell.border = border_all
             if col_idx in (10, 11):
@@ -832,8 +850,8 @@ def generate_history_excel_bytes(
         ("Số bài đã ghim quan trọng", pinned_cnt),
     ]
     for r_idx, (k, v) in enumerate(stats_rows, start=1):
-        c1 = ws2.cell(row=r_idx, column=1, value=k)
-        c2 = ws2.cell(row=r_idx, column=2, value=v)
+        c1 = ws2.cell(row=r_idx, column=1, value=_escape_spreadsheet_cell(k))
+        c2 = ws2.cell(row=r_idx, column=2, value=_escape_spreadsheet_cell(v))
         if r_idx == 1:
             ws2.merge_cells("A1:B1")
             c1.font = title_font
@@ -971,12 +989,12 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
     enrolled_cnt = int(assignment_detail.get("enrolled_count") or 0)
 
     ws.merge_cells("A1:Q1")
-    ws["A1"] = f"BẢNG TỔNG HỢP BÀI NỘP & RÀ SOÁT AI — {course_code} | {assign_title}"
+    ws["A1"] = _escape_spreadsheet_cell(f"BẢNG TỔNG HỢP BÀI NỘP & RÀ SOÁT AI — {course_code} | {assign_title}")
     ws["A1"].font = title_font
     ws.row_dimensions[1].height = 26
 
     ws.merge_cells("A2:Q2")
-    ws["A2"] = (
+    ws["A2"] = _escape_spreadsheet_cell(
         f"Lớp học phần: {course_name} (Mã mời: {assignment_detail.get('join_code', '')})  |  "
         f"Giảng viên: {assignment_detail.get('teacher_name', '')}  |  "
         f"Tiến độ: {submitted_cnt}/{enrolled_cnt} sinh viên đã nộp  |  "
@@ -1048,7 +1066,7 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
         ]
         ws.row_dimensions[row_idx].height = 21
         for col_idx, val in enumerate(vals, start=1):
-            c = ws.cell(row=row_idx, column=col_idx, value=val)
+            c = ws.cell(row=row_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
             c.font = bold_font if col_idx in (2, 11, 12, 15) else body_font
             c.fill = fill_bypass if (col_idx == 13 and s.get("has_bypass_warning")) else row_fill
             c.border = border_all
@@ -1096,7 +1114,7 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
                 _escape_spreadsheet_cell(st.get("student_class") or ""),
             ]
             for col_idx, val in enumerate(row_vals, start=1):
-                c = ws2.cell(row=r_idx, column=col_idx, value=val)
+                c = ws2.cell(row=r_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
                 c.font = body_font
                 c.border = border_all
                 c.alignment = Alignment(horizontal="center" if col_idx in (1, 2, 5) else "left", vertical="center")
@@ -1139,7 +1157,7 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
                 pair.get("reason") or "",
             ]
             for col_idx, val in enumerate(p_vals, start=1):
-                c = ws3.cell(row=r_idx, column=col_idx, value=val)
+                c = ws3.cell(row=r_idx, column=col_idx, value=_escape_spreadsheet_cell(val))
                 c.font = bold_font if col_idx in (4, 5) else body_font
                 c.fill = p_fill
                 c.border = border_all
@@ -1172,8 +1190,8 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
         ("Lưu ý học thuật", ACADEMIC_DISCLAIMER_VI),
     ]
     for r_idx, (k, v) in enumerate(summary_rows, start=1):
-        c1 = ws4.cell(row=r_idx, column=1, value=k)
-        c2 = ws4.cell(row=r_idx, column=2, value=v)
+        c1 = ws4.cell(row=r_idx, column=1, value=_escape_spreadsheet_cell(k))
+        c2 = ws4.cell(row=r_idx, column=2, value=_escape_spreadsheet_cell(v))
         if r_idx == 1:
             ws4.merge_cells("A1:B1")
             c1.font = title_font

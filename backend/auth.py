@@ -25,7 +25,7 @@ except Exception:
     pass
 
 # Khóa bí mật ký JWT (ưu tiên biến môi trường, fallback key mặc định cho môi trường local)
-JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "veritext-ai-super-secret-jwt-key-2026-academic-thesis")
+JWT_SECRET_KEY = (os.environ.get("JWT_SECRET_KEY") or "").strip() or "veritext-ai-super-secret-jwt-key-2026-academic-thesis"
 JWT_ALGORITHM = "HS256"
 JWT_ACCESS_TOKEN_EXPIRE_DAYS = 7  # Token có hiệu lực 7 ngày
 

@@ -1007,7 +1007,7 @@ def change_user_password(user_id: int, old_password: Optional[str], new_password
         conn.commit()
 
 
-_OTP_HMAC_SECRET = os.environ.get("JWT_SECRET_KEY", "veritext-ai-super-secret-jwt-key-2026-academic-thesis")
+_OTP_HMAC_SECRET = (os.environ.get("JWT_SECRET_KEY") or "").strip() or "veritext-ai-super-secret-jwt-key-2026-academic-thesis"
 MAX_OTP_ATTEMPTS = 5
 
 
@@ -1089,7 +1089,7 @@ def verify_and_reset_password(email: str, otp_code: str, new_password: str) -> D
             SELECT TOP 1 o.id, o.user_id, o.otp_hash, o.attempts, o.is_used,
                    CASE WHEN o.expires_at > GETDATE() THEN 1 ELSE 0 END AS is_valid_time,
                    u.full_name, u.auth_provider, u.is_active
-            FROM password_reset_otps o
+            FROM password_reset_otps o WITH (UPDLOCK, ROWLOCK)
             INNER JOIN users u ON u.id = o.user_id
             WHERE o.email = ? AND o.is_used = 0
             ORDER BY o.id DESC;
@@ -1114,19 +1114,21 @@ def verify_and_reset_password(email: str, otp_code: str, new_password: str) -> D
 
         expected_hash = _hash_otp_code(user_id, email_clean, otp_clean)
         if not hmac.compare_digest(expected_hash, str(stored_hash)):
-            new_attempts = int(attempts) + 1
-            if new_attempts >= MAX_OTP_ATTEMPTS:
-                cursor.execute(
-                    "UPDATE password_reset_otps SET attempts = ?, is_used = 1 WHERE id = ?;",
-                    (new_attempts, otp_id),
-                )
-                conn.commit()
-                raise ValueError("Mã OTP không chính xác (đã hết 5 lượt thử). Vui lòng yêu cầu mã mới.")
             cursor.execute(
-                "UPDATE password_reset_otps SET attempts = ? WHERE id = ?;",
-                (new_attempts, otp_id),
+                """
+                UPDATE password_reset_otps
+                SET attempts = attempts + 1,
+                    is_used = CASE WHEN attempts + 1 >= ? THEN 1 ELSE is_used END
+                OUTPUT INSERTED.attempts
+                WHERE id = ?;
+                """,
+                (MAX_OTP_ATTEMPTS, otp_id),
             )
+            upd_row = cursor.fetchone()
+            new_attempts = int(upd_row[0]) if upd_row else (int(attempts) + 1)
             conn.commit()
+            if new_attempts >= MAX_OTP_ATTEMPTS:
+                raise ValueError("Mã OTP không chính xác (đã hết 5 lượt thử). Vui lòng yêu cầu mã mới.")
             remaining = MAX_OTP_ATTEMPTS - new_attempts
             raise ValueError(f"Mã OTP không chính xác. Bạn còn {remaining} lần thử.")
 
@@ -1257,6 +1259,31 @@ _HIDDEN_STUDENT_SCAN_SQL = (
     ")"
 )
 
+_TEACHER_VISIBLE_SCAN_SQL = (
+    "("
+    "h.user_id = ? "
+    "OR EXISTS (SELECT 1 FROM classroom_batches _cb WHERE _cb.id = h.batch_id AND _cb.teacher_id = ?) "
+    "OR EXISTS ("
+    "SELECT 1 FROM assignment_submissions _sub "
+    "INNER JOIN assignments _asg ON _sub.assignment_id = _asg.id "
+    "WHERE _sub.scan_id = h.id AND _asg.teacher_id = ?"
+    ")"
+    ")"
+)
+
+_DRIVE_NOTE_PREFIX_RE = re.compile(r"^(?:\[[^\]]+\]\s*—\s*)?(?:Điểm GV:\s*[^—\n]+\s*—\s*)?")
+
+
+def _strip_drive_note_prefix(note: str) -> str:
+    """Loại bỏ tiền tố hiển thị PDF ([Mã lớp • Tên đợt] — Điểm GV: ...) để tránh lặp chồng khi đồng bộ 2 chiều."""
+    cur = str(note or "").strip()
+    for _ in range(4):
+        nxt = _DRIVE_NOTE_PREFIX_RE.sub("", cur, count=1).strip()
+        if nxt == cur:
+            break
+        cur = nxt
+    return cur
+
 
 def get_history(
     limit: int = 50,
@@ -1294,8 +1321,12 @@ def get_history(
         conditions: List[str] = []
         params: List[Any] = []
 
-        if role in ("teacher", "admin"):
+        if role == "admin":
             pass
+        elif role == "teacher" and user_id is not None:
+            conditions.append(_TEACHER_VISIBLE_SCAN_SQL)
+            tid = int(user_id)
+            params.extend([tid, tid, tid])
         elif role == "student" and user_id is not None:
             conditions.append("h.user_id = ?")
             params.append(user_id)
@@ -1313,11 +1344,13 @@ def get_history(
                 .replace("[", "\\[")
             )
             like_pat = f"%{q_escaped}%"
-            if q_raw.lstrip("#").isdigit():
+            q_num = q_raw.lstrip("#")
+            is_valid_int32 = bool(q_num) and q_num.isascii() and q_num.isdigit() and len(q_num) <= 9
+            if is_valid_int32:
                 conditions.append(
-                    "(h.id = ? OR h.title LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\')"
+                    "(h.id = ? OR h.title LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR h.student_label LIKE ? ESCAPE '\\' OR h.class_code LIKE ? ESCAPE '\\')"
                 )
-                params.extend([int(q_raw.lstrip("#")), like_pat, like_pat])
+                params.extend([int(q_num), like_pat, like_pat, like_pat, like_pat])
             else:
                 conditions.append(
                     "(h.title LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR h.student_label LIKE ? ESCAPE '\\' OR h.class_code LIKE ? ESCAPE '\\')"
@@ -1415,17 +1448,28 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
         if not row:
             return None
 
-        # Kiểm tra phân quyền RBAC chặt chẽ:
-        # - Giảng viên / Admin: xem được toàn bộ
-        # - Sinh viên: chỉ xem bài của mình (hoặc bài ẩn danh công khai)
-        # - Khách chưa đăng nhập: chỉ xem bài ẩn danh (user_id IS NULL), không đọc được bài riêng của GV/SV
-        if role not in ("teacher", "admin"):
-            if role == "student" and user_id is not None:
-                if row.user_id is not None and row.user_id != user_id:
+        # Kiểm tra phân quyền RBAC chặt chẽ (cô lập đa Giảng viên chống IDOR):
+        # - Admin: xem toàn bộ
+        # - Giảng viên: chỉ xem bài của mình, lô chấm .ZIP của mình, hoặc bài nộp trong lớp của mình
+        # - Sinh viên: chỉ xem bài của mình (hoặc bài ẩn danh)
+        # - Khách: chỉ xem bài ẩn danh (user_id IS NULL)
+        if role == "admin":
+            pass
+        elif role == "teacher" and user_id is not None:
+            tid = int(user_id)
+            if row.user_id != tid:
+                cursor.execute(
+                    f"SELECT 1 FROM detection_history h WHERE h.id = ? AND {_TEACHER_VISIBLE_SCAN_SQL};",
+                    (int(scan_id), tid, tid, tid),
+                )
+                if not cursor.fetchone():
                     return None
-            else:
-                if row.user_id is not None:
-                    return None
+        elif role == "student" and user_id is not None:
+            if row.user_id is not None and row.user_id != user_id:
+                return None
+        else:
+            if row.user_id is not None:
+                return None
 
         sentences = []
         model_breakdown = {}
@@ -1522,24 +1566,34 @@ def update_scan_review(
     sync_submission: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Giảng viên cập nhật trạng thái duyệt, lời phê và mã lớp học phần cho lượt quét (đồng bộ 2 chiều sang assignment_submissions)."""
-    clean_status = ""
     if review_status is not None:
         rs = str(review_status).strip().lower()
         if rs not in VALID_REVIEW_STATUSES:
             raise ValueError("Trạng thái duyệt không hợp lệ (chấp nhận: approved, revise, interview hoặc rỗng).")
-        clean_status = rs
 
-    clean_note = str(teacher_note or "").strip()[:2000]
     clean_reviewer = str(reviewer_name or "Giảng viên").strip()[:255]
     clean_org = str(reviewer_org or "").strip()[:255]
 
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, class_code FROM detection_history WHERE id = ?;", (scan_id,))
+        cursor.execute(
+            "SELECT id, class_code, review_status, teacher_note FROM detection_history WHERE id = ?;",
+            (scan_id,),
+        )
         existing = cursor.fetchone()
         if not existing:
             return None
 
+        clean_status = (
+            str(review_status).strip().lower()
+            if review_status is not None
+            else str(existing[2] or "").strip().lower()
+        )
+        clean_note = (
+            str(teacher_note).strip()[:2000]
+            if teacher_note is not None
+            else str(existing[3] or "").strip()[:2000]
+        )
         final_class_code = (
             str(class_code).strip()[:60]
             if class_code is not None
@@ -1568,22 +1622,39 @@ def update_scan_review(
         )
         if sync_submission:
             mapped_sub_status = clean_status if clean_status in ("approved", "revise", "interview") else "submitted"
-            cursor.execute(
-                """
-                UPDATE assignment_submissions
-                SET submission_status = ?,
-                    teacher_feedback = ?,
-                    reviewed_by = ?,
-                    reviewed_at = GETDATE()
-                WHERE scan_id = ?;
-                """,
-                (
-                    mapped_sub_status,
-                    clean_note or None,
-                    clean_reviewer,
-                    int(scan_id),
-                ),
-            )
+            clean_sub_feedback = _strip_drive_note_prefix(clean_note) if teacher_note is not None else None
+            if teacher_note is not None:
+                cursor.execute(
+                    """
+                    UPDATE assignment_submissions
+                    SET submission_status = ?,
+                        teacher_feedback = ?,
+                        reviewed_by = ?,
+                        reviewed_at = GETDATE()
+                    WHERE scan_id = ?;
+                    """,
+                    (
+                        mapped_sub_status,
+                        clean_sub_feedback or None,
+                        clean_reviewer,
+                        int(scan_id),
+                    ),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE assignment_submissions
+                    SET submission_status = ?,
+                        reviewed_by = ?,
+                        reviewed_at = GETDATE()
+                    WHERE scan_id = ?;
+                    """,
+                    (
+                        mapped_sub_status,
+                        clean_reviewer,
+                        int(scan_id),
+                    ),
+                )
         conn.commit()
 
         return {
@@ -1603,15 +1674,21 @@ def toggle_scan_pin(
     user_id: Optional[int] = None,
     role: Optional[str] = None,
 ) -> Optional[bool]:
-    """Đánh dấu sao / ghim lượt quét quan trọng (kiểm tra RBAC chặt chẽ)."""
+    """Đánh dấu sao / ghim lượt quét quan trọng (kiểm tra RBAC cô lập chặt chẽ)."""
     with get_connection() as conn:
         cursor = conn.cursor()
         pin_val = 1 if is_pinned else 0
-        if role in ("teacher", "admin"):
+        if role == "admin":
             cursor.execute("UPDATE detection_history SET is_pinned = ? WHERE id = ?;", (pin_val, int(scan_id)))
+        elif role == "teacher" and user_id is not None:
+            tid = int(user_id)
+            cursor.execute(
+                f"UPDATE h SET h.is_pinned = ? FROM detection_history h WHERE h.id = ? AND {_TEACHER_VISIBLE_SCAN_SQL};",
+                (pin_val, int(scan_id), tid, tid, tid),
+            )
         elif role == "student" and user_id is not None:
             cursor.execute(
-                "UPDATE detection_history SET is_pinned = ? WHERE id = ? AND user_id = ?;",
+                f"UPDATE h SET h.is_pinned = ? FROM detection_history h WHERE h.id = ? AND h.user_id = ? AND {_HIDDEN_STUDENT_SCAN_SQL};",
                 (pin_val, int(scan_id), int(user_id)),
             )
         else:
@@ -1631,8 +1708,12 @@ def get_class_summaries(user_id: Optional[int] = None, role: Optional[str] = Non
         cursor = conn.cursor()
         conditions = ["h.class_code IS NOT NULL AND h.class_code <> ''"]
         params: List[Any] = []
-        if role in ("teacher", "admin"):
+        if role == "admin":
             pass
+        elif role == "teacher" and user_id is not None:
+            conditions.append(_TEACHER_VISIBLE_SCAN_SQL)
+            tid = int(user_id)
+            params.extend([tid, tid, tid])
         elif role == "student" and user_id is not None:
             conditions.append("h.user_id = ?")
             params.append(int(user_id))
@@ -1703,11 +1784,25 @@ def get_scan_public_verification(scan_id: int) -> Optional[Dict[str, Any]]:
 
 
 def delete_scan(scan_id: int, user_id: Optional[int] = None, role: Optional[str] = None) -> bool:
-    """Xóa một lượt quét (Giảng viên xóa được mọi bài, Sinh viên chỉ xóa bài mình, Khách chỉ xóa bài ẩn danh)."""
+    """Xóa một lượt quét theo phạm vi sở hữu RBAC chặt chẽ (chống xóa chéo giữa các Giảng viên)."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        if role in ("teacher", "admin"):
+        if role == "admin":
             cursor.execute("DELETE FROM detection_history WHERE id = ?;", (scan_id,))
+        elif role == "teacher" and user_id is not None:
+            tid = int(user_id)
+            cursor.execute(
+                """
+                DELETE h
+                FROM detection_history h
+                WHERE h.id = ?
+                  AND (
+                      h.user_id = ?
+                      OR EXISTS (SELECT 1 FROM classroom_batches _cb WHERE _cb.id = h.batch_id AND _cb.teacher_id = ?)
+                  );
+                """,
+                (int(scan_id), tid, tid),
+            )
         elif role == "student" and user_id is not None:
             cursor.execute("DELETE FROM detection_history WHERE id = ? AND user_id = ?;", (scan_id, user_id))
         else:
@@ -1722,8 +1817,12 @@ def get_statistics(user_id: Optional[int] = None, role: Optional[str] = None) ->
         cursor = conn.cursor()
         where_clause = ""
         params = []
-        if role in ("teacher", "admin"):
+        if role == "admin":
             where_clause = ""
+        elif role == "teacher" and user_id is not None:
+            where_clause = f"WHERE {_TEACHER_VISIBLE_SCAN_SQL}"
+            tid = int(user_id)
+            params.extend([tid, tid, tid])
         elif role == "student" and user_id is not None:
             where_clause = f"WHERE h.user_id = ? AND {_HIDDEN_STUDENT_SCAN_SQL}"
             params.append(user_id)
