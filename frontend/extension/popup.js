@@ -111,6 +111,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (params.get("standalone") === "1" || window.innerWidth > 520) {
     document.body.classList.add("standalone-mode");
     btnPopoutTab?.classList.add("hidden");
+    btnScanPage?.classList.add("hidden");
   }
 
   const saved = await storageGet(["threshold", "filter_quotes", "filter_references"]);
@@ -237,6 +238,7 @@ fileDropZone.addEventListener("keydown", (e) => {
 
 fileInput.addEventListener("change", () => {
   const f = fileInput.files && fileInput.files[0];
+  fileInput.value = "";
   if (f) setSelectedFile(f);
 });
 
@@ -444,7 +446,13 @@ async function runAnalysis() {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.detail || `Lỗi máy chủ (HTTP ${response.status})`);
+      const d = data.detail;
+      const errMsg = typeof d === "string" && d.trim()
+        ? d
+        : Array.isArray(d) && d.length > 0
+          ? d.map((x) => (typeof x === "string" ? x : x?.msg || "Dữ liệu không hợp lệ")).join(" • ")
+          : `Lỗi máy chủ (HTTP ${response.status})`;
+      throw new Error(errMsg);
     }
 
     renderResults(data);

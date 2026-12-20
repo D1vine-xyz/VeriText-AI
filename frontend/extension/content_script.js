@@ -133,6 +133,17 @@ function getBrandLogoHtml(size = 18) {
   return `<img src="${url}" alt="VeriText AI" class="ai-detect-logo-img" style="width:${size}px;height:${size}px;">`;
 }
 
+let suppressNextMouseUp = false;
+let activeDetectRequestId = 0;
+
+function formatExtApiError(detail, fallback) {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail.map((d) => (typeof d === "string" ? d : d?.msg || "Dữ liệu không hợp lệ")).join(" • ");
+  }
+  return fallback;
+}
+
 function getOrCreateFloatingBtn() {
   if (!floatingBtn) {
     floatingBtn = document.createElement("div");
@@ -144,6 +155,7 @@ function getOrCreateFloatingBtn() {
     floatingBtn.addEventListener("mousedown", (e) => {
       e.preventDefault(); // Ngăn mất vùng bôi đen
       e.stopPropagation();
+      suppressNextMouseUp = true;
       triggerDetection(lastSelectedText, {
         mode: "selection",
         pageTitle: document.title || window.location.hostname,
@@ -168,6 +180,10 @@ function getOrCreateTooltipModal() {
 // ==============================================================================
 
 document.addEventListener("mouseup", (e) => {
+  if (suppressNextMouseUp) {
+    suppressNextMouseUp = false;
+    return;
+  }
   if (tooltipModal && tooltipModal.contains(e.target)) return;
   if (floatingBtn && floatingBtn.contains(e.target)) return;
 
@@ -176,11 +192,15 @@ document.addEventListener("mouseup", (e) => {
 
   if (selectedText && selectedText.length >= 15) {
     lastSelectedText = selectedText;
+    let rect = null;
     if (selection.rangeCount > 0) {
       lastSelectionRange = selection.getRangeAt(0).cloneRange();
+      rect = selection.getRangeAt(0).getBoundingClientRect();
+    } else if (document.activeElement && typeof document.activeElement.getBoundingClientRect === "function") {
+      lastSelectionRange = null;
+      rect = document.activeElement.getBoundingClientRect();
     }
-
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    if (!rect) return;
     const btn = getOrCreateFloatingBtn();
     const minLeft = window.scrollX + 8;
     const maxLeft = Math.max(minLeft, window.scrollX + window.innerWidth - 120);
@@ -206,8 +226,13 @@ document.addEventListener("keydown", (e) => {
 // Lắng nghe từ Context Menu chuột phải (background.js)
 chrome.runtime.onMessage.addListener((request) => {
   if (request.action === "ANALYZE_SELECTION" && request.text) {
-    lastSelectedText = request.text;
-    triggerDetection(request.text, {
+    const cleanSel = String(request.text).trim();
+    if (cleanSel.length < 5) {
+      showErrorModal("Đoạn văn bản bôi đen quá ngắn (cần tối thiểu 5 ký tự để phân tích).");
+      return;
+    }
+    lastSelectedText = cleanSel;
+    triggerDetection(cleanSel, {
       mode: "selection",
       pageTitle: request.pageTitle || document.title || window.location.hostname,
     });
@@ -252,6 +277,7 @@ function showErrorModal(message) {
 }
 
 async function triggerDetection(text, options = {}) {
+  const reqId = ++activeDetectRequestId;
   if (floatingBtn) floatingBtn.classList.add("hidden");
 
   const isFullPage = options.mode === "page";
@@ -336,14 +362,19 @@ async function triggerDetection(text, options = {}) {
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(
-          errData.detail || "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!"
+          formatExtApiError(
+            errData.detail,
+            "Không thể kết nối FastAPI server. Hãy chắc chắn 'start_server.bat' đang chạy!"
+          )
         );
       }
 
       data = await res.json();
     }
+    if (reqId !== activeDetectRequestId) return;
     renderModalResults(data);
   } catch (err) {
+    if (reqId !== activeDetectRequestId) return;
     showErrorModal(err.message || "Không thể phân tích văn bản.");
   }
 }

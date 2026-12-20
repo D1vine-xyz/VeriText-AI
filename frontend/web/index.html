@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.40">
+  <link rel="stylesheet" href="/static/style.css?v=3.41">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -278,14 +278,14 @@
           <div id="sb-create-class-fields">
             <div class="drawer-field-row">
               <div class="drawer-field">
-                <input type="text" id="sb-new-class-code" class="drawer-input" placeholder="Mã lớp (VD: 23DTHD5)">
+                <input type="text" id="sb-new-class-code" class="drawer-input" placeholder="Mã lớp (VD: 23DTHD5)" minlength="2" maxlength="60">
               </div>
               <div class="drawer-field">
-                <input type="text" id="sb-new-class-sem" class="drawer-input" value="HK1 2026-2027" placeholder="Học kỳ">
+                <input type="text" id="sb-new-class-sem" class="drawer-input" value="HK1 2026-2027" placeholder="Học kỳ" maxlength="60">
               </div>
             </div>
             <div class="drawer-field">
-              <input type="text" id="sb-new-class-name" class="drawer-input" placeholder="Tên môn / Lớp học (VD: Công nghệ Phần mềm)">
+              <input type="text" id="sb-new-class-name" class="drawer-input" placeholder="Tên môn / Lớp học (VD: Công nghệ Phần mềm)" minlength="2" maxlength="255">
             </div>
             <button type="button" id="btn-sb-add-class" class="btn-drawer-primary" style="width: 100%;">Tạo lớp &amp; Sinh mã mời</button>
           </div>
@@ -1116,7 +1116,7 @@
                   <div class="drive-hero-actions">
                     <!-- Student Join Bar -->
                     <form id="drive-join-form" class="drive-join-form hidden" autocomplete="off">
-                      <input type="text" id="drive-join-code-input" class="auth-input drive-join-input" placeholder="Nhập mã mời lớp (VD: VT-23D5)" maxlength="24" required>
+                      <input type="text" id="drive-join-code-input" class="auth-input drive-join-input" placeholder="Nhập mã mời lớp (VD: VT-23D5)" minlength="3" maxlength="24" required>
                       <button type="submit" id="btn-drive-join-submit" class="btn-submit-main drive-btn-compact">
                         <span>Tham gia lớp</span>
                       </button>
@@ -2351,7 +2351,7 @@
         <div class="batch-form-grid">
           <div class="batch-field">
             <label for="drive-input-course-code">Mã lớp học phần *</label>
-            <input type="text" id="drive-input-course-code" class="auth-input" placeholder="VD: 23DTHD5" maxlength="60" required>
+            <input type="text" id="drive-input-course-code" class="auth-input" placeholder="VD: 23DTHD5" minlength="2" maxlength="60" required>
           </div>
           <div class="batch-field">
             <label for="drive-input-course-sem">Học kỳ</label>
@@ -2360,7 +2360,7 @@
         </div>
         <div class="batch-field">
           <label for="drive-input-course-name">Tên môn học / lớp học phần *</label>
-          <input type="text" id="drive-input-course-name" class="auth-input" placeholder="VD: Công nghệ Phần mềm & AI Ứng dụng" maxlength="255" required>
+          <input type="text" id="drive-input-course-name" class="auth-input" placeholder="VD: Công nghệ Phần mềm & AI Ứng dụng" minlength="2" maxlength="255" required>
         </div>
         <div class="batch-field">
           <label for="drive-input-course-desc">Mô tả ngắn (tùy chọn)</label>
@@ -2383,7 +2383,7 @@
       <form id="drive-create-assignment-form" class="drive-modal-form">
         <div class="batch-field">
           <label for="drive-input-assign-title">Tên đợt bài tập / tiểu luận *</label>
-          <input type="text" id="drive-input-assign-title" class="auth-input" placeholder="VD: Tiểu luận Giữa kỳ — Chương 1 & 2" maxlength="255" required>
+          <input type="text" id="drive-input-assign-title" class="auth-input" placeholder="VD: Tiểu luận Giữa kỳ — Chương 1 & 2" minlength="2" maxlength="255" required>
         </div>
         <div class="batch-field">
           <label for="drive-input-assign-inst">Hướng dẫn yêu cầu nộp bài</label>
@@ -2504,6 +2504,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.40"></script>
+  <script src="/static/app.js?v=3.41"></script>
 </body>
 </html>

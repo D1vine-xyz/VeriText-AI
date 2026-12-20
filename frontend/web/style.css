@@ -1432,6 +1432,7 @@ textarea.main-textarea::placeholder {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overflow-y: auto;
   animation: modalFadeIn 0.2s ease-out;
 }
 
@@ -1447,6 +1448,8 @@ textarea.main-textarea::placeholder {
   box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.05);
   width: 100%;
   max-width: 440px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   padding: 24px;
   animation: modalSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -3630,6 +3633,7 @@ textarea.main-textarea::placeholder {
 /* 4. Interactive Input Card: Cursor Spotlight, Focus Halo & Laser Scan Sweep */
 .input-main-card {
   position: relative;
+  z-index: 30;
   animation: heroRevealUp 0.66s var(--ease-spring) 0.22s both;
   transition: border-color 0.28s ease, box-shadow 0.32s var(--ease-spring), transform 0.28s var(--ease-spring);
 }
@@ -5070,8 +5074,18 @@ textarea.main-textarea::placeholder {
     left: 14px;
     flex-direction: row;
     width: auto;
+    max-width: calc(100vw - 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 6px 8px;
     border-radius: 999px;
+  }
+  .academic-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .academic-rail [data-tooltip]::after,
+  .academic-rail [data-tooltip]::before {
+    display: none;
   }
   .rail-divider {
     width: 1px;
@@ -5421,6 +5435,7 @@ textarea.main-textarea::placeholder {
 .ui-dot-red { background: #EF4444; }
 .ui-dot-amber { background: #F59E0B; }
 .ui-dot-green { background: #10B981; }
+.ui-dot-blue { background: #2563EB; }
 
 .data-badge,
 .risk-pill {
@@ -6146,6 +6161,12 @@ textarea.main-textarea::placeholder {
   background: rgba(239, 68, 68, 0.12);
   color: #EF4444;
   border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.review-status-pill.status-pending {
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--text-sub);
+  border: 1px solid var(--border-light);
 }
 
 .review-status-group {

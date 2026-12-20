@@ -502,6 +502,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("logout-confirm-modal")?.classList.add("hidden");
     document.getElementById("compare-modal")?.classList.add("hidden");
     document.getElementById("cmd-palette-modal")?.classList.add("hidden");
+    document.getElementById("drive-quick-submit-modal")?.classList.add("hidden");
     closeAcademicDrawer();
     closeSampleDropdown();
   });
@@ -581,7 +582,14 @@ async function checkServerHealth() {
 // 2. XỬ LÝ NHẬP LIỆU & FILE DRAG & DROP
 // ==============================================================================
 
-textInput.addEventListener("input", updateTextCounts);
+textInput.addEventListener("input", () => {
+  if (currentUploadedFile) {
+    currentUploadedFile = null;
+    if (fileInput) fileInput.value = "";
+    if (fileInfoBar) fileInfoBar.classList.add("hidden");
+  }
+  updateTextCounts();
+});
 
 function updateTextCounts() {
   const text = textInput.value.trim();
@@ -723,6 +731,7 @@ btnClear.addEventListener("click", () => {
   currentAuditCode = null;
   lastRenderedResult = null;
   clearSelectedUploadFile();
+  if (typeof setInspectDriveReturnBanner === "function") setInspectDriveReturnBanner(null);
   resultContent.classList.add("hidden");
   resultActions.classList.add("hidden");
   if (btnCopyAuditCode) btnCopyAuditCode.classList.add("hidden");
@@ -803,6 +812,7 @@ if (btnSampleBypass) {
 
 async function runTextAnalysis() {
   if (isAnalyzing) return;
+  if (typeof setInspectDriveReturnBanner === "function") setInspectDriveReturnBanner(null);
   const threshold = parseFloat(thresholdRange.value) / 100;
   const filterQuotes = chkFilterQuotes ? chkFilterQuotes.checked : false;
   const filterReferences = chkFilterReferences ? chkFilterReferences.checked : false;
@@ -839,7 +849,7 @@ async function runTextAnalysis() {
         let errDetail = "Lỗi xử lý file từ server.";
         try {
           const err = await res.json();
-          errDetail = err.detail || errDetail;
+          errDetail = extractApiError(err, errDetail);
         } catch (e) {
           errDetail = `HTTP ${res.status}: ${res.statusText}`;
         }
@@ -848,6 +858,8 @@ async function runTextAnalysis() {
 
       const data = await res.json();
       currentScanId = data.scan_id;
+      // Xóa tệp đang chọn sau khi đã phân tích xong để sửa text trực tiếp không nộp lại tệp cũ
+      clearSelectedUploadFile();
 
       // Đưa toàn bộ nội dung đã bóc tách vào ô văn bản để người dùng theo dõi
       if (data.extracted_text) {
@@ -895,8 +907,8 @@ async function runTextAnalysis() {
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "Lỗi suy luận từ máy chủ.");
+      const err = await res.json().catch(() => ({}));
+      throw new Error(extractApiError(err, "Lỗi suy luận từ máy chủ."));
     }
 
     const data = await res.json();
@@ -1347,7 +1359,7 @@ function initHotspotViewTabs() {
       const d = lastRenderedResult;
       const ov = d.overall || d;
       const aiPct = ((Number(ov.ai_probability) || 0) * 100).toFixed(1);
-      const isAi = ov.label === "AI-generated" || Number(ov.ai_probability) >= 0.5;
+      const isAi = ov.label ? ov.label === "AI-generated" : Number(ov.ai_probability) >= 0.5;
       const langTxt = ov.language === "vi" ? "Tiếng Việt (PhoBERT v2)" : "Tiếng Anh (Ensemble 3 PLMs)";
       const tierTxt = typeof d.authorship_tier === "object" && d.authorship_tier?.label_vi
         ? d.authorship_tier.label_vi
@@ -1751,6 +1763,15 @@ async function loadHistoryAndStats() {
     if (histRes.ok) {
       const data = await histRes.json();
       renderHistoryTable(data.history || [], data.current_user);
+    } else if (historyTableBody) {
+      const errData = await histRes.json().catch(() => ({}));
+      historyTableBody.innerHTML = `
+        <tr>
+          <td colspan="8" class="text-center" style="padding: 26px; color: var(--color-danger);">
+            ${escapeHtml(extractApiError(errData, `Không thể tải nhật ký kiểm định (HTTP ${histRes.status}).`))}
+          </td>
+        </tr>
+      `;
     }
   } catch (err) {
     if (err && err.name === "AbortError") return;
@@ -1899,12 +1920,16 @@ window.viewHistoryItem = async function(id, options = {}) {
       currentScanId = id;
       // Xóa tệp đang chọn cũ (nếu có) để tránh bám file thừa trên tab kiểm tra
       if (currentUploadedFile) {
-        currentUploadedFile = null;
-        if (fileInput) fileInput.value = "";
-        fileInfo?.classList.add("hidden");
+        clearSelectedUploadFile();
       }
       textInput.value = data.full_text || data.text_snippet || "";
       updateTextCounts();
+      const scanClassSel = document.getElementById("scan-class-select");
+      if (scanClassSel) {
+        const targetCode = String(data.class_code || "").trim();
+        const hasOpt = Array.from(scanClassSel.options || []).some((opt) => opt.value === targetCode);
+        scanClassSel.value = hasOpt ? targetCode : "";
+      }
 
       const resolvedLabel = data.label || data.verdict;
       const isVi = data.language === "vi";
@@ -1939,8 +1964,9 @@ window.viewHistoryItem = async function(id, options = {}) {
             context_coverage: savedCoverage,
           },
         },
-        authorship_tier: data.authorship_tier || (data.details ? data.details.authorship_tier : null),
+        authorship_tier: (data.details && typeof data.details.authorship_tier === "object" ? data.details.authorship_tier : null) || data.authorship_tier,
         bypass_report: data.bypass_report || (data.details ? data.details.bypass_report : null),
+        filter_report: data.filter_report || (data.details ? data.details.filter_report : null),
         ocr_report: data.ocr_report || (data.details ? data.details.ocr_report : null),
         xai_metrics: data.xai_metrics || (data.details ? data.details.xai_metrics : null),
         sentences: data.details ? data.details.sentences : [],
@@ -1960,7 +1986,7 @@ window.viewHistoryItem = async function(id, options = {}) {
       document.querySelector('[data-tab="tab-inspect"]').click();
     } else {
       const err = await res.json().catch(() => ({}));
-      showToast(err.detail || "Không thể tải chi tiết lượt quét này.", "error");
+      showToast(extractApiError(err, "Không thể tải chi tiết lượt quét này."), "error");
     }
   } catch (err) {
     showToast("Không thể tải chi tiết: " + err.message, "error");
@@ -1979,12 +2005,29 @@ window.deleteHistoryItem = async function(id) {
       loadHistoryAndStats();
     } else {
       const err = await res.json().catch(() => ({}));
-      showToast(err.detail || "Không thể xóa lượt quét này.", "error");
+      showToast(extractApiError(err, "Không thể xóa lượt quét này."), "error");
     }
   } catch (err) {
     showToast("Lỗi xóa mục: " + err.message, "error");
   }
 };
+
+function extractApiError(data, fallback = "Đã xảy ra lỗi khi kết nối máy chủ.") {
+  if (!data || typeof data !== "object") return fallback;
+  const d = data.detail;
+  if (typeof d === "string" && d.trim()) return d;
+  if (Array.isArray(d) && d.length > 0) {
+    const msgs = d.map((item) => {
+      if (typeof item === "string") return item;
+      const loc = Array.isArray(item?.loc) ? item.loc.slice(1).join(".") : "";
+      const m = item?.msg || "Dữ liệu không hợp lệ";
+      return loc ? `${loc}: ${m}` : m;
+    });
+    return msgs.join(" • ");
+  }
+  if (typeof data.message === "string" && data.message.trim()) return data.message;
+  return fallback;
+}
 
 function escapeHtml(text) {
   return String(text ?? "")
@@ -2399,7 +2442,7 @@ async function checkUserToken() {
       currentUser = data.user;
       localStorage.setItem("veritext_user", JSON.stringify(currentUser));
       updateAuthUI(currentUser);
-    } else {
+    } else if (res.status === 401 || res.status === 403) {
       handleLogout();
     }
   } catch (e) {}
@@ -2696,7 +2739,11 @@ function clearAuthAlert() {
   authAlert.textContent = "";
 }
 
+let isLoggingIn = false;
+
 async function handleLogin(email, password) {
+  if (isLoggingIn) return;
+  isLoggingIn = true;
   const submitBtn = document.getElementById("btn-submit-login");
   if (submitBtn) submitBtn.disabled = true;
   clearAuthAlert();
@@ -2708,9 +2755,9 @@ async function handleLogin(email, password) {
       body: JSON.stringify({ email, password }),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.detail || "Đăng nhập thất bại.");
+      throw new Error(extractApiError(data, "Đăng nhập thất bại."));
     }
 
     localStorage.setItem("veritext_token", data.access_token);
@@ -2719,13 +2766,23 @@ async function handleLogin(email, password) {
     updateAuthUI(currentUser);
 
     showAuthAlert("Đăng nhập thành công! Đang chuyển hướng...", true);
-    setTimeout(() => {
-      hideAuthModal();
+    if (authModal && authModal.classList.contains("hidden")) {
+      showToast(`Chào mừng ${data.user?.full_name || data.user?.email}!`, "success", 2400);
       loadHistoryAndStats();
-    }, 600);
+    } else {
+      setTimeout(() => {
+        hideAuthModal();
+        loadHistoryAndStats();
+      }, 600);
+    }
   } catch (err) {
-    showAuthAlert(err.message || "Lỗi đăng nhập.");
+    const msg = err.message || "Lỗi đăng nhập.";
+    showAuthAlert(msg);
+    if (!authModal || authModal.classList.contains("hidden")) {
+      showToast(msg, "error", 4000);
+    }
   } finally {
+    isLoggingIn = false;
     if (submitBtn) submitBtn.disabled = false;
   }
 }
@@ -2795,6 +2852,50 @@ function handleLogout() {
   localStorage.removeItem("veritext_user");
   currentUser = null;
   draftAvatarUrl = null;
+  // Xóa sạch dữ liệu phiên cũ chống rò rỉ giữa các vai trò / tài khoản trên cùng trình duyệt
+  currentScanId = null;
+  currentAuditCode = null;
+  lastRenderedResult = null;
+  if (typeof clearSelectedUploadFile === "function") clearSelectedUploadFile();
+  if (textInput) {
+    textInput.value = "";
+    updateTextCounts();
+  }
+  if (resultContent) resultContent.classList.add("hidden");
+  if (resultActions) resultActions.classList.add("hidden");
+  if (btnCopyAuditCode) btnCopyAuditCode.classList.add("hidden");
+  if (typeof setInspectDriveReturnBanner === "function") setInspectDriveReturnBanner(null);
+  if (historyTableBody) historyTableBody.innerHTML = "";
+  if (kpiTotalScans) kpiTotalScans.textContent = "0";
+  if (kpiAiRate) kpiAiRate.textContent = "0%";
+  if (kpiTotalWords) kpiTotalWords.textContent = "0";
+  if (kpiAvgLatency) kpiAvgLatency.textContent = "0 ms";
+  selectedBatchFiles = [];
+  activeBatchDetail = null;
+  if (typeof renderSelectedBatchChips === "function") renderSelectedBatchChips();
+  const batchResultBox = document.getElementById("batch-results-section");
+  if (batchResultBox) batchResultBox.classList.add("hidden");
+  const savedBatchList = document.getElementById("saved-batches-list");
+  if (savedBatchList) savedBatchList.innerHTML = "";
+  if (typeof compareLastData !== "undefined") compareLastData = null;
+  document.getElementById("compare-result-area")?.classList.add("hidden");
+  if (verifyResultBox) {
+    verifyResultBox.classList.add("hidden");
+    verifyResultBox.innerHTML = "";
+  }
+  if (typeof _driveCourses !== "undefined") _driveCourses = [];
+  if (typeof _driveActiveCourse !== "undefined") _driveActiveCourse = null;
+  if (typeof _driveActiveAssignment !== "undefined") _driveActiveAssignment = null;
+  const navBadge = document.getElementById("nav-classroom-badge");
+  if (navBadge) {
+    navBadge.textContent = "0";
+    navBadge.classList.add("hidden");
+  }
+  const bellBadge = document.getElementById("notif-bell-badge");
+  if (bellBadge) {
+    bellBadge.textContent = "0";
+    bellBadge.classList.add("hidden");
+  }
   closeAcademicDrawer();
   updateAuthUI(null);
   loadHistoryAndStats();
@@ -3500,9 +3601,9 @@ async function verifyAuditCode(rawCode) {
     if (res.ok && data.valid && data.certificate) {
       const c = data.certificate;
       const aiPct = ((Number(c.ai_probability) || 0) * 100).toFixed(2);
-      const isAi = c.verdict === "AI-generated" || Number(c.ai_probability) >= 0.5;
+      const isAi = c.verdict ? c.verdict === "AI-generated" : Number(c.ai_probability) >= 0.5;
       const verdictStr = isAi ? "VĂN BẢN DO AI SINH" : "DO CON NGƯỜI VIẾT";
-      const langStr = c.language === "vi" ? "Tiếng Việt (PhoBERT v2)" : "Tiếng Anh (Ensemble PLMs)";
+      const langStr = c.language === "vi" ? "Tiếng Việt (Hybrid v4)" : "Tiếng Anh (Hybrid v4)";
       const tierStr = TIER_SHORT_LABELS[c.authorship_tier] || c.authorship_tier || "--";
       const bypassStr = c.has_bypass_warning ? "Có phát hiện ký tự bất thường" : "Sạch (Không phát hiện)";
 
@@ -3523,13 +3624,21 @@ async function verifyAuditCode(rawCode) {
           <div><span>Tài khoản thẩm định</span><strong>${escapeHtml(c.author_name || "Khách vãng lai")}</strong></div>
         </div>
       `;
+    } else if (data && data.ai_hidden_by_teacher) {
+      verifyResultBox.className = "verify-result-box";
+      verifyResultBox.innerHTML = `
+        <div style="font-weight: 700; font-size: 13.5px; margin-bottom: 4px; color: var(--color-warning, #B45309);">
+          BIÊN BẢN HỢP LỆ — ĐANG TẠM ẨN ĐIỂM AI THEO CẤU HÌNH GIẢNG VIÊN
+        </div>
+        <div>${escapeHtml(data.message || "Giảng viên đang tắt chế độ công khai điểm AI cho bài nộp này.")}</div>
+      `;
     } else {
       verifyResultBox.className = "verify-result-box verify-invalid";
       verifyResultBox.innerHTML = `
         <div style="font-weight: 700; font-size: 13.5px; margin-bottom: 4px;">
           KHÔNG HỢP LỆ — NGHI VẤN BIÊN BẢN ĐÃ BỊ CHỈNH SỬA
         </div>
-        <div>${escapeHtml(data.message || "Không thể xác thực mã kiểm định này.")}</div>
+        <div>${escapeHtml(extractApiError(data, "Không thể xác thực mã kiểm định này."))}</div>
       `;
     }
   } catch (err) {
@@ -4207,8 +4316,8 @@ function initAcademicSidebar() {
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ course_code: code, course_name: name, semester }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể tạo lớp học.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể tạo lớp học."));
       if (document.getElementById("sb-new-class-code")) document.getElementById("sb-new-class-code").value = "";
       if (document.getElementById("sb-new-class-name")) document.getElementById("sb-new-class-name").value = "";
       showToast(`Đã tạo lớp ${code} — Mã mời: ${data.course?.join_code || ""}`, "success", 3600);
@@ -4391,7 +4500,7 @@ function syncPersonalizationUI() {
     thresholdRange.value = String(threshPct);
     thresholdVal.textContent = `${threshPct}%`;
   }
-  document.querySelectorAll(".preset-pill-btn").forEach((btn) => {
+  document.querySelectorAll(".preset-pill-btn[data-preset]").forEach((btn) => {
     const isMatch = Number(btn.dataset.val) === threshPct;
     btn.classList.toggle("active", isMatch);
     if (isMatch) currentStrictnessPreset = btn.dataset.preset;
@@ -4851,11 +4960,12 @@ function initPersonalizationAndRolePanels() {
     }
   });
 
-  // 6. Khi chọn lớp ở khung Chấm bài lớp học (.ZIP) -> tự điền tên đợt & ngưỡng lớp
+  // 6. Khi chọn lớp ở khung Chấm bài lớp học (.ZIP) -> tự điền tên đợt & ngưỡng lớp (ưu tiên nguồn duy nhất /courses)
   document.getElementById("batch-class-select")?.addEventListener("change", (e) => {
     const code = e.target.value;
     if (!code) return;
-    const cls = (currentUser?.managed_classes || []).find((c) => c.code === code);
+    const unified = typeof getUnifiedCoursesList === "function" ? getUnifiedCoursesList() : (currentUser?.managed_classes || []);
+    const cls = unified.find((c) => c.code === code) || (currentUser?.managed_classes || []).find((c) => c.code === code);
     if (cls) {
       if (batchNameInput) batchNameInput.value = `${cls.code} - ${cls.name}`;
       if (batchPresetSelect && cls.preset) batchPresetSelect.value = cls.preset;
@@ -4922,7 +5032,7 @@ function initPersonalizationAndRolePanels() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || "Không thể lưu đánh giá giảng viên.");
+        throw new Error(extractApiError(data, "Không thể lưu đánh giá giảng viên."));
       }
       if (lastRenderedResult && data.review) {
         lastRenderedResult.review_status = data.review.review_status;
@@ -4935,6 +5045,7 @@ function initPersonalizationAndRolePanels() {
       }
       loadHistoryAndStats();
       loadClassSummariesAndSync();
+      if (typeof loadNotificationsSummary === "function") loadNotificationsSummary();
       if (_driveActiveAssignment?.id) {
         fetch(`${API_BASE}/api/v1/assignments/${_driveActiveAssignment.id}`, { headers: getAuthHeaders() })
           .then((r) => (r.ok ? r.json() : null))
@@ -5865,7 +5976,7 @@ function initClassroomDriveUI() {
   document.querySelectorAll("[data-close-drive-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeDriveModal(btn.dataset.closeDriveModal));
   });
-  ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal"].forEach((mid) => {
+  ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal", "drive-quick-submit-modal"].forEach((mid) => {
     const overlay = document.getElementById(mid);
     if (overlay) {
       overlay.addEventListener("click", (e) => {
@@ -5875,7 +5986,7 @@ function initClassroomDriveUI() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal"].forEach(closeDriveModal);
+      ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal", "drive-quick-submit-modal"].forEach(closeDriveModal);
     }
   });
 
@@ -5920,8 +6031,8 @@ function initClassroomDriveUI() {
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ join_code: code }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể tham gia lớp.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể tham gia lớp."));
       showToast(data.message || "Đã tham gia lớp học thành công!", "success");
       if (input) input.value = "";
       await loadDriveCourses(true);
@@ -5963,8 +6074,8 @@ function initClassroomDriveUI() {
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể tạo lớp học.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể tạo lớp học."));
       closeDriveModal("drive-course-modal");
       showToast(`Đã tạo lớp ${data.course.course_code} — Mã mời: ${data.course.join_code}`, "success");
       await loadDriveCourses(true);
@@ -6068,8 +6179,8 @@ function initClassroomDriveUI() {
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể tạo đợt bài tập.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể tạo đợt bài tập."));
       closeDriveModal("drive-assignment-modal");
       showToast(`Đã mở đợt nộp bài "${data.assignment.title}".`, "success");
       await openDriveCourse(cid);
@@ -6104,9 +6215,18 @@ function initClassroomDriveUI() {
         headers: getAuthHeaders(),
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể nhập tệp .ZIP vào đợt nộp.");
-      showToast(data.message || `Đã nhập ${data.imported_count} bài nộp vào đợt!`, "success", 4200);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể nhập tệp .ZIP vào đợt nộp."));
+      const importedCnt = Number(data.imported_count || 0);
+      const skippedArr = Array.isArray(data.skipped_files) ? data.skipped_files : [];
+      if (importedCnt === 0) {
+        const skipReason = skippedArr.slice(0, 3).map((s) => `${s.filename}: ${s.reason}`).join("; ");
+        showToast(skipReason ? `Không nhập được bài nào (${skipReason}).` : "Không nhập được bài nộp hợp lệ nào từ gói tải lên.", "warning", 5500);
+      } else if (skippedArr.length > 0) {
+        showToast(`Đã nhập ${importedCnt} bài nộp (bỏ qua ${skippedArr.length} tệp không hợp lệ).`, "warning", 4800);
+      } else {
+        showToast(data.message || `Đã nhập ${importedCnt} bài nộp vào đợt!`, "success", 4200);
+      }
       if (data.assignment) {
         _driveActiveAssignment = data.assignment;
         renderDriveAssignmentDetail(data.assignment);
@@ -6467,13 +6587,13 @@ async function openDriveAssignment(assignmentId) {
 
   try {
     const res = await fetch(`${API_BASE}/api/v1/assignments/${assignmentId}`, { headers: getAuthHeaders() });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Không thể mở đợt bài tập.");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(extractApiError(data, "Không thể mở đợt bài tập."));
     _driveActiveAssignment = data;
     renderDriveAssignmentDetail(data);
   } catch (err) {
     showToast(err.message || "Lỗi tải chi tiết đợt bài tập.", "error");
-    setDriveView("course");
+    setDriveView(_driveActiveCourse ? "course" : "courses");
   }
 }
 
@@ -6545,7 +6665,7 @@ function renderDriveStudentAssignmentView(a) {
       : "";
 
     const actionBtns = [
-      `<button type="button" class="btn-action-pill" onclick="downloadDriveSubmissionFile(${latest.id}, '${escapeHtml(latest.original_filename).replace(/'/g, "\\'")}')">Tải tệp gốc (v${latest.version_number})</button>`,
+      `<button type="button" class="btn-action-pill" data-submission-id="${Number(latest.id)}" data-filename="${escapeHtml(latest.original_filename || "")}" onclick="downloadDriveSubmissionFromBtn(this)">Tải tệp gốc (v${latest.version_number})</button>`,
     ];
     if (!latest.ai_hidden_by_teacher && latest.scan_id) {
       actionBtns.push(`<button type="button" class="btn-action-pill" onclick="viewHistoryItem(${latest.scan_id}, { fromDrive: true })">Xem phân tích XAI từng câu</button>`);
@@ -6607,7 +6727,7 @@ function renderDriveStudentAssignmentView(a) {
               <div class="drive-table-submeta">${escapeHtml(v.submitted_at || "")} • ${aiTxt}</div>
             </div>
             <div class="drive-action-strip">
-              <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${v.id}, '${escapeHtml(v.original_filename).replace(/'/g, "\\'")}')">Tải tệp</button>
+              <button type="button" class="table-btn" data-submission-id="${Number(v.id)}" data-filename="${escapeHtml(v.original_filename || "")}" onclick="downloadDriveSubmissionFromBtn(this)">Tải tệp</button>
               ${!v.ai_hidden_by_teacher && v.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${v.id})">So sánh v${v.version_number - 1}→v${v.version_number}</button>` : ""}
               ${!v.ai_hidden_by_teacher && v.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${v.scan_id}, { fromDrive: true })">XAI</button>` : ""}
             </div>
@@ -6672,7 +6792,6 @@ function renderDriveTeacherAssignmentView(a) {
         const stMeta = DRIVE_SUBMISSION_STATUS_META[s.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
         const bpBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Bypass</span>` : "";
         const lateTag = s.is_late ? `<span class="badge-bypass-table">Muộn</span>` : "";
-        const safeFname = escapeHtml(s.original_filename || "").replace(/'/g, "\\'");
 
         return `
           <tr>
@@ -6685,7 +6804,7 @@ function renderDriveTeacherAssignmentView(a) {
               <div class="drive-table-submeta">${Number(s.word_count || 0)} từ • ${escapeHtml(s.submitted_at || "")}</div>
             </td>
             <td class="table-num-cell">
-              <div><b style="font-family:var(--font-mono);">${(Number(s.ai_probability || 0) * 100).toFixed(1)}%</b></div>
+              <div><b style="font-family:var(--font-mono);">${s.ai_probability !== null && s.ai_probability !== undefined ? `${(Number(s.ai_probability) * 100).toFixed(1)}%` : "--"}</b></div>
               <span class="risk-pill ${riskCls}" style="margin-top:3px;"><span class="ui-dot ${riskDot}"></span>${riskTxt}</span>
             </td>
             <td>
@@ -6695,7 +6814,7 @@ function renderDriveTeacherAssignmentView(a) {
             </td>
             <td class="table-actions-cell">
               <div class="table-actions-inline" style="flex-wrap:wrap;justify-content:flex-end;">
-                <button type="button" class="table-btn" onclick="downloadDriveSubmissionFile(${s.id}, '${safeFname}')" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
+                <button type="button" class="table-btn" data-submission-id="${Number(s.id)}" data-filename="${escapeHtml(s.original_filename || "")}" onclick="downloadDriveSubmissionFromBtn(this)" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
                 ${s.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${s.id})" title="So sánh với phiên bản trước">So sánh v${s.version_number - 1}→v${s.version_number}</button>` : ""}
                 ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id}, { fromDrive: true })">${UI_SVG.eye}<span>XAI</span></button>` : ""}
                 ${s.scan_id ? `<button type="button" class="table-btn" onclick="downloadPdf(${s.scan_id})">${UI_SVG.pdf}<span>PDF</span></button>` : ""}
@@ -6786,6 +6905,15 @@ async function patchDriveAssignment(assignmentId, patch, successMsg) {
     showToast(err.message || "Lỗi cập nhật đợt bài tập.", "error");
   }
 }
+
+window.downloadDriveSubmissionFromBtn = function(btn) {
+  if (!btn || !btn.dataset) return;
+  const subId = Number(btn.dataset.submissionId || 0);
+  const fname = btn.dataset.filename || "";
+  if (subId > 0) {
+    window.downloadDriveSubmissionFile(subId, fname);
+  }
+};
 
 window.downloadDriveSubmissionFile = async function(submissionId, fallbackName) {
   try {
@@ -7112,8 +7240,8 @@ async function loadNotificationsSummary() {
         headers: getAuthHeaders(),
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Không thể nộp bài vào đợt này.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể nộp bài vào đợt này."));
       closeDriveModal("drive-quick-submit-modal");
       showToast(data.message || "Đã chuyển nộp bài thành công!", "success", 3800);
       loadNotificationsSummary();

@@ -83,43 +83,39 @@ export default function App() {
     }
   }, [preloaderDone]);
 
-  // Refresh ScrollTrigger when language text height changes
+  // Refresh ScrollTrigger when language or preview sample tab height changes
   useEffect(() => {
     document.documentElement.lang = lang;
     const id = requestAnimationFrame(() => {
       ScrollTrigger.refresh();
     });
     return () => cancelAnimationFrame(id);
-  }, [lang]);
+  }, [lang, previewLang]);
 
-  // 1. Hero Entrance Reveal (independent scope, never tears down ScrollTriggers)
+  // 1. Hero Entrance Reveal (initial state set while preloader covers viewport -> zero flash)
   useGSAP(
     () => {
-      if (!preloaderDone) return;
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!preloaderDone) {
+        gsap.set(".hero-reveal-line", { yPercent: 110 });
+        gsap.set(".hero-zoom-target", { scale: 1.05 });
+        return;
+      }
 
-      gsap.fromTo(
-        ".hero-reveal-line",
-        { yPercent: 110 },
-        {
-          yPercent: 0,
-          duration: 1.05,
-          stagger: 0.07,
-          ease: "power4.out",
-          clearProps: "transform",
-        }
-      );
+      gsap.to(".hero-reveal-line", {
+        yPercent: 0,
+        duration: 1.05,
+        stagger: 0.07,
+        ease: "power4.out",
+        clearProps: "transform",
+      });
 
-      gsap.fromTo(
-        ".hero-zoom-target",
-        { scale: 1.05 },
-        {
-          scale: 1,
-          duration: 1.2,
-          ease: "power4.out",
-          clearProps: "transform",
-        }
-      );
+      gsap.to(".hero-zoom-target", {
+        scale: 1,
+        duration: 1.2,
+        ease: "power4.out",
+        clearProps: "transform",
+      });
     },
     { scope: rootRef, dependencies: [preloaderDone] }
   );

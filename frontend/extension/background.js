@@ -21,32 +21,44 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
+function formatApiDetail(detail, status) {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail.map((d) => (typeof d === "string" ? d : d?.msg || "Dữ liệu không hợp lệ")).join(" • ");
+  }
+  return `Lỗi máy chủ (HTTP ${status})`;
+}
+
+function sendToTabWithInjectFallback(tabId, payload) {
+  chrome.tabs.sendMessage(tabId, payload, () => {
+    if (!chrome.runtime.lastError) return;
+    if (!chrome.scripting || !chrome.scripting.executeScript) return;
+    chrome.scripting.insertCSS({ target: { tabId }, files: ["styles.css"] }, () => {
+      void chrome.runtime.lastError;
+    });
+    chrome.scripting.executeScript({ target: { tabId }, files: ["content_script.js"] }, () => {
+      if (chrome.runtime.lastError) return;
+      chrome.tabs.sendMessage(tabId, payload, () => {
+        void chrome.runtime.lastError;
+      });
+    });
+  });
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab || !tab.id) return;
 
   if (info.menuItemId === "ai_detect_selection" && info.selectionText) {
-    chrome.tabs.sendMessage(
-      tab.id,
-      {
-        action: "ANALYZE_SELECTION",
-        text: info.selectionText,
-        pageTitle: tab.title || "",
-      },
-      () => {
-        void chrome.runtime.lastError;
-      }
-    );
+    sendToTabWithInjectFallback(tab.id, {
+      action: "ANALYZE_SELECTION",
+      text: info.selectionText,
+      pageTitle: tab.title || "",
+    });
   } else if (info.menuItemId === "ai_detect_full_page") {
-    chrome.tabs.sendMessage(
-      tab.id,
-      {
-        action: "ANALYZE_FULL_PAGE",
-        pageTitle: tab.title || "",
-      },
-      () => {
-        void chrome.runtime.lastError;
-      }
-    );
+    sendToTabWithInjectFallback(tab.id, {
+      action: "ANALYZE_FULL_PAGE",
+      pageTitle: tab.title || "",
+    });
   }
 });
 
@@ -64,7 +76,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (!res.ok) {
         sendResponse({
           ok: false,
-          error: data.detail || `Lỗi máy chủ (HTTP ${res.status})`,
+          error: formatApiDetail(data.detail, res.status),
         });
         return;
       }
