@@ -8206,6 +8206,45 @@ tr.row-is-pinned td {
 }
 
 @media (max-width: 768px) {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100vw;
+  }
+  .nav-container {
+    padding: 0 12px;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .nav-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .nav-tabs {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .user-profile-pill {
+    max-width: 142px;
+    overflow: hidden;
+  }
+  .user-display-name {
+    max-width: 94px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .history-card-header,
+  .card-header-row,
+  .history-actions,
+  .history-header-actions,
+  .history-filter-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: 100%;
+  }
   .drive-course-banner-actions {
     align-items: flex-start;
   }
