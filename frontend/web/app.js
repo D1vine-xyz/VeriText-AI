@@ -3606,6 +3606,22 @@ async function verifyAuditCode(rawCode) {
       const langStr = c.language === "vi" ? "Tiếng Việt (Hybrid v4)" : "Tiếng Anh (Hybrid v4)";
       const tierStr = TIER_SHORT_LABELS[c.authorship_tier] || c.authorship_tier || "--";
       const bypassStr = c.has_bypass_warning ? "Có phát hiện ký tự bất thường" : "Sạch (Không phát hiện)";
+      const reviewLabelMap = {
+        approved: "Đạt yêu cầu (Đã duyệt)",
+        revise: "Cần chỉnh sửa & nộp lại",
+        interview: "Mời trao đổi học thuật",
+      };
+      const reviewLabel = c.review_status && reviewLabelMap[c.review_status] ? reviewLabelMap[c.review_status] : "";
+      const reviewExtras = [
+        c.teacher_grade ? `Điểm: ${escapeHtml(c.teacher_grade)}` : "",
+        c.reviewed_by ? `GV: ${escapeHtml(c.reviewed_by)}` : "",
+      ].filter(Boolean).join(" • ");
+      const reviewRowHtml = reviewLabel
+        ? `<div><span>Phê duyệt Giảng viên</span><strong>${escapeHtml(reviewLabel)}${reviewExtras ? ` (${reviewExtras})` : ""}</strong></div>`
+        : "";
+      const classRowHtml = c.class_code
+        ? `<div><span>Lớp học phần</span><strong>${escapeHtml(c.class_code)}</strong></div>`
+        : "";
 
       verifyResultBox.className = "verify-result-box verify-valid";
       verifyResultBox.innerHTML = `
@@ -3622,6 +3638,8 @@ async function verifyAuditCode(rawCode) {
           <div><span>Kiểm tra Anti-Bypass</span><strong>${bypassStr}</strong></div>
           <div><span>Tài liệu / Tiêu đề</span><strong>${escapeHtml(c.title || c.filename || "Văn bản trực tiếp")}</strong></div>
           <div><span>Tài khoản thẩm định</span><strong>${escapeHtml(c.author_name || "Khách vãng lai")}</strong></div>
+          ${classRowHtml}
+          ${reviewRowHtml}
         </div>
       `;
     } else if (data && data.ai_hidden_by_teacher) {
@@ -5918,6 +5936,7 @@ let _driveActiveAssignment = null;
 let _driveSelectedFile = null;
 let _driveLastLoadedUserKey = "";
 let _driveDeleteArmedCourseId = null;
+let _driveDeleteArmedAssignmentId = null;
 
 const DRIVE_SUBMISSION_STATUS_META = {
   submitted: { label: "Chờ duyệt", cls: "status-pending" },
@@ -5939,6 +5958,7 @@ function resetClassroomDriveState() {
   _driveSelectedFile = null;
   _driveLastLoadedUserKey = "";
   _driveDeleteArmedCourseId = null;
+  _driveDeleteArmedAssignmentId = null;
   setDriveView("courses");
 }
 
@@ -6260,6 +6280,49 @@ function initClassroomDriveUI() {
   });
   document.getElementById("btn-drive-export-zip")?.addEventListener("click", () => {
     if (_driveActiveAssignment?.id) downloadDriveAssignmentExport(_driveActiveAssignment.id, "zip");
+  });
+  document.getElementById("btn-drive-delete-assignment")?.addEventListener("click", async () => {
+    const aid = _driveActiveAssignment?.id;
+    const parentCourseId = _driveActiveAssignment?.course_id || _driveActiveCourse?.id;
+    if (!aid) return;
+    const btn = document.getElementById("btn-drive-delete-assignment");
+    const span = btn?.querySelector("span");
+    if (_driveDeleteArmedAssignmentId !== aid) {
+      _driveDeleteArmedAssignmentId = aid;
+      if (span) span.textContent = "Nhấn lần nữa để xác nhận xóa";
+      showToast("Nhấn nút 'Xóa đợt nộp' lần nữa trong 5 giây để xác nhận xóa đợt bài và tệp nộp.", "warning");
+      setTimeout(() => {
+        if (_driveDeleteArmedAssignmentId === aid) {
+          _driveDeleteArmedAssignmentId = null;
+          if (span) span.textContent = "Xóa đợt nộp";
+        }
+      }, 5000);
+      return;
+    }
+    _driveDeleteArmedAssignmentId = null;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/assignments/${aid}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(extractApiError(data, "Không thể xóa đợt nộp bài."));
+      showToast("Đã xóa đợt nộp bài và dọn sạch thư mục tệp nộp.", "success");
+      _driveActiveAssignment = null;
+      if (parentCourseId) {
+        await openDriveCourse(parentCourseId);
+      } else {
+        setDriveView("courses");
+      }
+      loadDriveCourses(false);
+      if (typeof loadNotificationsSummary === "function") loadNotificationsSummary();
+    } catch (err) {
+      showToast(err.message || "Lỗi xóa đợt nộp bài.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+      if (span) span.textContent = "Xóa đợt nộp";
+    }
   });
   document.getElementById("btn-drive-refresh-assign")?.addEventListener("click", () => {
     if (_driveActiveAssignment?.id) openDriveAssignment(_driveActiveAssignment.id);
@@ -6600,6 +6663,9 @@ async function openDriveAssignment(assignmentId) {
 function renderDriveAssignmentDetail(a) {
   const isTeacher = isTeacherRole(currentUser);
   const el = (id) => document.getElementById(id);
+  _driveDeleteArmedAssignmentId = null;
+  const delSpan = el("btn-drive-delete-assignment")?.querySelector("span");
+  if (delSpan) delSpan.textContent = "Xóa đợt nộp";
 
   if (el("drive-crumb-parent-course")) el("drive-crumb-parent-course").textContent = a.course_code || "Lớp học";
   if (el("drive-crumb-assign-title")) el("drive-crumb-assign-title").textContent = a.title || "Đợt bài tập";

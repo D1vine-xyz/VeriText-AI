@@ -15,6 +15,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List, Tuple
 import jwt
 from fastapi import HTTPException, status, Header, Depends, Query
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+_bearer_scheme = HTTPBearer(auto_error=False)
 
 try:
     from dotenv import load_dotenv
@@ -121,13 +124,14 @@ def _resolve_active_user(payload: Optional[Dict[str, Any]]) -> Optional[Dict[str
 
 
 async def get_current_user_optional(
-    authorization: Optional[str] = Header(None, alias="Authorization")
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    authorization: Optional[str] = Header(None, alias="Authorization", include_in_schema=False),
 ) -> Optional[Dict[str, Any]]:
     """
     Dependency FastAPI: Trả về thông tin người dùng nếu có token hợp lệ và tài khoản đang hoạt động.
     Nếu là khách vãng lai (không gửi token), trả về None thay vì báo lỗi.
     """
-    token = extract_bearer_token(authorization)
+    token = (credentials.credentials.strip() if credentials and credentials.credentials else None) or extract_bearer_token(authorization)
     if not token:
         return None
     payload = decode_access_token(token)
@@ -151,11 +155,13 @@ async def get_current_user(
 
 
 async def get_current_user_from_header_or_query(
-    authorization: Optional[str] = Header(None, alias="Authorization"),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    authorization: Optional[str] = Header(None, alias="Authorization", include_in_schema=False),
     token: Optional[str] = Query(None, description="Optional JWT token for direct download links"),
 ) -> Optional[Dict[str, Any]]:
     """Hỗ trợ xác thực qua Header hoặc query ?token= (dùng riêng cho xuất file PDF/Excel trực tiếp)."""
-    raw_token = extract_bearer_token(authorization) or token
+    bearer_tok = credentials.credentials.strip() if credentials and credentials.credentials else None
+    raw_token = bearer_tok or extract_bearer_token(authorization) or token
     if not raw_token:
         return None
     payload = decode_access_token(raw_token)

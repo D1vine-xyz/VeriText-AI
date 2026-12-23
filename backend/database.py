@@ -1758,9 +1758,17 @@ def get_scan_public_verification(scan_id: int) -> Optional[Dict[str, Any]]:
         cursor.execute("""
             SELECT h.id, h.title, h.language, h.label, h.ai_probability, h.human_probability,
                    h.confidence, h.word_count, h.char_count, h.has_bypass_warning,
-                   h.authorship_tier, h.created_at, COALESCE(u.full_name, N'Khách vãng lai') as author_name
+                   h.authorship_tier, h.created_at, COALESCE(u.full_name, N'Khách vãng lai') as author_name,
+                   h.class_code, h.review_status, h.reviewed_by, h.reviewed_at,
+                   sub.teacher_grade
             FROM detection_history h
             LEFT JOIN users u ON h.user_id = u.id
+            OUTER APPLY (
+                SELECT TOP 1 s.teacher_grade
+                FROM assignment_submissions s
+                WHERE s.scan_id = h.id
+                ORDER BY s.is_latest DESC, s.id DESC
+            ) sub
             WHERE h.id = ?;
         """, (scan_id,))
         row = cursor.fetchone()
@@ -1780,6 +1788,11 @@ def get_scan_public_verification(scan_id: int) -> Optional[Dict[str, Any]]:
             "authorship_tier": row[10] or "",
             "timestamp": row[11].strftime("%Y-%m-%d %H:%M:%S") if row[11] else "",
             "author_name": row[12] or "Khách vãng lai",
+            "class_code": row[13] or "",
+            "review_status": row[14] or "",
+            "reviewed_by": row[15] or "",
+            "reviewed_at": row[16].strftime("%Y-%m-%d %H:%M:%S") if row[16] else "",
+            "teacher_grade": row[17] or "",
         }
 
 

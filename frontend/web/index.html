@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.42">
+  <link rel="stylesheet" href="/static/style.css?v=3.43">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -1252,6 +1252,10 @@
                     <button type="button" id="btn-drive-export-zip" class="btn-action-pill">
                       <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                       <span>Tải tất cả bài gốc (.ZIP)</span>
+                    </button>
+                    <button type="button" id="btn-drive-delete-assignment" class="btn-action-pill text-danger" title="Xóa đợt nộp bài này và dọn tệp nộp đi kèm">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                      <span>Xóa đợt nộp</span>
                     </button>
                   </div>
                 </div>
@@ -2504,6 +2508,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.41"></script>
+  <script src="/static/app.js?v=3.43"></script>
 </body>
 </html>

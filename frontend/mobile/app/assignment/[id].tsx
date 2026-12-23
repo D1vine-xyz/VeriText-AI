@@ -27,11 +27,13 @@ import {
   Lock,
   Send,
   ShieldAlert,
+  Trash2,
   Unlock,
   Users,
   X,
 } from "lucide-react-native";
 import {
+  deleteAssignmentApi,
   fetchAssignmentDetailApi,
   fetchSubmissionDiffApi,
   patchAssignmentApi,
@@ -101,6 +103,7 @@ export default function AssignmentDetailScreen() {
   const [reviewErr, setReviewErr] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+  const [deleteArmed, setDeleteArmed] = useState(false);
 
   // Diff modal state (v1 -> v2)
   const [diffModalOpen, setDiffModalOpen] = useState(false);
@@ -206,6 +209,35 @@ export default function AssignmentDetailScreen() {
       );
     },
   });
+
+  const deleteAssignMutation = useMutation({
+    mutationFn: () => deleteAssignmentApi(assignmentId),
+    onSuccess: () => {
+      setDeleteArmed(false);
+      invalidateAfterChange();
+      handleBack();
+    },
+    onError: (err: unknown) => {
+      setDeleteArmed(false);
+      setActionMsg(null);
+      setActionErr(
+        err instanceof Error ? err.message : "Không thể xóa đợt bài tập."
+      );
+    },
+  });
+
+  const handleDeleteAssignmentPress = () => {
+    if (!deleteArmed) {
+      setDeleteArmed(true);
+      setActionErr(null);
+      setActionMsg("Nhấn 'Xác nhận xóa đợt' lần nữa trong 5 giây để xóa vĩnh viễn.");
+      setTimeout(() => {
+        setDeleteArmed(false);
+      }, 5000);
+      return;
+    }
+    deleteAssignMutation.mutate();
+  };
 
   const handleOpenDiff = async (subId: number) => {
     setDiffModalOpen(true);
@@ -515,6 +547,15 @@ export default function AssignmentDetailScreen() {
                       allow_student_see_ai: !data.allow_student_see_ai,
                     })
                   }
+                  style={styles.flex1}
+                />
+                <AppButton
+                  label={deleteArmed ? "Xác nhận xóa đợt" : "Xóa đợt nộp"}
+                  variant="danger"
+                  compact
+                  loading={deleteAssignMutation.isPending}
+                  icon={<Trash2 size={14} color="#FFFFFF" />}
+                  onPress={handleDeleteAssignmentPress}
                   style={styles.flex1}
                 />
               </View>

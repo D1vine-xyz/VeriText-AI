@@ -62,7 +62,7 @@ export function Preloader({ onComplete }: PreloaderProps) {
     <div
       ref={containerRef}
       style={{ clipPath: "inset(0 0 0% 0)" }}
-      className="fixed inset-0 z-[120] flex flex-col justify-between bg-[#111111] px-6 py-8 text-[#F5F4F0] md:px-14 md:py-12"
+      className="pointer-events-none select-none fixed inset-0 z-[120] flex flex-col justify-between bg-[#111111] px-6 py-8 text-[#F5F4F0] md:px-14 md:py-12"
       aria-hidden="true"
     >
       <div className="flex items-center justify-between">

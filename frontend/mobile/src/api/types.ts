@@ -260,6 +260,11 @@ export interface VerifyCertificate {
   authorship_tier: string;
   timestamp: string;
   author_name: string;
+  class_code?: string;
+  review_status?: ReviewStatus | string;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  teacher_grade?: string;
 }
 
 export interface VerifyAuditResponse {

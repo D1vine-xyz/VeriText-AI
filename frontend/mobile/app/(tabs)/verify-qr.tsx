@@ -514,6 +514,39 @@ export default function VerifyQrScreen() {
                 label="Thời gian lưu SQL"
                 value={formatCompactDate(result.certificate.timestamp)}
               />
+              {result.certificate.class_code ? (
+                <CertRow
+                  label="Lớp học phần"
+                  value={result.certificate.class_code}
+                />
+              ) : null}
+              {result.certificate.review_status ? (
+                <CertRow
+                  label="Phê duyệt Giảng viên"
+                  value={[
+                    result.certificate.review_status === "approved"
+                      ? "Đạt yêu cầu (Đã duyệt)"
+                      : result.certificate.review_status === "revise"
+                        ? "Cần chỉnh sửa & nộp lại"
+                        : result.certificate.review_status === "interview"
+                          ? "Mời trao đổi học thuật"
+                          : result.certificate.review_status,
+                    result.certificate.teacher_grade
+                      ? `Điểm: ${result.certificate.teacher_grade}`
+                      : "",
+                    result.certificate.reviewed_by
+                      ? `GV: ${result.certificate.reviewed_by}`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" • ")}
+                  valueColor={
+                    result.certificate.review_status === "approved"
+                      ? theme.success
+                      : theme.warning
+                  }
+                />
+              ) : null}
             </View>
 
             {mode === "camera" ? (

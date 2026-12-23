@@ -279,6 +279,15 @@ export async function patchAssignmentApi(
   });
 }
 
+export async function deleteAssignmentApi(
+  assignmentId: number
+): Promise<{ success: boolean; deleted_assignment_id: number }> {
+  return apiRequest(`/api/v1/assignments/${assignmentId}`, {
+    method: "DELETE",
+    requireAuth: true,
+  });
+}
+
 export async function joinCourseByCodeApi(joinCode: string): Promise<{
   success: boolean;
   already_enrolled: boolean;
