@@ -1,5 +1,13 @@
 export type UserRole = "student" | "teacher" | "admin";
-export type StrictnessPreset = "strict" | "balanced" | "lenient";
+export type StrictnessPreset =
+  | "strict"
+  | "thesis"
+  | "academic_essay"
+  | "balanced"
+  | "journalism"
+  | "formal_doc"
+  | "literature"
+  | "lenient";
 export type RiskLevel = "high" | "moderate" | "safe";
 export type ReviewStatus = "" | "approved" | "revise" | "interview";
 export type HighlightColor = "red" | "yellow" | "green";

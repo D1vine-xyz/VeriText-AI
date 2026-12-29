@@ -15,6 +15,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AlertCircle, Inbox, RefreshCw } from "lucide-react-native";
 import { RADIUS, SPACING, useAppTheme } from "../../theme/theme";
 import type { SemanticTone } from "../../utils/formatters";
+import type { StrictnessPreset } from "../../api/types";
+import { DETECTION_PRESETS, getPresetMeta } from "../../constants/presets";
 
 export function ScreenContainer({
   children,
@@ -299,6 +301,65 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+export function PresetChipPicker({
+  value,
+  onChange,
+  showDescription = true,
+}: {
+  value: StrictnessPreset;
+  onChange: (next: StrictnessPreset) => void;
+  showDescription?: boolean;
+}) {
+  const theme = useAppTheme();
+  const activeMeta = getPresetMeta(value);
+  return (
+    <View style={styles.presetPickerWrap}>
+      <View style={styles.presetChipGrid}>
+        {DETECTION_PRESETS.map((item) => {
+          const active = item.key === activeMeta.key;
+          return (
+            <Pressable
+              key={item.key}
+              onPress={() => onChange(item.key)}
+              style={({ pressed }) => [
+                styles.presetChipBtn,
+                {
+                  backgroundColor: active ? theme.primaryBg : theme.bgSubtle,
+                  borderColor: active ? theme.primaryBg : theme.border,
+                  opacity: pressed ? 0.82 : 1,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.presetChipLabel,
+                  { color: active ? theme.primaryText : theme.text },
+                ]}
+              >
+                {item.shortLabel}
+              </Text>
+              <Text
+                style={[
+                  styles.presetChipPct,
+                  { color: active ? theme.primaryText : theme.textMuted },
+                ]}
+              >
+                {Math.round(item.threshold * 100)}%
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {showDescription ? (
+        <Text style={[styles.presetDesc, { color: theme.textMuted }]}>
+          {activeMeta.label}: {activeMeta.description}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function EmptyState({
   title,
   description,
@@ -506,6 +567,36 @@ const styles = StyleSheet.create({
   segText: {
     fontSize: 12.5,
     fontWeight: "600",
+  },
+  presetPickerWrap: {
+    gap: 8,
+  },
+  presetChipGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  presetChipBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+  },
+  presetChipLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  presetChipPct: {
+    fontSize: 11,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  presetDesc: {
+    fontSize: 11.5,
+    lineHeight: 16,
   },
   stateCard: {
     alignItems: "center",

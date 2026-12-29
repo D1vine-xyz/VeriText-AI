@@ -42,9 +42,14 @@ import {
   AppButton,
   Card,
   ErrorState,
+  PresetChipPicker,
   ScreenContainer,
-  SegmentedControl,
 } from "../../src/components/ui/Primitives";
+import {
+  getPresetMeta,
+  getPresetThreshold,
+  normalizePreset,
+} from "../../src/constants/presets";
 import { useAuthStore } from "../../src/stores/authStore";
 import { useSettingsStore } from "../../src/stores/settingsStore";
 import { RADIUS, SPACING, useAppTheme } from "../../src/theme/theme";
@@ -60,12 +65,6 @@ interface SelectedAttachment {
   webFile?: File;
   kind: "image" | "document";
 }
-
-const PRESET_THRESHOLD_MAP: Record<StrictnessPreset, number> = {
-  strict: 0.3,
-  balanced: 0.5,
-  lenient: 0.7,
-};
 
 const SAMPLE_TEXTS: { label: string; text: string }[] = [
   {
@@ -236,7 +235,7 @@ export default function ScanScreen() {
     }
     prevUserIdRef.current = nextUid;
     if (user?.default_preset && !presetSyncedRef.current) {
-      setPreset(user.default_preset);
+      setPreset(normalizePreset(user.default_preset));
       presetSyncedRef.current = true;
     }
     if (!user) {
@@ -253,7 +252,7 @@ export default function ScanScreen() {
 
   const scanMutation = useMutation({
     mutationFn: async (mode: "text" | "upload") => {
-      const threshold = PRESET_THRESHOLD_MAP[preset];
+      const threshold = getPresetThreshold(preset);
       const langParam = language === "auto" ? null : language;
 
       if (mode === "upload" && attachment) {
@@ -739,19 +738,19 @@ export default function ScanScreen() {
           </View>
         ) : null}
 
-        {/* PRESET THRESHOLD */}
+        {/* TEXT-GENRE AI CHECK PRESET */}
         <View style={styles.configBlock}>
           <Text style={[styles.configTitle, { color: theme.textSub }]}>
-            Ngưỡng đánh giá học thuật
+            Thể loại văn bản kiểm tra AI
           </Text>
-          <SegmentedControl<StrictnessPreset>
+          <PresetChipPicker
             value={preset}
-            onChange={setPreset}
-            options={[
-              { value: "strict", label: "Khóa luận 30%" },
-              { value: "balanced", label: "Tiểu luận 50%" },
-              { value: "lenient", label: "Tham khảo 70%" },
-            ]}
+            onChange={(nextPreset) => {
+              const meta = getPresetMeta(nextPreset);
+              setPreset(meta.key);
+              setFilterQuotes(meta.recommendedFilterQuotes);
+              setFilterReferences(meta.recommendedFilterReferences);
+            }}
           />
         </View>
 

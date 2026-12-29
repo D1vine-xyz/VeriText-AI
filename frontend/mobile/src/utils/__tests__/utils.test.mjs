@@ -13,6 +13,12 @@ import {
   formatCompactDate,
   countWords,
 } from "../formatters.ts";
+import {
+  DETECTION_PRESETS,
+  getPresetLabel,
+  getPresetThreshold,
+  normalizePreset,
+} from "../../constants/presets.ts";
 
 describe("qrParser", () => {
   it("extracts raw canonical audit code", () => {
@@ -128,5 +134,21 @@ describe("formatters", () => {
     assert.equal(countWords("Kiểm tra   văn bản   tiếng Việt"), 6);
     assert.equal(formatNumber(null), "0");
     assert.equal(formatNumber(1234.6), (1235).toLocaleString("vi-VN"));
+  });
+});
+
+describe("text-genre AI detection presets", () => {
+  it("exposes all 8 synchronized text-genre presets with valid thresholds and fallback", () => {
+    assert.equal(DETECTION_PRESETS.length, 8);
+    assert.equal(getPresetThreshold("strict"), 0.3);
+    assert.equal(getPresetThreshold("thesis"), 0.35);
+    assert.equal(getPresetThreshold("academic_essay"), 0.4);
+    assert.equal(getPresetThreshold("balanced"), 0.5);
+    assert.equal(getPresetThreshold("journalism"), 0.55);
+    assert.equal(getPresetThreshold("formal_doc"), 0.6);
+    assert.equal(getPresetThreshold("literature"), 0.65);
+    assert.equal(getPresetThreshold("lenient"), 0.7);
+    assert.equal(normalizePreset("unknown_genre"), "balanced");
+    assert.match(getPresetLabel("literature"), /Văn học/i);
   });
 });

@@ -38,9 +38,16 @@ import {
   EmptyState,
   ErrorState,
   LoadingBlock,
+  PresetChipPicker,
   ScreenContainer,
   StatusBadge,
 } from "../src/components/ui/Primitives";
+import type { StrictnessPreset } from "../src/api/types";
+import {
+  getPresetMeta,
+  getPresetShortLabel,
+  normalizePreset,
+} from "../src/constants/presets";
 import { isTeacherUser, useAuthStore } from "../src/stores/authStore";
 import { RADIUS, SPACING, useAppTheme } from "../src/theme/theme";
 import type { SemanticTone } from "../src/utils/formatters";
@@ -90,6 +97,9 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
   const [showCreateAssign, setShowCreateAssign] = useState(false);
   const [newAssignTitle, setNewAssignTitle] = useState("");
   const [newAssignInst, setNewAssignInst] = useState("");
+  const [newAssignPreset, setNewAssignPreset] = useState<StrictnessPreset>(
+    normalizePreset(user?.default_preset)
+  );
   const [assignFormMsg, setAssignFormMsg] = useState<string | null>(null);
   const [assignFormErr, setAssignFormErr] = useState<string | null>(null);
 
@@ -173,15 +183,19 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
   });
 
   const createAssignMutation = useMutation({
-    mutationFn: () =>
-      createAssignmentApi(activeCourseId as number, {
+    mutationFn: () => {
+      const meta = getPresetMeta(newAssignPreset);
+      return createAssignmentApi(activeCourseId as number, {
         title: newAssignTitle.trim(),
         instructions: newAssignInst.trim(),
-        threshold: 0.5,
-        strictness_preset: "balanced",
+        threshold: meta.threshold,
+        strictness_preset: meta.key,
+        filter_quotes: meta.recommendedFilterQuotes,
+        filter_references: meta.recommendedFilterReferences,
         allow_student_see_ai: true,
         allow_resubmit: true,
-      }),
+      });
+    },
     onSuccess: () => {
       setAssignFormErr(null);
       setAssignFormMsg("Đã mở đợt nộp bài mới thành công!");
@@ -653,6 +667,13 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
                   },
                 ]}
               />
+              <Text style={[styles.sectionLabel, { color: theme.textSub, fontSize: 12 }]}>
+                Thể loại văn bản kiểm tra AI
+              </Text>
+              <PresetChipPicker
+                value={newAssignPreset}
+                onChange={setNewAssignPreset}
+              />
               {assignFormErr ? (
                 <Text style={[styles.feedbackText, { color: theme.danger }]}>
                   {assignFormErr}
@@ -726,8 +747,8 @@ export function CoursesContent({ embeddedInTab = false }: { embeddedInTab?: bool
                       <ChevronRight size={17} color={theme.textMuted} />
                     </View>
                     <Text style={[styles.assignMeta, { color: theme.textSub }]}>
-                      Hạn nộp: {a.due_at || "Không giới hạn"} • Ngưỡng{" "}
-                      {Math.round(a.threshold * 100)}%
+                      Hạn nộp: {a.due_at || "Không giới hạn"} •{" "}
+                      {a.preset_label || getPresetShortLabel(a.strictness_preset)}
                     </Text>
                     <View style={styles.assignBadges}>
                       <StatusBadge

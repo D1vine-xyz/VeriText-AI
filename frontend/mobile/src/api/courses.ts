@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { apiRequest } from "./client";
+import type { StrictnessPreset } from "./types";
 
 export type SubmissionReviewStatus =
   | "submitted"
@@ -61,6 +62,7 @@ export interface CourseAssignmentSummary {
   due_at: string;
   threshold: number;
   strictness_preset: string;
+  preset_label?: string;
   allow_student_see_ai: boolean;
   allow_resubmit: boolean;
   status: "open" | "closed";
@@ -131,6 +133,7 @@ export interface AssignmentDetailResponse {
   due_at: string;
   threshold: number;
   strictness_preset: string;
+  preset_label?: string;
   allow_student_see_ai: boolean;
   allow_resubmit: boolean;
   status: "open" | "closed";
@@ -158,6 +161,7 @@ export interface OpenAssignmentOption {
   due_at: string;
   threshold: number;
   strictness_preset: string;
+  preset_label?: string;
   allow_resubmit: boolean;
   allow_student_see_ai: boolean;
   latest_version: number;
@@ -250,7 +254,9 @@ export async function createAssignmentApi(
     instructions?: string;
     due_at?: string | null;
     threshold?: number;
-    strictness_preset?: "strict" | "balanced" | "lenient";
+    strictness_preset?: StrictnessPreset;
+    filter_quotes?: boolean;
+    filter_references?: boolean;
     allow_student_see_ai?: boolean;
     allow_resubmit?: boolean;
   }
@@ -268,6 +274,8 @@ export async function patchAssignmentApi(
     status?: "open" | "closed";
     allow_student_see_ai?: boolean;
     allow_resubmit?: boolean;
+    strictness_preset?: StrictnessPreset;
+    threshold?: number;
     title?: string;
     instructions?: string;
   }

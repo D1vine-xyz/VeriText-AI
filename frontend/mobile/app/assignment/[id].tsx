@@ -56,6 +56,7 @@ import {
 import { isTeacherUser, useAuthStore } from "../../src/stores/authStore";
 import { RADIUS, SPACING, useAppTheme } from "../../src/theme/theme";
 import type { SemanticTone } from "../../src/utils/formatters";
+import { getPresetShortLabel } from "../../src/constants/presets";
 
 const STATUS_META: Record<
   SubmissionReviewStatus,
@@ -493,7 +494,7 @@ export default function AssignmentDetailScreen() {
                 tone={data.status === "open" ? "success" : "neutral"}
               />
               <StatusBadge
-                label={`Ngưỡng ${Math.round(data.threshold * 100)}%`}
+                label={data.preset_label || getPresetShortLabel(data.strictness_preset)}
                 tone="neutral"
               />
               {data.due_at ? (

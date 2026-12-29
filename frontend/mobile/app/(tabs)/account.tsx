@@ -70,6 +70,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingBlock,
+  PresetChipPicker,
   ScreenContainer,
   SectionHeader,
   SegmentedControl,
@@ -130,11 +131,10 @@ function getRoleMeta(role: UserRole | undefined): {
   return { label: "Chế độ Khách", tone: "neutral" };
 }
 
-function getPresetLabel(preset: StrictnessPreset | undefined): string {
-  if (preset === "strict") return "Chặt chẽ (30%)";
-  if (preset === "lenient") return "Linh hoạt (70%)";
-  return "Cân bằng (50%)";
-}
+import {
+  getPresetLabel,
+  normalizePreset,
+} from "../../src/constants/presets";
 
 function triggerLightHaptic() {
   if (Platform.OS === "web") return;
@@ -237,7 +237,7 @@ export default function AccountScreen() {
     setProfileSchool(user.school_name || "");
     setProfileDept(user.department_name || "");
     setProfileClass(user.class_name || "");
-    setProfilePreset(user.default_preset || "balanced");
+    setProfilePreset(normalizePreset(user.default_preset));
     setProfileError(null);
     setProfileSuccess(null);
     setEditingProfile(true);
@@ -922,16 +922,11 @@ export default function AccountScreen() {
 
               <View style={styles.fieldGroup}>
                 <Text style={[styles.smallLabel, { color: theme.textSub }]}>
-                  Chế độ ngưỡng chấm mặc định
+                  Thể loại & ngưỡng kiểm tra AI mặc định
                 </Text>
-                <SegmentedControl<StrictnessPreset>
+                <PresetChipPicker
                   value={profilePreset}
                   onChange={setProfilePreset}
-                  options={[
-                    { value: "strict", label: "Chặt (30%)" },
-                    { value: "balanced", label: "Cân bằng" },
-                    { value: "lenient", label: "Linh hoạt" },
-                  ]}
                 />
               </View>
 
