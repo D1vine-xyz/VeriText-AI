@@ -95,7 +95,7 @@ Sao chép tệp mẫu [`.env.example`](../.env.example) thành `.env` tại thư
 1. Chọn nguồn đầu vào: **Dán trực tiếp văn bản** (khuyến nghị `>= 50` từ để đặc trưng thống kê hội tụ tốt) hoặc bấm **Tải tệp lên** (hỗ trợ `.DOCX`, `.PDF` thường, `.PDF` ảnh scan, `.TXT`, ảnh `.PNG`/`.JPG`/`.WEBP`).
 2. Tùy chỉnh nhanh bộ lọc học thuật trước khi bấm **Kiểm tra nội dung AI** (`Ctrl + Enter`):
    - **Ngôn ngữ:** Để `Tự động` (hoặc ép `Tiếng Việt` / `Tiếng Anh`).
-   - **Ngưỡng chấm:** `Nghiêm ngặt (30%)` / `Cân bằng (50% — mặc định)` / `Dễ tính (70%)`.
+   - **Thể loại văn bản kiểm tra AI (8 cấu hình đồng bộ qua `GET /api/v1/presets`):** `Nghiên cứu khoa học (30%)` · `Khóa luận / Luận văn (35%)` · `Bài luận / Essay (40%)` · `Tiểu luận / Tổng quát (50% — mặc định)` · `Báo chí / Truyền thông (55%)` · `Hành chính / Pháp luật / Kỹ thuật (60%)` · `Bài văn / Văn học / Sáng tác (65%)` · `Blog / Tham khảo (70%)` (kèm thanh trượt tùy chỉnh và tự gợi ý bộ lọc phù hợp từng thể loại).
    - **Lọc trích dẫn (`filter_quotes`) & Lọc Tài liệu tham khảo (`filter_references`):** Nên bật khi kiểm tra tiểu luận/khóa luận để tránh chấm nhầm danh mục tham khảo.
 3. Đọc kết quả phân tích trực quan:
    - **Cảnh báo Anti-Bypass (nếu có):** Thanh cảnh báo đỏ báo chính xác số ký tự tàng hình Zero-Width / chữ Cyrillic đồng hình đã bị bóc trần và tự động khôi phục trước khi chấm.
@@ -179,8 +179,8 @@ Nhấp đúp **`start_mobile.bat`** tại thư mục gốc `c:\DoAn\`:
 
 | Mục đích | Lệnh chạy chuẩn trên PowerShell (từ `c:\DoAn`) | Kết quả chuẩn |
 | --- | --- | --- |
-| Chạy 40 test hệ thống (Classroom Drive, API, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v` | `40/40 PASS` |
-| Kiểm tra TypeScript & Unit Test của Mobile App | `Set-Location c:\DoAn\frontend\mobile ; npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs` | `0` lỗi TS, `13/13 PASS` |
+| Chạy 46 test hệ thống (Classroom Drive, API, 8 thể loại AI, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v` | `46/46 PASS` |
+| Kiểm tra TypeScript & Unit Test của Mobile App | `Set-Location c:\DoAn\frontend\mobile ; npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs` | `0` lỗi TS, `14/14 PASS` |
 | Kiểm tra VRAM FP16 & độ trễ 8 mô hình trên RTX 3050 | `.\venv\Scripts\python.exe backend\verify_v4_runtime.py --models_dir backend\output --report backend\output\v4_candidate\recheck_vram.json` | Đỉnh `<= 2,50 GB` (thực đo `1,80 GB`) |
 | Tái kiểm định trọn bộ 11 cổng trên 10.602 đầu vào *(chỉ chạy khi GPU rảnh)* | `.\venv\Scripts\python.exe backend\evaluate_full_unseen_gate.py --mode v4_candidate --models_dir backend\output --holdout_dir backend\data\unseen_holdout --device cuda --batch_size 2 --longformer_batch_size 2 --output_json backend\output\v4_candidate\recheck.json --error_csv backend\output\v4_candidate\recheck_errors.csv` | `11/11 PASS` (~15 phút) |
 

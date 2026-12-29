@@ -113,7 +113,7 @@ erDiagram
         NVARCHAR academic_code "MSSV/MSGV (60)"
         NVARCHAR class_name "NULL (120)"
         NVARCHAR managed_classes "JSON lớp quản lý (MAX)"
-        NVARCHAR default_preset "strict|balanced|lenient"
+        NVARCHAR default_preset "8 thể loại AI (strict..lenient)"
         NVARCHAR preferences "JSON cấu hình cá nhân"
         DATETIME2 created_at "DEFAULT GETDATE()"
     }
@@ -207,7 +207,7 @@ erDiagram
         NVARCHAR instructions "NVARCHAR(MAX)"
         DATETIME2 due_at "DATETIME2 NULL"
         FLOAT threshold "DEFAULT 0.5"
-        NVARCHAR strictness_preset "strict|balanced|lenient"
+        NVARCHAR strictness_preset "8 thể loại AI (strict..lenient)"
         BIT filter_quotes "DEFAULT 0"
         BIT filter_references "DEFAULT 1"
         BIT allow_student_see_ai "DEFAULT 1"

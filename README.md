@@ -138,7 +138,7 @@ pip install -r backend/requirements.txt
 - **Trang Giới thiệu (Showcase Editorial Minimal):** `http://localhost:8000/`
 - **Trạm Làm Việc (Web Workspace Dashboard SPA):** `http://localhost:8000/workspace`
 - **Tài liệu Swagger UI:** `http://localhost:8000/docs`
-- PyTorch dùng FP16 khi có CUDA và chuyển sang CPU khi thiếu GPU. API giữ ngưỡng mặc định 0,5. Điểm EN được ánh xạ đơn điệu để ngưỡng gốc 0,66 tương ứng với 0,5. VI dùng trực tiếp ngưỡng 0,5.
+- PyTorch dùng FP16 khi có CUDA và chuyển sang CPU khi thiếu GPU. API giữ ngưỡng mặc định 0,5 và cung cấp danh mục **8 thể loại văn bản kiểm tra AI** (`GET /api/v1/presets`: Nghiên cứu khoa học 30%, Khóa luận 35%, Bài luận 40%, Tiểu luận 50%, Báo chí 55%, Pháp luật/Kỹ thuật 60%, Bài văn/Văn học 65%, Blog/Tham khảo 70%) đồng bộ xuyên suốt Web, Mobile và Chrome Extension. Điểm EN được ánh xạ đơn điệu để ngưỡng gốc 0,66 tương ứng với 0,5. VI dùng trực tiếp ngưỡng 0,5.
 - **Tài khoản Demo tích hợp sẵn (kèm lớp mẫu `23DTHD5` · Mã mời `VT-23D5`):**
   - **Giảng viên:** `giangvien@veritext.ai` / `123456` *(Toàn quyền: tạo lớp/đợt nộp, nhập `.ZIP` thẳng vào đợt nộp hoặc chấm nhanh `.ZIP`, trùng lặp chéo ≥ 75%, phê duyệt đồng bộ 2 chiều PDF QR, xuất Excel 4 sheet & `.ZIP` tệp gốc)*
   - **Sinh viên:** `sinhvien@veritext.ai` / `123456` *(Tự kiểm tra → nộp thẳng vào đợt bài tập, nộp lại `v1→v2`, so sánh phiên bản, nhận thông báo lời phê GV, cô lập lịch sử cá nhân & khóa chống xóa bài nộp theo RBAC)*
@@ -151,16 +151,16 @@ pip install -r backend/requirements.txt
 ```
 - Mở song song cùng `start_server.bat`: Web trên máy tính truy cập `http://localhost:8000`, điện thoại Android/iOS (Expo Go) kết nối qua USB (`http://localhost:8000`) hoặc IP Wi-Fi LAN hiển thị trên console server — **đồng bộ 100% tài khoản, lịch sử, lời phê Giảng viên và mã QR với Web qua SQL Server**.
 
-### 4. Chạy Bộ Kiểm Thử Tự Động (43 Backend + 68 Model + 13 Mobile Unit Tests)
+### 4. Chạy Bộ Kiểm Thử Tự Động (46 Backend + 68 Model + 14 Mobile Unit Tests)
 ```powershell
-# Backend hệ thống (43/43 tests: Classroom Drive, Forensics, Batch, E2E API, RBAC & Bảo mật ẩn AI/OTP)
+# Backend hệ thống (46/46 tests: Classroom Drive, Forensics, Batch, E2E API, 8 Thể loại AI, RBAC & Bảo mật ẩn AI/OTP)
 Set-Location c:\DoAn\backend
 ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v
 
 # Kiểm thử lõi mô hình Hybrid v4 (68/68 tests — 12 file kiểm thử mô hình độc lập)
 ..\venv\Scripts\python.exe -m unittest test_full_unseen_gate.py test_gen_local_vi_gemma3.py test_merge_vi_v43_dataset.py test_train_vi_features.py test_train_vi_grouping.py test_train_vi_safety.py test_train_vi_thresholds.py test_train_vi_v4.py test_vi_blend.py test_vi_distribution.py test_vi_lexical.py test_vi_lexical_meta.py -v
 
-# Mobile App (TypeScript Strict + 13/13 Node native unit tests)
+# Mobile App (TypeScript Strict + 14/14 Node native unit tests)
 Set-Location c:\DoAn\frontend\mobile
 npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs
 ```

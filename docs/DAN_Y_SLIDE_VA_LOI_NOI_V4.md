@@ -73,11 +73,11 @@
   3. Kết quả đo `nvidia-smi` mỗi `100ms` cho đỉnh toàn GPU chỉ `1,80 GB` (dưới trần `2,50 GB`), thời gian chấm thực tế từ `0,50` đến `1,84` giây kể cả bài dài `1.288` từ.
 
 ### Slide 10 — Trình Diễn Thực Tế: Kịch Bản Demo 5 Phút (30 giây — Slide đệm chuyển sang Demo)
-- **Điểm nhấn thị giác:** 3 thẻ mốc thời gian `0:45–2:00`, `2:00–3:15`, `3:15–5:00` với đúng các con số mẫu đã kiểm chứng.
+- **Điểm nhấn thị giác:** 3 thẻ mốc thời gian `0:40–1:45`, `1:45–2:45`, `2:45–5:00` với đúng các con số mẫu đã kiểm chứng.
 - **3 ý nói miệng:**
   1. Sau đây em xin chuyển sang màn hình máy thật để trình diễn trực tiếp 3 luồng nghiệp vụ trong 5 phút.
-  2. Đầu tiên là quét song ngữ bài Người thật vs Unseen LLM và bóc trần bài gài `17` ký tự tàng hình + quét ảnh qua EasyOCR.
-  3. Cuối cùng là đăng nhập tài khoản Giảng viên mở lớp `23DTHD5` (`VT-23D5`), nhập lô `.ZIP` `7` sinh viên vào đợt nộp, phát hiện cặp sao chép chéo `86,0%`, phê duyệt đồng bộ 2 chiều, xuất Excel 4 sheet và kiểm chứng biên bản PDF QR HMAC-SHA256.
+  2. Đầu tiên là trình diễn **8 thể loại kiểm tra AI** (Nghiên cứu khoa học 30% vs Bài văn/Văn học 65%), quét Unseen LLM và bóc trần bài gài `17` ký tự tàng hình + quét ảnh qua EasyOCR.
+  3. Cuối cùng là luồng khép kín Classroom Drive lớp `23DTHD5` (`VT-23D5`): sinh viên nộp thẳng `v1→v2`, giảng viên nhập lô `.ZIP` `7` sinh viên, phát hiện cặp sao chép chéo `86,0%`, phê duyệt đồng bộ 2 chiều, xuất Excel 4 sheet và kiểm chứng biên bản PDF QR HMAC-SHA256.
 
 ### Slide 11 — Đánh Giá Khách Quan, Hạn Chế & Hướng Phát Triển (45 giây)
 - **Điểm nhấn thị giác:** 3 cột cân đối: *Ưu điểm* / *Hạn chế trung thực* / *Hướng phát triển*.
@@ -87,7 +87,7 @@
   3. Hướng phát triển sắp tới là bổ sung tập Unseen hoàn toàn mới từ các LLM thương mại đời mới, mở rộng bài toán văn bản pha trộn Người+AI và đóng gói Docker kết hợp hàng đợi Redis/Celery.
 
 ### Slide 12 — Tổng Kết & Cảm Ơn Hội Đồng (25 giây)
-- **Điểm nhấn thị giác:** 4 thẻ số ấn tượng (`11/11` cổng Unseen, `98,04%` VI / `95,67%` EN, `1,80 GB` VRAM, `43/43` Backend · `68/68` Model · `13/13` Mobile PASS).
+- **Điểm nhấn thị giác:** 4 thẻ số ấn tượng (`11/11` cổng Unseen, `98,04%` VI / `95,67%` EN, `1,80 GB` VRAM, `46/46` Backend · `68/68` Model · `14/14` Mobile PASS).
 - **3 ý nói miệng:**
   1. Tóm lại, VeriText AI v4 đã giải quyết trọn vẹn bài toán phát hiện văn bản AI song ngữ bền vững với `11/11` cổng đạt chuẩn, `1,80 GB` VRAM và `100%` bài kiểm thử tự động vượt qua.
   2. Em xin chân thành cảm ơn Giảng viên hướng dẫn và Quý Thầy Cô trong Hội đồng đã lắng nghe phần trình bày.
