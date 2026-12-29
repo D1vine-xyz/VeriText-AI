@@ -150,16 +150,16 @@ export const CONTENT: Record<Lang, ContentDict> = {
     },
     cases: {
       index: "02 / TÌNH HUỐNG THỰC TẾ",
-      title: "Thiết kế cho quy trình chấm bài & bảo vệ đồ án.",
-      desc: "Bốn phân hệ học thuật thực chiến vận hành trên CUDA GPU nội bộ và đồng bộ bền vững với SQL Server 2022.",
+      title: "Thẩm định AI theo 8 thể loại văn bản & Classroom Drive.",
+      desc: "Bốn phân hệ kiểm định nguồn gốc văn bản thực chiến (Nghiên cứu khoa học 30% đến Bài văn/Văn học 65%), vận hành CUDA FP16 nội bộ và đồng bộ SQL Server 2022.",
       items: [
         {
           num: "01",
           tag: "LỚP HỌC & KHO NỘP BÀI TRỰC TUYẾN",
-          title: "Nộp bài đa phiên bản v1→v2, nhập lô .ZIP, bắt trùng lặp chéo & xuất Excel 4 sheet.",
+          title: "Nộp bài đa phiên bản v1→v2, chọn 8 thể loại AI, nhập .ZIP & xuất Excel 4 sheet.",
           summary:
-            "Tạo lớp sinh mã mời (VT-23D5), sinh viên tự kiểm tra rồi nộp thẳng nhiều phiên bản, giảng viên nhập .ZIP (tối đa 100 bài), đối chiếu v1→v2, quét trùng lặp chéo TF-IDF Cosine (≥ 75%) và xuất bảng điểm Excel 4 sheet + ZIP tệp gốc.",
-          meta: ["CLASSROOM DRIVE · .ZIP", "CROSS-STUDENT ≥ 75%", "EXCEL 4 SHEET · 8 BẢNG SQL"],
+            "Tạo lớp sinh mã mời (VT-23D5), cấu hình 8 thể loại văn bản kiểm tra AI (30%–70%), sinh viên tự kiểm tra rồi nộp thẳng bản v1→v2, giảng viên nhập .ZIP (tối đa 100 bài), quét trùng lặp chéo ≥ 75% và xuất Excel 4 sheet + ZIP tệp gốc.",
+          meta: ["8 THỂ LOẠI AI · 30%–70%", "CLASSROOM DRIVE · .ZIP", "EXCEL 4 SHEET · 8 BẢNG SQL"],
         },
         {
           num: "02",
@@ -218,7 +218,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Cổng Unseen LLM Đạt Chuẩn",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 43/43 Hệ thống, 68/68 Mô hình & 13/13 Mobile PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 46/46 Hệ thống, 68/68 Mô hình & 14/14 Mobile PASS",
         },
       ],
       ctaTitle: "Sẵn sàng kiểm tra văn bản thật?",
@@ -304,16 +304,16 @@ export const CONTENT: Record<Lang, ContentDict> = {
     },
     cases: {
       index: "02 / REAL-WORLD WORKFLOWS",
-      title: "Engineered for classroom grading and thesis defense.",
-      desc: "Four role-personalized academic workflows running on local CUDA GPU with SQL Server 2022 persistence.",
+      title: "8 text-genre AI checks & closed-loop Classroom Drive.",
+      desc: "Four real-world AI authorship workflows (from 30% Scientific Research to 65% Literature) running on local CUDA FP16 with SQL Server 2022 persistence.",
       items: [
         {
           num: "01",
           tag: "CLASSROOM DRIVE & BATCH .ZIP",
-          title: "Versioned v1→v2 submissions, .ZIP import, cross-similarity & 4-sheet Excel.",
+          title: "Versioned v1→v2 submissions, 8 AI text genres, .ZIP import & 4-sheet Excel.",
           summary:
-            "Create courses with join codes, submit directly from self-check, import Moodle/email .ZIP archives (up to 100 files), detect ≥ 75% TF-IDF Cosine overlap, and export 4-sheet Excel + original-files ZIP.",
-          meta: ["CLASSROOM DRIVE · .ZIP", "CROSS-STUDENT ≥ 75%", "4-SHEET EXCEL · 8 SQL TABLES"],
+            "Create courses with join codes, configure 8 genre-specific AI thresholds (30%–70%), submit directly from self-check, import Moodle/email .ZIP archives (up to 100 files), detect ≥ 75% overlap, and export 4-sheet Excel + original-files ZIP.",
+          meta: ["8 AI GENRES · 30%–70%", "CLASSROOM DRIVE · .ZIP", "4-SHEET EXCEL · 8 SQL TABLES"],
         },
         {
           num: "02",
@@ -372,7 +372,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Unseen LLM Gates Passed",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 43/43 System, 68/68 Model & 13/13 Mobile PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 46/46 System, 68/68 Model & 14/14 Mobile PASS",
         },
       ],
       ctaTitle: "Ready to inspect real documents?",

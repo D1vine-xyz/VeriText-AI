@@ -3,6 +3,7 @@
    ============================================================================== */
 
 :root {
+  color-scheme: light;
   /* Light Mode Palette — Clean Academic Paper (Zero Vibecode Gradients) */
   --bg-body: #F7F7F5;
   --bg-gradient: none;
@@ -50,6 +51,8 @@
    DARK MODE PALETTE — CALM GRAPHITE (NO NEON / NO AURORA GLOW)
    ============================================================================== */
 [data-theme="dark"] {
+  color-scheme: dark;
+  scrollbar-color: #3B4252 #111317;
   --bg-body: #111317;
   --bg-gradient: none;
   --bg-card: #181B21;
@@ -1769,6 +1772,18 @@ textarea.main-textarea::placeholder {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
+  color: var(--text-sub);
+}
+
+[data-theme="dark"] select,
+[data-theme="dark"] select option {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .preset-genre-hint {
+  background-color: var(--bg-secondary);
+  border-top-color: var(--border-light);
   color: var(--text-sub);
 }
 
