@@ -35,7 +35,7 @@ JWT_ACCESS_TOKEN_EXPIRE_DAYS = 7  # Token có hiệu lực 7 ngày
 
 def get_google_client_id() -> str:
     """Đọc GOOGLE_CLIENT_ID từ biến môi trường / file .env (bỏ qua giá trị placeholder)."""
-    cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip().strip('"').strip("'")
     if not cid or "your_google_client_id" in cid.lower():
         return ""
     return cid
@@ -61,6 +61,7 @@ def verify_google_id_token(credential: str) -> Dict[str, Any]:
             credential,
             google_requests.Request(),
             client_id,
+            clock_skew_in_seconds=10,
         )
     except Exception as e:
         raise ValueError(f"Google ID Token không hợp lệ hoặc đã hết hạn: {str(e)}")

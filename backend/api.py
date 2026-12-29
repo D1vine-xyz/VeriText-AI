@@ -431,6 +431,40 @@ def login_with_google(req: GoogleAuthRequest):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi xác thực Google: {str(e)}")
 
 
+@app.post("/api/v1/auth/google/link", tags=["Authentication"])
+def link_my_google_account(
+    req: GoogleAuthRequest,
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Liên kết tài khoản Google vào tài khoản VeriText đang đăng nhập (hỗ trợ đăng nhập song song Email + Google)."""
+    try:
+        google_info = auth.verify_google_id_token(req.credential)
+        updated = db.link_google_account(
+            user_id=current_user["id"],
+            google_id=google_info["google_id"],
+            avatar_url=google_info["avatar_url"],
+        )
+        return _build_auth_response(updated, "Liên kết tài khoản Google thành công!")
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi liên kết Google: {str(e)}")
+
+
+@app.delete("/api/v1/auth/google/link", tags=["Authentication"])
+def unlink_my_google_account(
+    current_user: Dict[str, Any] = Depends(auth.get_current_user),
+):
+    """Hủy liên kết tài khoản Google khỏi tài khoản hiện tại (bắt buộc đã đặt mật khẩu)."""
+    try:
+        updated = db.unlink_google_account(user_id=current_user["id"])
+        return _build_auth_response(updated, "Đã hủy liên kết tài khoản Google.")
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Lỗi hủy liên kết Google: {str(e)}")
+
+
 @app.get("/api/v1/auth/me", tags=["Authentication"])
 def get_my_profile(current_user: Dict[str, Any] = Depends(auth.get_current_user)):
     """Lấy thông tin tài khoản đang đăng nhập từ JWT Token."""

@@ -791,22 +791,23 @@ def upsert_google_user(
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, is_active, avatar_url
+            SELECT id, is_active, avatar_url, auth_provider
             FROM users
             WHERE google_id = ? OR email = ?;
         """, (google_id, email_clean))
         row = cursor.fetchone()
 
         if row:
-            uid, is_active, u_avatar = row
+            uid, is_active, u_avatar, u_provider = row
             if not is_active:
                 raise ValueError("Tài khoản này đã bị vô hiệu hóa.")
             new_avatar = u_avatar or avatar_url or ""
+            next_provider = "hybrid" if (u_provider or "local") == "local" else (u_provider or "google")
             cursor.execute("""
                 UPDATE users
-                SET google_id = ?, avatar_url = ?, last_login = GETDATE()
+                SET google_id = ?, avatar_url = ?, auth_provider = ?, last_login = GETDATE()
                 WHERE id = ?;
-            """, (google_id, new_avatar, uid))
+            """, (google_id, new_avatar, next_provider, uid))
             conn.commit()
             return get_user_by_id(uid)
 
@@ -821,6 +822,62 @@ def upsert_google_user(
         google_id=google_id,
         avatar_url=avatar_url,
     )
+
+
+def link_google_account(
+    user_id: int,
+    google_id: str,
+    avatar_url: str = "",
+) -> Dict[str, Any]:
+    """Liên kết tài khoản Google (google_id) vào tài khoản VeriText đang đăng nhập."""
+    gid = str(google_id or "").strip()
+    if not gid:
+        raise ValueError("Thiếu định danh Google (sub) hợp lệ.")
+
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM users WHERE google_id = ? AND id <> ?;", (gid, int(user_id)))
+        if cursor.fetchone():
+            raise ValueError("Tài khoản Google này đã được liên kết với một tài khoản VeriText khác.")
+
+        cursor.execute("SELECT auth_provider, avatar_url FROM users WHERE id = ?;", (int(user_id),))
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Không tìm thấy tài khoản người dùng.")
+        provider, cur_avatar = row
+        next_provider = "hybrid" if (provider or "local") == "local" else (provider or "hybrid")
+        next_avatar = cur_avatar or avatar_url or ""
+
+        cursor.execute(
+            "UPDATE users SET google_id = ?, auth_provider = ?, avatar_url = ? WHERE id = ?;",
+            (gid, next_provider, next_avatar, int(user_id)),
+        )
+        conn.commit()
+
+    return get_user_by_id(int(user_id))
+
+
+def unlink_google_account(user_id: int) -> Dict[str, Any]:
+    """Hủy liên kết tài khoản Google khỏi tài khoản hiện tại (chỉ cho phép khi đã có mật khẩu đăng nhập)."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT auth_provider, google_id FROM users WHERE id = ?;", (int(user_id),))
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Không tìm thấy tài khoản người dùng.")
+        provider, gid = row
+        if not gid:
+            raise ValueError("Tài khoản này chưa liên kết với Google.")
+        if (provider or "local") == "google":
+            raise ValueError("Vui lòng đặt mật khẩu đăng nhập ở mục Đổi Mật Khẩu trước khi hủy liên kết Google.")
+
+        cursor.execute(
+            "UPDATE users SET google_id = NULL, auth_provider = 'local' WHERE id = ?;",
+            (int(user_id),),
+        )
+        conn.commit()
+
+    return get_user_by_id(int(user_id))
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:

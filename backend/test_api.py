@@ -1321,6 +1321,127 @@ class TestDetectionAPI(unittest.TestCase):
                 headers=t_headers,
             )
 
+    def test_24_google_oauth_register_auto_link_and_manual_link_unlink(self):
+        """Kiểm tra trọn luồng Google OAuth 2.0: Đăng ký vai trò mới, tự liên kết email có sẵn, liên kết/hủy liên kết thủ công và chặn trùng google_id."""
+        import uuid
+        from unittest.mock import patch
+        import database as db
+        uid_tag = uuid.uuid4().hex[:8]
+        pure_g_email = f"pure_google_{uid_tag}@gmail.com"
+        local_email = f"local_link_{uid_tag}@veritext.test"
+        manual_email = f"manual_link_{uid_tag}@veritext.test"
+        cleanup_emails = [pure_g_email, local_email, manual_email]
+
+        try:
+            # 1. Đăng ký tài khoản Google mới hoàn toàn với vai trò Giảng viên
+            with patch("auth.verify_google_id_token", return_value={
+                "google_id": f"sub-pure-{uid_tag}",
+                "email": pure_g_email,
+                "full_name": "GV Google Mới",
+                "avatar_url": "https://lh3.googleusercontent.com/a/gv-new",
+            }):
+                r1 = self.client.post("/api/v1/auth/google", json={
+                    "credential": "mock.google.jwt.token.1",
+                    "role": "teacher",
+                })
+                self.assertEqual(r1.status_code, 200, r1.text)
+                u1 = r1.json()["user"]
+                t1_headers = {"Authorization": f"Bearer {r1.json()['access_token']}"}
+                self.assertEqual(u1["role"], "teacher")
+                self.assertEqual(u1["auth_provider"], "google")
+                self.assertTrue(u1["is_google_linked"])
+
+            # Pure Google chưa đặt mật khẩu -> chặn hủy liên kết (400) để tránh tự khóa tài khoản
+            unlk_block = self.client.delete("/api/v1/auth/google/link", headers=t1_headers)
+            self.assertEqual(unlk_block.status_code, 400)
+
+            # 2. Tài khoản Email/Mật khẩu có sẵn -> đăng nhập Google cùng email tự nâng cấp lên 'hybrid' và giữ đăng nhập mật khẩu
+            reg_local = self.client.post("/api/v1/auth/register", json={
+                "email": local_email,
+                "password": "LocalPassword123!",
+                "confirm_password": "LocalPassword123!",
+                "full_name": "SV Local AutoLink",
+                "role": "student",
+            })
+            self.assertEqual(reg_local.status_code, 200, reg_local.text)
+            with patch("auth.verify_google_id_token", return_value={
+                "google_id": f"sub-auto-{uid_tag}",
+                "email": local_email,
+                "full_name": "SV Local AutoLink",
+                "avatar_url": "https://lh3.googleusercontent.com/a/sv-auto",
+            }):
+                r2 = self.client.post("/api/v1/auth/google", json={
+                    "credential": "mock.google.jwt.token.2",
+                    "role": "teacher",  # Giữ nguyên vai trò student cũ, chống leo thang quyền!
+                })
+                self.assertEqual(r2.status_code, 200, r2.text)
+                u2 = r2.json()["user"]
+                self.assertEqual(u2["role"], "student")
+                self.assertEqual(u2["auth_provider"], "hybrid")
+                self.assertTrue(u2["is_google_linked"])
+
+            # Vẫn đăng nhập được bằng mật khẩu cũ
+            pwd_ok = self.client.post("/api/v1/auth/login", json={
+                "email": local_email,
+                "password": "LocalPassword123!",
+            })
+            self.assertEqual(pwd_ok.status_code, 200)
+
+            # 3. Tài khoản cục bộ liên kết thủ công bằng POST /api/v1/auth/google/link (kể cả khác email Google)
+            reg_man = self.client.post("/api/v1/auth/register", json={
+                "email": manual_email,
+                "password": "ManualPassword123!",
+                "confirm_password": "ManualPassword123!",
+                "full_name": "SV Manual Link",
+                "role": "student",
+            })
+            self.assertEqual(reg_man.status_code, 200, reg_man.text)
+            man_headers = {"Authorization": f"Bearer {reg_man.json()['access_token']}"}
+
+            # Chặn liên kết trùng google_id đang thuộc tài khoản khác (400)
+            with patch("auth.verify_google_id_token", return_value={
+                "google_id": f"sub-pure-{uid_tag}",
+                "email": pure_g_email,
+                "full_name": "GV Google Mới",
+                "avatar_url": "",
+            }):
+                dup_res = self.client.post(
+                    "/api/v1/auth/google/link",
+                    json={"credential": "mock.google.jwt.dup"},
+                    headers=man_headers,
+                )
+                self.assertEqual(dup_res.status_code, 400)
+
+            # Liên kết google_id mới hợp lệ -> hybrid + is_google_linked=True
+            with patch("auth.verify_google_id_token", return_value={
+                "google_id": f"sub-manual-{uid_tag}",
+                "email": f"personal_gmail_{uid_tag}@gmail.com",
+                "full_name": "Personal Gmail",
+                "avatar_url": "https://lh3.googleusercontent.com/a/manual",
+            }):
+                lnk_res = self.client.post(
+                    "/api/v1/auth/google/link",
+                    json={"credential": "mock.google.jwt.manual"},
+                    headers=man_headers,
+                )
+                self.assertEqual(lnk_res.status_code, 200, lnk_res.text)
+                u3 = lnk_res.json()["user"]
+                self.assertTrue(u3["is_google_linked"])
+                self.assertEqual(u3["auth_provider"], "hybrid")
+
+            # Hủy liên kết Google hợp lệ vì tài khoản đã có mật khẩu -> trở về local
+            unlk_ok = self.client.delete("/api/v1/auth/google/link", headers=man_headers)
+            self.assertEqual(unlk_ok.status_code, 200, unlk_ok.text)
+            u3_after = unlk_ok.json()["user"]
+            self.assertFalse(u3_after["is_google_linked"])
+            self.assertEqual(u3_after["auth_provider"], "local")
+        finally:
+            with db.get_connection() as conn:
+                cur = conn.cursor()
+                for em in cleanup_emails:
+                    cur.execute("DELETE FROM users WHERE email = ?;", (em,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

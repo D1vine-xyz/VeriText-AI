@@ -2397,63 +2397,179 @@ function initAuth() {
   initProfileModal();
 }
 
-async function initGoogleSignIn() {
-  const gisContainer = document.getElementById("google-gis-button");
-  const fallbackBtn = document.getElementById("btn-google-fallback");
-  const setupHint = document.getElementById("google-setup-hint");
+let _googleClientId = "";
+let _googleInitialized = false;
+let _googleActionMode = "auth"; // "auth" (Đăng nhập / Đăng ký) hoặc "link" (Liên kết trong Hồ sơ)
 
-  if (fallbackBtn && setupHint) {
-    fallbackBtn.addEventListener("click", () => {
-      setupHint.classList.toggle("hidden");
+function renderAllGoogleButtons() {
+  const slots = [
+    {
+      gisId: "google-gis-button",
+      fallbackId: "btn-google-fallback",
+      hintId: "google-setup-hint",
+      text: "continue_with",
+      mode: "auth",
+      skip: false,
+    },
+    {
+      gisId: "google-gis-button-register",
+      fallbackId: "btn-google-fallback-register",
+      hintId: "google-setup-hint-register",
+      text: "signup_with",
+      mode: "auth",
+      skip: false,
+    },
+    {
+      gisId: "google-gis-button-link",
+      fallbackId: "btn-google-fallback-link",
+      hintId: "google-setup-hint-link",
+      text: "continue_with",
+      mode: "link",
+      skip: Boolean(currentUser && (currentUser.is_google_linked || currentUser.auth_provider === "google")),
+    },
+  ];
+
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const gisReady = Boolean(_googleClientId && window.google && window.google.accounts && window.google.accounts.id);
+
+  if (gisReady && !_googleInitialized) {
+    window.google.accounts.id.initialize({
+      client_id: _googleClientId,
+      callback: handleGoogleCredentialResponse,
     });
+    _googleInitialized = true;
   }
+
+  slots.forEach((slot) => {
+    const gisEl = document.getElementById(slot.gisId);
+    const fbEl = document.getElementById(slot.fallbackId);
+    const hintEl = document.getElementById(slot.hintId);
+    if (!gisEl) return;
+
+    if (slot.skip) {
+      gisEl.classList.add("hidden");
+      if (fbEl) fbEl.classList.add("hidden");
+      if (hintEl) hintEl.classList.add("hidden");
+      return;
+    }
+
+    if (gisReady) {
+      gisEl.innerHTML = "";
+      const hostWidth = gisEl.parentElement?.clientWidth || gisEl.clientWidth || 340;
+      const btnWidth = Math.min(360, Math.max(240, hostWidth - 8));
+      window.google.accounts.id.renderButton(gisEl, {
+        theme: isDark ? "filled_black" : "outline",
+        size: "large",
+        width: btnWidth,
+        text: slot.text,
+        locale: "vi",
+      });
+      gisEl.classList.remove("hidden");
+      if (fbEl) fbEl.classList.add("hidden");
+      if (hintEl) hintEl.classList.add("hidden");
+    } else {
+      gisEl.classList.add("hidden");
+      if (fbEl) fbEl.classList.remove("hidden");
+    }
+  });
+  return gisReady;
+}
+
+async function initGoogleSignIn() {
+  [
+    ["btn-google-fallback", "google-setup-hint"],
+    ["btn-google-fallback-register", "google-setup-hint-register"],
+    ["btn-google-fallback-link", "google-setup-hint-link"],
+  ].forEach(([btnId, hintId]) => {
+    const btn = document.getElementById(btnId);
+    const hint = document.getElementById(hintId);
+    if (btn && hint) {
+      btn.addEventListener("click", () => hint.classList.toggle("hidden"));
+    }
+  });
+
+  // Đánh dấu chế độ callback theo khung người dùng đang thao tác (Auth vs Liên kết Hồ sơ)
+  document.getElementById("google-signin-container")?.addEventListener("pointerdown", () => {
+    _googleActionMode = "auth";
+  });
+  document.getElementById("google-register-container")?.addEventListener("pointerdown", () => {
+    _googleActionMode = "auth";
+  });
+  document.getElementById("profile-google-link-box")?.addEventListener("pointerdown", () => {
+    _googleActionMode = "link";
+  });
 
   try {
     const res = await fetch(`${API_BASE}/api/v1/auth/config`);
     if (!res.ok) return;
     const cfg = await res.json();
     if (!cfg.google_enabled || !cfg.google_client_id) return;
+    _googleClientId = cfg.google_client_id;
 
-    const mountGoogleButton = () => {
-      if (!window.google || !window.google.accounts || !window.google.accounts.id) return false;
-      window.google.accounts.id.initialize({
-        client_id: cfg.google_client_id,
-        callback: handleGoogleCredentialResponse,
-      });
-      if (gisContainer) {
-        gisContainer.innerHTML = "";
-        const btnWidth = Math.min(340, Math.max(240, (gisContainer.clientWidth || 340) - 8));
-        window.google.accounts.id.renderButton(gisContainer, {
-          theme: document.documentElement.getAttribute("data-theme") === "dark" ? "filled_black" : "outline",
-          size: "large",
-          width: btnWidth,
-          text: "continue_with",
-          locale: "vi",
-        });
-        gisContainer.classList.remove("hidden");
-      }
-      if (fallbackBtn) fallbackBtn.classList.add("hidden");
-      if (setupHint) setupHint.classList.add("hidden");
-      return true;
-    };
-
-    if (!mountGoogleButton()) {
+    if (!renderAllGoogleButtons()) {
       let tries = 0;
       const poll = setInterval(() => {
         tries += 1;
-        if (mountGoogleButton() || tries >= 20) clearInterval(poll);
+        if (renderAllGoogleButtons() || tries >= 25) clearInterval(poll);
       }, 300);
     }
   } catch (e) {}
 }
 
 async function handleGoogleCredentialResponse(response) {
+  const profModalEl = document.getElementById("profile-modal");
+  const isLinkFlow = _googleActionMode === "link" || Boolean(profModalEl && !profModalEl.classList.contains("hidden") && currentUser);
+
   if (!response || !response.credential) {
-    showAuthAlert("Không nhận được mã xác thực từ Google.");
+    if (isLinkFlow) {
+      showToast("Không nhận được mã xác thực từ Google.", "error");
+    } else {
+      showAuthAlert("Không nhận được mã xác thực từ Google.");
+    }
     return;
   }
+
+  if (isLinkFlow && currentUser) {
+    const profAlert = document.getElementById("profile-alert");
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/google/link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ credential: response.credential }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Không thể liên kết tài khoản Google.");
+
+      localStorage.setItem("veritext_token", data.access_token);
+      localStorage.setItem("veritext_user", JSON.stringify(data.user));
+      currentUser = data.user;
+      updateAuthUI(currentUser);
+      if (profAlert) {
+        profAlert.textContent = data.message || "Liên kết tài khoản Google thành công!";
+        profAlert.className = "auth-alert auth-alert-success";
+        profAlert.classList.remove("hidden");
+      }
+      if (typeof window._refreshProfileGoogleLinkUI === "function") {
+        window._refreshProfileGoogleLinkUI();
+      }
+      showToast("Đã liên kết tài khoản Google thành công!", "success", 3200);
+    } catch (err) {
+      if (profAlert) {
+        profAlert.textContent = err.message || "Lỗi liên kết tài khoản Google.";
+        profAlert.className = "auth-alert auth-alert-error";
+        profAlert.classList.remove("hidden");
+      }
+    } finally {
+      _googleActionMode = "auth";
+    }
+    return;
+  }
+
   clearAuthAlert();
-  const role = document.querySelector('input[name="reg-role"]:checked')?.value || "student";
+  const isRegisterTab = Boolean(formRegister && !formRegister.classList.contains("hidden"));
+  const role = isRegisterTab
+    ? (document.querySelector('input[name="reg-role"]:checked')?.value || "student")
+    : "student";
   try {
     const res = await fetch(`${API_BASE}/api/v1/auth/google`, {
       method: "POST",
@@ -2559,8 +2675,58 @@ function initProfileModal() {
     if (oldPwdGroup) oldPwdGroup.classList.toggle("hidden", isPureGoogle);
     if (oldPwdInput) oldPwdInput.required = !isPureGoogle;
 
+    const refreshGoogleLinkUI = () => {
+      const linked = Boolean(currentUser && (currentUser.is_google_linked || currentUser.auth_provider === "google"));
+      const pureGoogle = Boolean(currentUser && currentUser.auth_provider === "google");
+      const badgeEl = document.getElementById("prof-google-status-badge");
+      const descEl = document.getElementById("prof-google-link-desc");
+      const unlinkBtn = document.getElementById("btn-unlink-google");
+      if (badgeEl) {
+        badgeEl.textContent = linked ? "Đã liên kết Google" : "Chưa liên kết";
+        badgeEl.className = linked ? "data-badge badge-human-table" : "data-badge";
+      }
+      if (descEl) {
+        descEl.textContent = linked
+          ? (pureGoogle
+            ? "Tài khoản đang đăng nhập bằng Google. Bạn có thể đặt thêm mật khẩu ở tab Đổi Mật Khẩu để dùng song song."
+            : "Tài khoản đã liên kết Google OAuth 2.0 (có thể đăng nhập bằng cả Email/Mật khẩu và Google).")
+          : "Liên kết tài khoản Google để đăng nhập 1 chạm mà vẫn giữ nguyên toàn bộ lớp học và lịch sử.";
+      }
+      if (unlinkBtn) {
+        unlinkBtn.classList.toggle("hidden", !linked);
+        unlinkBtn.disabled = pureGoogle;
+        unlinkBtn.title = pureGoogle ? "Vui lòng đặt mật khẩu ở tab Đổi Mật Khẩu trước khi hủy liên kết Google" : "";
+      }
+      renderAllGoogleButtons();
+    };
+    window._refreshProfileGoogleLinkUI = refreshGoogleLinkUI;
+
     profileModal.classList.remove("hidden");
+    refreshGoogleLinkUI();
   }
+
+  document.getElementById("btn-unlink-google")?.addEventListener("click", async () => {
+    if (!currentUser) return;
+    clearProfAlert();
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/google/link`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Không thể hủy liên kết Google.");
+      localStorage.setItem("veritext_token", data.access_token);
+      localStorage.setItem("veritext_user", JSON.stringify(data.user));
+      currentUser = data.user;
+      updateAuthUI(currentUser);
+      if (typeof window._refreshProfileGoogleLinkUI === "function") {
+        window._refreshProfileGoogleLinkUI();
+      }
+      showProfAlert("Đã hủy liên kết tài khoản Google.", true);
+    } catch (err) {
+      showProfAlert(err.message || "Lỗi hủy liên kết Google.");
+    }
+  });
 
   function closeProfileModal() {
     if (profileModal) profileModal.classList.add("hidden");
@@ -2655,9 +2821,11 @@ async function checkUserToken() {
 
 function showAuthModal(tab = "login") {
   if (!authModal) return;
+  _googleActionMode = "auth";
   authModal.classList.remove("hidden");
   switchAuthTab(tab);
   clearAuthAlert();
+  setTimeout(() => renderAllGoogleButtons(), 30);
 }
 
 function hideAuthModal() {

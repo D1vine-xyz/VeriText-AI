@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import type {
+  AuthConfigResponse,
   AuthResponse,
   ForgotPasswordResponse,
   ResetPasswordResponse,
@@ -40,6 +41,39 @@ export interface ResetPasswordPayload {
   otp_code: string;
   new_password: string;
   confirm_password: string;
+}
+
+export async function fetchAuthConfigApi(): Promise<AuthConfigResponse> {
+  return apiRequest<AuthConfigResponse>("/api/v1/auth/config", {
+    method: "GET",
+    skipAuth: true,
+  });
+}
+
+export async function googleAuthApi(
+  credential: string,
+  role: "student" | "teacher" = "student"
+): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/v1/auth/google", {
+    method: "POST",
+    skipAuth: true,
+    body: { credential, role },
+  });
+}
+
+export async function linkGoogleApi(credential: string): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/v1/auth/google/link", {
+    method: "POST",
+    requireAuth: true,
+    body: { credential },
+  });
+}
+
+export async function unlinkGoogleApi(): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>("/api/v1/auth/google/link", {
+    method: "DELETE",
+    requireAuth: true,
+  });
 }
 
 export async function loginApi(
