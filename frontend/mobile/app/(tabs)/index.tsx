@@ -74,10 +74,10 @@ const SAMPLE_TEXTS: { label: string; preset: StrictnessPreset; text: string }[] 
       "Trong bối cảnh chuyển đổi số mạnh mẽ hiện nay, trí tuệ nhân tạo đóng vai trò then chốt trong việc tối ưu hóa quy trình giảng dạy và nghiên cứu khoa học tại các trường đại học. Thứ nhất, các hệ thống học máy hiện đại giúp cá nhân hóa lộ trình học tập cho từng sinh viên dựa trên dữ liệu hành vi. Thứ hai, việc tự động hóa phân tích học liệu giúp giảng viên tiết kiệm đáng kể thời gian hành chính. Tóm lại, tích hợp công nghệ AI một cách có trách nhiệm sẽ nâng cao toàn diện chất lượng giáo dục đại học trong kỷ nguyên mới.",
   },
   {
-    label: "Bài văn / Tản văn (Người · 65%)",
+    label: "Văn học kinh điển — Vũ Trọng Phụng (65%)",
     preset: "literature",
     text:
-      "Chiều cuối thu trên con hẻm nhỏ dẫn ra bờ kênh, gió thổi lùa qua mái tôn cũ nghe lạch cạch như tiếng gọi quen từ nhiều năm trước. Mẹ tôi vẫn giữ thói quen kê chiếc ghế gỗ thấp ngay hiên nhà, nhặt từng nắm rau muống vừa hái ngoài vườn nhỏ rồi kể chuyện mấy người hàng xóm mới chuyển đến đầu ngõ. Có những buổi trời sập tối rất nhanh, đèn đường vàng nhạt vừa bật sáng cũng là lúc mùi cơm mới nấu lẫn mùi cá kho tiêu bay ra từ gian bếp hẹp, khiến bước chân đi làm về muộn bỗng chùng lại nhẹ tênh.",
+      "Đúng 6 giờ. Một hồi còi... Mười toa tàu lù lù đến sân ga, nhả ra độ mười hành khách. Có người gọi vợ, gọi con, mặc cả xe om sòm, có người bị phu xe túm bâu lấy mà chỉ biết kêu rối rít: \"Không, không !...\" Bỗng có một giọng dõng dạc, to hơn hết, nổi lên trong đám khách ồn ào: - Chúng mày, thằng nào biết, mau kéo tao đến phố Tiền An nhà cụ... - Đây rồi ! - Phải, đích người này rồi. Áo gấm trong, áo sa tanh ngoài, giày ban 3, tay có cầm máy ảnh. Răng vàng hé lộ mỗi khi cười lệch miệng, kính đồi mồi nằm trên sống mũi dọc dừa nghiêm trang. Mặt láu lỉnh ra phết ăn người. Ba chúng tôi bắt tay nhau. Anh Vân pha trò mà giới thiệu: - Đây là chú nó... còn ngài này... \"ân nhân\" của tôi !",
   },
   {
     label: "Tiểu luận tự viết (Người · 50%)",

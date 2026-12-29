@@ -966,11 +966,15 @@ if (btnSampleAiVi) {
 if (btnSampleLitVi) {
   btnSampleLitVi.addEventListener("click", () => {
     applySampleText(
-      "Chiều cuối thu trên con hẻm nhỏ dẫn ra bờ kênh, gió thổi lùa qua mái tôn cũ nghe lạch cạch như tiếng gọi quen từ nhiều năm trước. "
-      + "Mẹ tôi vẫn giữ thói quen kê chiếc ghế gỗ thấp ngay hiên nhà, nhặt từng nắm rau muống vừa hái ngoài vườn nhỏ rồi kể chuyện mấy người hàng xóm mới chuyển đến đầu ngõ. "
-      + "Có những buổi trời sập tối rất nhanh, đèn đường vàng nhạt vừa bật sáng cũng là lúc mùi cơm mới nấu lẫn mùi cá kho tiêu bay ra từ gian bếp hẹp, khiến bước chân đi làm về muộn bỗng chùng lại nhẹ tênh. "
-      + "Lớn lên rồi, đi qua nhiều thành phố sáng đèn hơn, tôi mới hiểu thứ giữ lòng người ấm lại sau những ngày mỏi mệt đôi khi không nằm ở những thành tựu ồn ào, mà nằm ở chính mùi khói bếp và một buổi chiều yên ả như thế.",
-      "Bài văn / Tản văn (Người · VI)",
+      "Đúng 6 giờ. Một hồi còi... Mười toa tàu lù lù đến sân ga, nhả ra độ mười hành khách. "
+      + "Có người gọi vợ, gọi con, mặc cả xe om sòm, có người bị phu xe túm bâu lấy mà chỉ biết kêu rối rít: \"Không, không !...\" "
+      + "Bỗng có một giọng dõng dạc, to hơn hết, nổi lên trong đám khách ồn ào: "
+      + "- Chúng mày, thằng nào biết, mau kéo tao đến phố Tiền An nhà cụ... - Đây rồi ! - Phải, đích người này rồi. "
+      + "Áo gấm trong, áo sa tanh ngoài, giày ban 3, tay có cầm máy ảnh. "
+      + "Răng vàng hé lộ mỗi khi cười lệch miệng, kính đồi mồi nằm trên sống mũi dọc dừa nghiêm trang. "
+      + "Mặt láu lỉnh ra phết ăn người. Ba chúng tôi bắt tay nhau. Anh Vân pha trò mà giới thiệu: "
+      + "- Đây là chú nó... còn ngài này... \"ân nhân\" của tôi !",
+      "Bài văn / Văn học kinh điển — Vũ Trọng Phụng (Người · VI)",
       "literature"
     );
   });

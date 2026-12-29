@@ -19,8 +19,8 @@ Tất cả các tệp mẫu dưới đây đều có nguồn gốc học thuật
 | `05_vi_anti_bypass_zero_width.txt` | Khoe **Anti-Bypass** bóc trần ký tự tàng hình + Homoglyph | VI — Gài 17 Zero-Width + 11 Cyrillic | 131 từ | **CẢNH BÁO LÁCH LUẬT** -> Khôi phục sạch & chấm **97,63% AI** | 1,56s |
 | `06_vi_scan_ocr_demo.png` | Khoe **EasyOCR ngoại tuyến (CPU)** đọc ảnh chụp tài liệu | VI — Ảnh PNG 1280px | 140 từ OCR | Trích xuất sạch -> **89,02% AI** (`AI-generated`) | ~4s (CPU OCR) |
 | `07_en_compare_v1_ai_rewrite.txt` vs `08_en_compare_v2_human_orig.txt` | Khoe **So sánh 2 phiên bản** (`/api/v1/compare`) | EN — Bản AI viết lại vs Bản gốc người viết | 226 từ | Bản v1: **99,04% AI** -> Bản v2: **2,45% AI** (giảm **-96,59%**) | ~1,3s |
-| `09_vi_van_hoc_tan_van_human.txt` | Khoe **Thể loại Bài văn / Văn học (65%)** tránh báo oan nhịp điệu văn chương | VI — Tản văn người viết (demo đa thể loại) | ~215 từ | Nạp nhanh qua dropdown *Văn bản mẫu* hoặc tải tệp, tự áp ngưỡng `65%` + lọc trích dẫn | ~1,2s |
-| `10_vi_nghien_cuu_khoa_hoc_ai.txt` | Khoe **Thể loại Nghiên cứu khoa học (30%)** + cắt tự động mục Tài liệu tham khảo | VI — Đoạn tổng quan học thuật AI + 3 mục `[1]..[3]` | ~210 từ | Tự áp ngưỡng nghiêm ngặt `30%` + lọc sạch 3 dòng Tài liệu tham khảo trước khi suy luận | ~1,2s |
+| `09_vi_van_hoc_tan_van_human.txt` | Khoe **Thể loại Bài văn / Văn học (65%)** tránh báo oan văn chương (nếu ép ngưỡng 30% sẽ vượt nhẹ) | VI — `Vũ Trọng Phụng (1912–1939)` (`vietnamese_v3_test.csv`) | 159 từ (lọc trích dẫn còn 53 từ) | **32,5% AI** — **`Human-written`** (dưới ngưỡng 65%, Burstiness `100/100`, MATTR `86%`) | ~4,1s |
+| `10_vi_nghien_cuu_khoa_hoc_ai.txt` | Khoe **Thể loại Nghiên cứu khoa học (30%)** + cắt tự động mục Tài liệu tham khảo | VI — Đoạn tổng quan học thuật AI + 3 mục `[1]..[3]` | 200 từ (168 từ sau lọc) | **97,9% AI** (`AI-generated`), tự động lọc sạch 3 dòng Tài liệu tham khảo (`200 -> 168 từ`) | ~3,3s |
 
 ### 1.2. Gói chấm lớp hàng loạt `Lop_K16_TieuLuan_Demo_v4.zip` (7 sinh viên, đủ 3 mức rủi ro + Anti-Bypass + Trùng lặp chéo)
 
