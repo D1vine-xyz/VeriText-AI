@@ -29,13 +29,97 @@ from typing import Dict, Any, List, Optional, Tuple
 
 
 # ==============================================================================
-# 1. CẤU HÌNH PRESET NGƯỠNG CHẤM & TỪ ĐIỂN PHÁP Y
+# 1. CẤU HÌNH THỂ LOẠI VĂN BẢN & NGƯỠNG KIỂM TRA AI (SINGLE SOURCE OF TRUTH)
 # ==============================================================================
 
+DETECTION_PRESETS: List[Dict[str, Any]] = [
+    {
+        "key": "strict",
+        "threshold": 0.30,
+        "short_label": "Nghiên cứu khoa học",
+        "label": "Nghiên cứu khoa học / Bài báo (30%)",
+        "strictness": "Nghiêm ngặt",
+        "description": "Siết chặt dấu hiệu AI cho bài báo khoa học, nghiên cứu công bố và báo cáo thực nghiệm.",
+        "recommended_filter_quotes": False,
+        "recommended_filter_references": True,
+    },
+    {
+        "key": "thesis",
+        "threshold": 0.35,
+        "short_label": "Khóa luận / Luận văn",
+        "label": "Khóa luận / Luận văn tốt nghiệp (35%)",
+        "strictness": "Chặt cao",
+        "description": "Phù hợp khóa luận, đồ án tốt nghiệp và luận văn cần độ nguyên bản cao.",
+        "recommended_filter_quotes": False,
+        "recommended_filter_references": True,
+    },
+    {
+        "key": "academic_essay",
+        "threshold": 0.40,
+        "short_label": "Bài luận học thuật",
+        "label": "Bài luận / Nghị luận / Essay (40%)",
+        "strictness": "Chặt",
+        "description": "Phù hợp bài luận nghị luận, Essay tiếng Anh (IELTS/TOEFL) và bài phân tích chuyên sâu.",
+        "recommended_filter_quotes": False,
+        "recommended_filter_references": True,
+    },
+    {
+        "key": "balanced",
+        "threshold": 0.50,
+        "short_label": "Tiểu luận / Tổng quát",
+        "label": "Tiểu luận / Báo cáo tổng quát (50%)",
+        "strictness": "Cân bằng",
+        "description": "Mặc định cân bằng giữa độ nhạy phát hiện văn AI và tỷ lệ chống báo oan.",
+        "recommended_filter_quotes": False,
+        "recommended_filter_references": True,
+    },
+    {
+        "key": "journalism",
+        "threshold": 0.55,
+        "short_label": "Báo chí / Truyền thông",
+        "label": "Báo chí / Tin tức / Truyền thông (55%)",
+        "strictness": "Trung bình",
+        "description": "Phù hợp bài báo, bản tin, phóng sự và nội dung PR có nhiều câu trích dẫn phát ngôn.",
+        "recommended_filter_quotes": True,
+        "recommended_filter_references": False,
+    },
+    {
+        "key": "formal_doc",
+        "threshold": 0.60,
+        "short_label": "Pháp luật / Kỹ thuật",
+        "label": "Hành chính / Pháp luật / Kỹ thuật (60%)",
+        "strictness": "Nới nhẹ",
+        "description": "Nới ngưỡng cho văn bản pháp lý, quy định, hợp đồng và đặc tả kỹ thuật dùng cấu trúc chuẩn mực.",
+        "recommended_filter_quotes": True,
+        "recommended_filter_references": True,
+    },
+    {
+        "key": "literature",
+        "threshold": 0.65,
+        "short_label": "Bài văn / Văn học",
+        "label": "Bài văn / Văn học / Sáng tác (65%)",
+        "strictness": "Nới rộng",
+        "description": "Phù hợp bài làm văn, truyện ngắn, tản văn, cảm thụ văn học — tránh báo nhầm nhịp điệu biểu cảm.",
+        "recommended_filter_quotes": True,
+        "recommended_filter_references": False,
+    },
+    {
+        "key": "lenient",
+        "threshold": 0.70,
+        "short_label": "Blog / Tham khảo",
+        "label": "Blog / Nội dung số / Tham khảo (70%)",
+        "strictness": "Nới lỏng",
+        "description": "Phù hợp blog, mạng xã hội, dàn ý hoặc bản nháp — chỉ cảnh báo khi dấu hiệu AI rất rõ ràng.",
+        "recommended_filter_quotes": False,
+        "recommended_filter_references": False,
+    },
+]
+
+DETECTION_PRESETS_MAP: Dict[str, Dict[str, Any]] = {p["key"]: p for p in DETECTION_PRESETS}
+
+# Duy trì tương thích ngược 100% cho toàn bộ caller đang đọc STRICTNESS_PRESETS[key] -> (threshold, label)
 STRICTNESS_PRESETS: Dict[str, Tuple[float, str]] = {
-    "strict": (0.30, "Khóa luận / Nghiên cứu (Nghiêm ngặt - 30%)"),
-    "balanced": (0.50, "Tiểu luận môn học (Cân bằng - 50%)"),
-    "lenient": (0.70, "Bài tập tham khảo (Nới lỏng - 70%)"),
+    p["key"]: (float(p["threshold"]), str(p["label"])) for p in DETECTION_PRESETS
 }
 
 # Các ký tự tàng hình / điều khiển thường dùng để phá tokenizer
@@ -178,8 +262,49 @@ AI_CLICHES_EN = [
 ]
 
 
+def normalize_preset(preset: Optional[str], default: str = "balanced") -> str:
+    """Chuẩn hóa mã thể loại kiểm tra AI; trả về default nếu mã không hợp lệ."""
+    if preset:
+        key = str(preset).strip().lower()
+        if key in DETECTION_PRESETS_MAP:
+            return key
+    return default if default in DETECTION_PRESETS_MAP else "balanced"
+
+
+def get_preset_threshold(preset: Optional[str], default: float = 0.50) -> float:
+    """Lấy ngưỡng phát hiện AI ứng với mã thể loại văn bản."""
+    if preset:
+        key = str(preset).strip().lower()
+        if key in DETECTION_PRESETS_MAP:
+            return float(DETECTION_PRESETS_MAP[key]["threshold"])
+    return float(default)
+
+
+def get_preset_label(preset: Optional[str]) -> str:
+    """Lấy nhãn tiếng Việt đầy đủ cho mã thể loại kiểm tra AI."""
+    key = normalize_preset(preset, default="balanced")
+    return str(DETECTION_PRESETS_MAP[key]["label"])
+
+
+def find_preset_by_threshold(threshold: float) -> Optional[str]:
+    """Ánh xạ ngược từ giá trị ngưỡng (0.05..0.95) về mã thể loại khớp chính xác (theo bội 1%)."""
+    try:
+        pct = int(round(float(threshold) * 100))
+    except (TypeError, ValueError):
+        return None
+    for item in DETECTION_PRESETS:
+        if int(round(float(item["threshold"]) * 100)) == pct:
+            return str(item["key"])
+    return None
+
+
+def list_detection_presets() -> List[Dict[str, Any]]:
+    """Trả về danh sách đầy đủ các cấu hình thể loại văn bản kiểm tra AI (bản sao an toàn)."""
+    return [dict(item) for item in DETECTION_PRESETS]
+
+
 def resolve_threshold(threshold: float, strictness_preset: Optional[str] = None) -> Tuple[float, str]:
-    """Chuẩn hóa ngưỡng phân loại từ preset môn học (nếu có) hoặc giá trị thanh trượt."""
+    """Chuẩn hóa ngưỡng phân loại từ thể loại văn bản kiểm tra AI (nếu có) hoặc giá trị thanh trượt."""
     if strictness_preset:
         key = strictness_preset.strip().lower()
         if key in STRICTNESS_PRESETS:

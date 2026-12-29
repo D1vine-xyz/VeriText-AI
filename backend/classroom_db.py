@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import database as db
 import storage_manager as sm
+import text_forensics as tfx
 
 _JOIN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 VALID_SUBMISSION_STATUSES = {"submitted", "approved", "revise", "interview"}
@@ -360,7 +361,8 @@ def get_course_detail(course_id: int, user_id: int, role: str) -> Optional[Dict[
                 "instructions": a[2] or "",
                 "due_at": _fmt_dt(a[3]),
                 "threshold": float(a[4] or 0.5),
-                "strictness_preset": a[5] or "balanced",
+                "strictness_preset": tfx.normalize_preset(a[5], default="balanced"),
+                "preset_label": tfx.get_preset_label(a[5]),
                 "filter_quotes": bool(a[6]),
                 "filter_references": bool(a[7]),
                 "allow_student_see_ai": allow_see_ai,
@@ -477,7 +479,7 @@ def create_assignment(
     title: str,
     instructions: str = "",
     due_at: Optional[str] = None,
-    threshold: float = 0.5,
+    threshold: Optional[float] = None,
     strictness_preset: str = "balanced",
     filter_quotes: bool = False,
     filter_references: bool = True,
@@ -490,10 +492,9 @@ def create_assignment(
         raise ValueError("Vui lòng nhập tên đợt bài tập.")
     clean_inst = str(instructions or "").strip()[:4000]
     due_dt = _parse_due_at(due_at)
-    preset = str(strictness_preset or "balanced").strip().lower()
-    if preset not in ("strict", "balanced", "lenient"):
-        preset = "balanced"
-    eff_threshold = max(0.05, min(0.95, float(threshold or 0.5)))
+    preset = tfx.normalize_preset(strictness_preset, default="balanced")
+    raw_threshold = tfx.get_preset_threshold(preset, 0.50) if threshold is None else float(threshold)
+    eff_threshold = max(0.05, min(0.95, raw_threshold))
 
     with db.get_connection() as conn:
         cursor = conn.cursor()
@@ -544,6 +545,7 @@ def create_assignment(
         "due_at": _fmt_dt(due_dt),
         "threshold": eff_threshold,
         "strictness_preset": preset,
+        "preset_label": tfx.get_preset_label(preset),
         "filter_quotes": bool(filter_quotes),
         "filter_references": bool(filter_references),
         "allow_student_see_ai": bool(allow_student_see_ai),
@@ -590,6 +592,23 @@ def update_assignment(assignment_id: int, teacher_id: int, patch: Dict[str, Any]
         if "allow_resubmit" in patch and patch["allow_resubmit"] is not None:
             sets.append("allow_resubmit = ?")
             params.append(1 if patch["allow_resubmit"] else 0)
+        if "strictness_preset" in patch and patch["strictness_preset"] is not None:
+            p_clean = tfx.normalize_preset(patch["strictness_preset"], default="balanced")
+            sets.append("strictness_preset = ?")
+            params.append(p_clean)
+            if "threshold" not in patch or patch["threshold"] is None:
+                sets.append("threshold = ?")
+                params.append(tfx.get_preset_threshold(p_clean, 0.50))
+        if "threshold" in patch and patch["threshold"] is not None:
+            t_clean = max(0.05, min(0.95, float(patch["threshold"])))
+            sets.append("threshold = ?")
+            params.append(t_clean)
+        if "filter_quotes" in patch and patch["filter_quotes"] is not None:
+            sets.append("filter_quotes = ?")
+            params.append(1 if patch["filter_quotes"] else 0)
+        if "filter_references" in patch and patch["filter_references"] is not None:
+            sets.append("filter_references = ?")
+            params.append(1 if patch["filter_references"] else 0)
 
         if sets:
             params.append(int(assignment_id))
@@ -763,7 +782,8 @@ def get_assignment_detail(assignment_id: int, user_id: int, role: str) -> Option
             "instructions": a[4] or "",
             "due_at": _fmt_dt(a[5]),
             "threshold": float(a[6] or 0.5),
-            "strictness_preset": a[7] or "balanced",
+            "strictness_preset": tfx.normalize_preset(a[7], default="balanced"),
+            "preset_label": tfx.get_preset_label(a[7]),
             "filter_quotes": bool(a[8]),
             "filter_references": bool(a[9]),
             "allow_student_see_ai": allow_see_ai,
@@ -1501,7 +1521,8 @@ def list_open_assignments_for_student(student_id: int) -> List[Dict[str, Any]]:
                 "title": r[4] or "",
                 "due_at": _fmt_dt(r[5]),
                 "threshold": float(r[6] or 0.5),
-                "strictness_preset": r[7] or "balanced",
+                "strictness_preset": tfx.normalize_preset(r[7], default="balanced"),
+                "preset_label": tfx.get_preset_label(r[7]),
                 "allow_resubmit": allow_resub,
                 "allow_student_see_ai": bool(r[9]),
                 "latest_version": latest_ver,

@@ -174,7 +174,7 @@ class DetectRequest(BaseModel):
     )
     strictness_preset: Optional[str] = Field(
         default=None,
-        description="Chế độ ngưỡng theo mục đích: 'strict' (30%), 'balanced' (50%), 'lenient' (70%)."
+        description="Thể loại văn bản kiểm tra AI: strict (30%), thesis (35%), academic_essay (40%), balanced (50%), journalism (55%), formal_doc (60%), literature (65%), lenient (70%)."
     )
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn nguyên văn trong ngoặc kép dài")
     filter_references: bool = Field(default=False, description="Bỏ qua phần Tài liệu tham khảo / References cuối bài")
@@ -185,7 +185,7 @@ class WebDetectRequest(BaseModel):
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     title: Optional[str] = Field(default=None, max_length=255, description="Tiêu đề hoặc tên tài liệu")
     language: Optional[str] = Field(default=None, description="Tùy chọn chỉ định ngôn ngữ ('en' hoặc 'vi')")
-    strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
+    strictness_preset: Optional[str] = Field(default=None, description="Thể loại kiểm tra AI: strict / thesis / academic_essay / balanced / journalism / formal_doc / literature / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
     filter_references: bool = Field(default=False, description="Bỏ qua phần Tài liệu tham khảo cuối bài")
     class_code: Optional[str] = Field(default=None, max_length=60, description="Mã lớp học phần gắn với lượt quét")
@@ -201,7 +201,7 @@ class SentenceAnalysisRequest(BaseModel):
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     title: Optional[str] = Field(default=None, max_length=255, description="Tiêu đề tùy chọn cho lượt quét")
     language: Optional[str] = Field(default=None, description="Tùy chọn chỉ định ngôn ngữ ('en' hoặc 'vi')")
-    strictness_preset: Optional[str] = Field(default=None, description="Chế độ ngưỡng: strict / balanced / lenient")
+    strictness_preset: Optional[str] = Field(default=None, description="Thể loại kiểm tra AI: strict / thesis / academic_essay / balanced / journalism / formal_doc / literature / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép dài")
     filter_references: bool = Field(default=False, description="Bỏ qua phần Tài liệu tham khảo cuối bài")
     class_code: Optional[str] = Field(default=None, max_length=60, description="Mã lớp học phần gắn với lượt quét")
@@ -244,7 +244,7 @@ class UpdateProfileRequest(BaseModel):
     academic_code: Optional[str] = Field(default=None, max_length=60, description="Mã số Sinh viên / Giảng viên")
     class_name: Optional[str] = Field(default=None, max_length=120, description="Lớp hành chính / Lớp sinh hoạt")
     managed_classes: Optional[List[Dict[str, Any]]] = Field(default=None, description="Danh sách lớp đang quản lý / theo học")
-    default_preset: Optional[str] = Field(default=None, description="Ngưỡng chấm mặc định: strict / balanced / lenient")
+    default_preset: Optional[str] = Field(default=None, description="Thể loại văn bản & ngưỡng kiểm tra AI mặc định")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -264,7 +264,8 @@ class ResetPasswordRequest(BaseModel):
 
 
 class UpdatePreferencesRequest(BaseModel):
-    default_threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95, description="Ngưỡng chấm mặc định cá nhân (0.05 - 0.95)")
+    default_preset: Optional[str] = Field(default=None, description="Thể loại kiểm tra AI mặc định (VD: strict, thesis, academic_essay, balanced, journalism, formal_doc, literature, lenient)")
+    default_threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95, description="Ngưỡng nhận diện AI mặc định cá nhân (0.05 - 0.95)")
     default_filter_quotes: Optional[bool] = Field(default=None, description="Mặc định bỏ qua trích dẫn trong ngoặc kép")
     default_filter_references: Optional[bool] = Field(default=None, description="Mặc định bỏ qua mục Tài liệu tham khảo")
     default_language: Optional[str] = Field(default=None, description="Ngôn ngữ ưu tiên: auto / vi / en")
@@ -306,11 +307,11 @@ class JoinCourseRequest(BaseModel):
 
 
 class CreateAssignmentRequest(BaseModel):
-    title: str = Field(..., min_length=2, max_length=255, description="Tên đợt bài tập / tiểu luận")
-    instructions: str = Field(default="", max_length=4000, description="Yêu cầu chi tiết cho sinh viên")
+    title: str = Field(..., min_length=2, max_length=255, description="Tên đợt thu bài / kiểm tra văn bản")
+    instructions: str = Field(default="", max_length=4000, description="Yêu cầu chi tiết cho người nộp")
     due_at: Optional[str] = Field(default=None, description="Hạn nộp (YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM)")
-    threshold: float = Field(default=0.5, ge=0.05, le=0.95, description="Ngưỡng phát hiện AI áp dụng cho đợt bài")
-    strictness_preset: str = Field(default="balanced", description="Chế độ khắt khe: strict / balanced / lenient")
+    threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95, description="Ngưỡng phát hiện AI (nếu bỏ trống sẽ lấy tự động theo thể loại strictness_preset)")
+    strictness_preset: str = Field(default="balanced", description="Thể loại văn bản kiểm tra AI: strict / thesis / academic_essay / balanced / journalism / formal_doc / literature / lenient")
     filter_quotes: bool = Field(default=False, description="Bỏ qua trích dẫn trong ngoặc kép")
     filter_references: bool = Field(default=True, description="Bỏ qua mục Tài liệu tham khảo")
     allow_student_see_ai: bool = Field(default=True, description="Cho phép sinh viên xem điểm % AI sau khi nộp")
@@ -322,6 +323,10 @@ class UpdateAssignmentRequest(BaseModel):
     instructions: Optional[str] = Field(default=None, max_length=4000)
     due_at: Optional[str] = Field(default=None)
     status: Optional[str] = Field(default=None, description="open / closed")
+    strictness_preset: Optional[str] = Field(default=None, description="Cập nhật thể loại kiểm tra AI")
+    threshold: Optional[float] = Field(default=None, ge=0.05, le=0.95)
+    filter_quotes: Optional[bool] = Field(default=None)
+    filter_references: Optional[bool] = Field(default=None)
     allow_student_see_ai: Optional[bool] = Field(default=None)
     allow_resubmit: Optional[bool] = Field(default=None)
 
@@ -349,6 +354,15 @@ def _build_auth_response(user: Dict[str, Any], message: str) -> Dict[str, Any]:
         "access_token": token,
         "token_type": "bearer",
         "user": user,
+    }
+
+
+@app.get("/api/v1/presets", tags=["Detection"])
+def list_ai_detection_presets():
+    """Danh mục chuẩn thể loại văn bản & ngưỡng kiểm tra AI dùng chung cho Web, Mobile và Chrome Extension."""
+    return {
+        "default_preset": "balanced",
+        "presets": tfx.list_detection_presets(),
     }
 
 
@@ -908,6 +922,8 @@ def _execute_full_analysis_and_save(
                 "language": detected_lang,
                 "language_label": overall_pred.get("language_label", "Tiếng Anh"),
                 "detected_model": overall_pred.get("detected_model", ""),
+                "preset_used": preset_label,
+                "threshold_used": eff_threshold,
                 "sentences": sentences,
                 "model_breakdown": overall_pred.get("model_breakdown"),
                 "xai_metrics": xai_metrics,

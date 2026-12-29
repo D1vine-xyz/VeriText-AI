@@ -25,6 +25,7 @@ from typing import Dict, Any, List, Tuple
 
 from file_parser import extract_text_with_meta, IMAGE_EXTENSIONS
 import auth
+import text_forensics as tfx
 
 SUPPORTED_DOC_EXTENSIONS = (".txt", ".docx", ".doc", ".pdf") + IMAGE_EXTENSIONS
 MAX_BATCH_FILES = 100
@@ -1176,7 +1177,7 @@ def generate_assignment_excel_bytes(assignment_detail: Dict[str, Any]) -> bytes:
         ("Tên đợt bài tập", assign_title),
         ("Hạn nộp bài", assignment_detail.get("due_at") or "Không giới hạn"),
         ("Giảng viên phụ trách", assignment_detail.get("teacher_name") or ""),
-        ("Ngưỡng / Preset chấm bài", f"{assignment_detail.get('threshold', 0.5)} ({assignment_detail.get('strictness_preset', 'balanced')})"),
+        ("Thể loại / Ngưỡng kiểm tra AI", f"{int(round(float(assignment_detail.get('threshold', 0.5)) * 100))}% — {tfx.get_preset_label(assignment_detail.get('strictness_preset'))}"),
         ("Sĩ số đã ghi danh", enrolled_cnt),
         ("Số sinh viên đã nộp bài", submitted_cnt),
         ("Số sinh viên chưa nộp bài", int(assignment_detail.get("not_submitted_count") or 0)),

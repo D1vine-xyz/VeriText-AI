@@ -102,13 +102,30 @@ class TestTextForensics(unittest.TestCase):
         self.assertEqual(tier_human["code"], "HUMAN_PURE")
 
     def test_06_resolve_threshold_presets(self):
-        """Kiểm tra chuyển đổi preset Khóa luận / Tiểu luận / Tham khảo."""
-        th_strict, _ = tfx.resolve_threshold(0.5, "strict")
-        th_bal, _ = tfx.resolve_threshold(0.5, "balanced")
-        th_len, _ = tfx.resolve_threshold(0.5, "lenient")
-        self.assertAlmostEqual(th_strict, 0.30)
-        self.assertAlmostEqual(th_bal, 0.50)
-        self.assertAlmostEqual(th_len, 0.70)
+        """Kiểm tra chuyển đổi đầy đủ 8 thể loại văn bản kiểm tra AI và ánh xạ ngược ngưỡng."""
+        expected = {
+            "strict": 0.30,
+            "thesis": 0.35,
+            "academic_essay": 0.40,
+            "balanced": 0.50,
+            "journalism": 0.55,
+            "formal_doc": 0.60,
+            "literature": 0.65,
+            "lenient": 0.70,
+        }
+        presets = tfx.list_detection_presets()
+        self.assertEqual(len(presets), len(expected))
+        for key, exp_th in expected.items():
+            th, lbl = tfx.resolve_threshold(0.5, key)
+            self.assertAlmostEqual(th, exp_th)
+            self.assertTrue(len(lbl) > 5)
+            self.assertEqual(tfx.find_preset_by_threshold(exp_th), key)
+            self.assertEqual(tfx.normalize_preset(key), key)
+        # Fallback an toàn khi truyền mã lạ hoặc ngưỡng tùy chỉnh
+        self.assertEqual(tfx.normalize_preset("unknown_genre"), "balanced")
+        th_custom, lbl_custom = tfx.resolve_threshold(0.45, "unknown_genre")
+        self.assertAlmostEqual(th_custom, 0.45)
+        self.assertIn("45%", lbl_custom)
 
     def test_07_leading_utf8_bom_not_false_positive(self):
         """UTF-8 BOM hợp lệ ở đầu file Notepad không bị báo oan là Anti-Bypass, nhưng BOM giữa văn bản vẫn bị bắt."""

@@ -19,6 +19,7 @@ from typing import Dict, Any, List, Optional
 from contextlib import contextmanager
 import pyodbc
 import bcrypt
+import text_forensics as tfx
 
 try:
     from dotenv import load_dotenv
@@ -436,9 +437,7 @@ def _parse_managed_classes(raw_val: Any) -> List[Dict[str, Any]]:
             student_count = max(0, min(999, int(item.get("student_count", 0) or 0)))
         except Exception:
             student_count = 0
-        preset = str(item.get("preset", "balanced")).strip().lower()
-        if preset not in ("strict", "balanced", "lenient"):
-            preset = "balanced"
+        preset = tfx.normalize_preset(item.get("preset"), default="balanced")
         cleaned.append({
             "code": code or "LOP",
             "name": name or code,
@@ -461,8 +460,7 @@ VALID_REVIEW_STATUSES = {"approved", "revise", "interview", ""}
 
 def _parse_user_preferences(raw_val: Any, default_preset: Optional[str] = "balanced") -> Dict[str, Any]:
     """Chuẩn hóa đối tượng cấu hình cá nhân hoá (preferences) từ JSON lưu trong SQL Server."""
-    preset_thresh_map = {"strict": 0.30, "balanced": 0.50, "lenient": 0.70}
-    fallback_thresh = preset_thresh_map.get((default_preset or "balanced").strip().lower(), 0.50)
+    fallback_thresh = tfx.get_preset_threshold(default_preset, 0.50)
 
     defaults: Dict[str, Any] = {
         "default_threshold": fallback_thresh,
@@ -866,22 +864,23 @@ def update_user_preferences(user_id: int, patch: Dict[str, Any]) -> Optional[Dic
     if not user:
         return None
 
-    merged = dict(user.get("preferences") or _parse_user_preferences(None, user.get("default_preset")))
-    for k, v in (patch or {}).items():
+    patch_clean = dict(patch or {})
+    explicit_preset = patch_clean.pop("default_preset", None)
+    base_preset = tfx.normalize_preset(explicit_preset, default=user.get("default_preset") or "balanced") if explicit_preset is not None else tfx.normalize_preset(user.get("default_preset"), default="balanced")
+
+    merged = dict(user.get("preferences") or _parse_user_preferences(None, base_preset))
+    if explicit_preset is not None and patch_clean.get("default_threshold") is None:
+        merged["default_threshold"] = tfx.get_preset_threshold(base_preset, 0.50)
+    for k, v in patch_clean.items():
         if v is not None:
             merged[k] = v
 
-    normalized = _parse_user_preferences(merged, user.get("default_preset"))
+    normalized = _parse_user_preferences(merged, base_preset)
     prefs_json = json.dumps(normalized, ensure_ascii=False)
 
-    # Đồng bộ ngược default_preset nếu người dùng chọn khớp 30 / 50 / 70%
-    thresh_pct = int(round(normalized["default_threshold"] * 100))
-    synced_preset = (
-        "strict" if thresh_pct == 30
-        else "balanced" if thresh_pct == 50
-        else "lenient" if thresh_pct == 70
-        else user.get("default_preset") or "balanced"
-    )
+    # Đồng bộ ngược default_preset theo toàn bộ bảng thể loại kiểm tra AI (Single Source of Truth)
+    matched_preset = tfx.find_preset_by_threshold(normalized["default_threshold"])
+    synced_preset = explicit_preset and base_preset or matched_preset or base_preset
 
     with get_connection() as conn:
         cursor = conn.cursor()
@@ -962,11 +961,16 @@ def update_user_profile(
         params.append(json.dumps(cleaned_classes, ensure_ascii=False))
 
     if default_preset is not None:
-        preset_clean = default_preset.strip().lower()
-        if preset_clean not in ("strict", "balanced", "lenient"):
-            preset_clean = "balanced"
+        preset_clean = tfx.normalize_preset(default_preset, default="balanced")
         updates.append("default_preset = ?")
         params.append(preset_clean)
+        # Đồng bộ ngưỡng mặc định trong preferences theo đúng thể loại vừa chọn
+        current_user = get_user_by_id(user_id)
+        if current_user:
+            prefs_synced = dict(current_user.get("preferences") or _parse_user_preferences(None, preset_clean))
+            prefs_synced["default_threshold"] = tfx.get_preset_threshold(preset_clean, 0.50)
+            updates.append("preferences = ?")
+            params.append(json.dumps(_parse_user_preferences(prefs_synced, preset_clean), ensure_ascii=False))
 
     if updates:
         params.append(user_id)

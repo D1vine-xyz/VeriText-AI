@@ -1228,6 +1228,99 @@ class TestDetectionAPI(unittest.TestCase):
             401,
         )
 
+    def test_23_text_genre_presets_sync_across_api_profile_and_assignments(self):
+        """Kiểm tra danh mục 8 thể loại văn bản kiểm tra AI đồng bộ từ /presets -> /detect -> Profile/Preferences -> Đợt nộp bài."""
+        # 1. GET /api/v1/presets công khai trả đủ 8 thể loại chuẩn
+        p_res = self.client.get("/api/v1/presets")
+        self.assertEqual(p_res.status_code, 200)
+        p_data = p_res.json()
+        self.assertEqual(p_data["default_preset"], "balanced")
+        keys = [p["key"] for p in p_data["presets"]]
+        for req_k in ("strict", "thesis", "academic_essay", "balanced", "journalism", "formal_doc", "literature", "lenient"):
+            self.assertIn(req_k, keys)
+
+        # 2. Quét văn bản với thể loại 'literature' -> threshold tự động = 0.65 và preset_used đúng nhãn Bài văn
+        scan_res = self.client.post("/api/v1/detect/web", json={
+            "text": "Chiều thu gió nhẹ thổi qua hàng cây ven đường, mang theo mùi hoa sữa quen thuộc gợi nhắc những ký ức êm đềm của tuổi học trò.",
+            "strictness_preset": "literature",
+            "language": "vi",
+        })
+        self.assertEqual(scan_res.status_code, 200)
+        ov = scan_res.json()["overall"]
+        self.assertAlmostEqual(ov["threshold_used"], 0.65)
+        self.assertIn("Văn học", ov["preset_used"])
+
+        # 3. Đồng bộ 2 chiều Profile (default_preset) <-> Preferences (default_threshold) & Đợt nộp bài
+        t_token = self.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+        t_headers = {"Authorization": f"Bearer {t_token}"}
+        orig_me = self.client.get("/api/v1/auth/me", headers=t_headers).json()["user"]
+        course_id = None
+        try:
+            upd_prof = self.client.put(
+                "/api/v1/auth/profile",
+                json={"default_preset": "journalism"},
+                headers=t_headers,
+            )
+            self.assertEqual(upd_prof.status_code, 200)
+            u_prof = upd_prof.json()["user"]
+            self.assertEqual(u_prof["default_preset"], "journalism")
+            self.assertAlmostEqual(u_prof["preferences"]["default_threshold"], 0.55)
+
+            upd_pref = self.client.put(
+                "/api/v1/auth/preferences",
+                json={"default_threshold": 0.40},
+                headers=t_headers,
+            )
+            self.assertEqual(upd_pref.status_code, 200)
+            self.assertEqual(upd_pref.json()["user"]["default_preset"], "academic_essay")
+
+            # Tạo lớp & đợt nộp bài chỉ truyền strictness_preset='literature' -> tự động suy ra threshold 0.65
+            c_res = self.client.post(
+                "/api/v1/courses",
+                json={"course_code": "GENRE-TEST", "course_name": "Lớp Kiểm Thử Thể Loại Văn Bản"},
+                headers=t_headers,
+            )
+            self.assertEqual(c_res.status_code, 200)
+            course_id = c_res.json()["course"]["id"]
+
+            a_res = self.client.post(
+                f"/api/v1/courses/{course_id}/assignments",
+                json={
+                    "title": "Bài tập làm văn cảm thụ",
+                    "strictness_preset": "literature",
+                    "filter_quotes": True,
+                    "filter_references": False,
+                },
+                headers=t_headers,
+            )
+            self.assertEqual(a_res.status_code, 200, a_res.text)
+            assign = a_res.json()["assignment"]
+            self.assertEqual(assign["strictness_preset"], "literature")
+            self.assertAlmostEqual(assign["threshold"], 0.65)
+            self.assertIn("Văn học", assign["preset_label"])
+
+            # Cập nhật đợt nộp bài sang 'formal_doc' -> tự đồng bộ threshold 0.60
+            patch_res = self.client.patch(
+                f"/api/v1/assignments/{assign['id']}",
+                json={"strictness_preset": "formal_doc"},
+                headers=t_headers,
+            )
+            self.assertEqual(patch_res.status_code, 200)
+            p_assign = patch_res.json()["assignment"]
+            self.assertEqual(p_assign["strictness_preset"], "formal_doc")
+            self.assertAlmostEqual(p_assign["threshold"], 0.60)
+        finally:
+            if course_id:
+                self.client.delete(f"/api/v1/courses/{course_id}", headers=t_headers)
+            # Khôi phục cấu hình ban đầu cho tài khoản demo
+            self.client.put(
+                "/api/v1/auth/profile",
+                json={"default_preset": orig_me.get("default_preset") or "balanced"},
+                headers=t_headers,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

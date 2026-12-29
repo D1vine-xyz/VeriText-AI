@@ -237,12 +237,16 @@ def generate_pdf_report(scan_data: Dict[str, Any]) -> bytes:
         ],
     ]
     class_code_meta = str(scan_data.get("class_code") or "").strip()
-    if class_code_meta:
+    preset_used_meta = str(details_meta.get("preset_used") or scan_data.get("preset_used") or "").strip()
+    if class_code_meta or preset_used_meta:
         meta_inner_data.append([
-            Paragraph("<b>Lớp học phần:</b>", body_style),
-            Paragraph(xml_escape(class_code_meta[:40]), body_bold),
-            Paragraph("<b>Ngôn ngữ:</b>", body_style),
-            Paragraph("Tiếng Việt" if is_vi else "Tiếng Anh", body_style),
+            Paragraph("<b>Thể loại / Ngưỡng AI:</b>", body_style),
+            Paragraph(xml_escape((preset_used_meta or "Tiểu luận / Báo cáo tổng quát (50%)")[:44]), body_style),
+            Paragraph("<b>Lớp / Ngôn ngữ:</b>", body_style),
+            Paragraph(
+                xml_escape(f"{class_code_meta} • " if class_code_meta else "") + ("Tiếng Việt" if is_vi else "Tiếng Anh"),
+                body_bold if class_code_meta else body_style,
+            ),
         ])
     meta_inner_table = Table(meta_inner_data, colWidths=[78, 145, 72, 136])
     meta_inner_table.setStyle(TableStyle([
