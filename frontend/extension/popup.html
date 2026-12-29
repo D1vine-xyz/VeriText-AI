@@ -83,6 +83,22 @@
 
         <textarea id="text-input" placeholder="Nhập hoặc dán đoạn văn bản Tiếng Việt / Tiếng Anh... (bỏ trống nếu đã chọn tệp ở trên)"></textarea>
 
+        <!-- Text-Genre AI Check Preset Selector -->
+        <div class="preset-row">
+          <label for="preset-select">Thể loại:</label>
+          <select id="preset-select" class="preset-select" title="Chọn thể loại văn bản để áp dụng ngưỡng nhận diện AI phù hợp">
+            <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+            <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+            <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+            <option value="balanced" selected>Tiểu luận / Báo cáo tổng quát (50%)</option>
+            <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+            <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+            <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+            <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
+            <option value="custom" hidden>Tùy chỉnh ngưỡng</option>
+          </select>
+        </div>
+
         <!-- Minimal Academic Filter Checkboxes -->
         <div class="academic-filters">
           <label class="filter-chip" title="Loại trừ trích dẫn nguyên văn trong ngoặc kép dài (>= 8 từ)">

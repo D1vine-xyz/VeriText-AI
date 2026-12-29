@@ -26,10 +26,77 @@ const btnRemoveFile = document.getElementById("btn-remove-file");
 
 const textInput = document.getElementById("text-input");
 const wordCountEl = document.getElementById("word-count");
+const presetSelect = document.getElementById("preset-select");
 const thresholdSlider = document.getElementById("threshold-slider");
 const thresholdValEl = document.getElementById("threshold-val");
 const chkFilterQuotes = document.getElementById("chk-filter-quotes");
 const chkFilterReferences = document.getElementById("chk-filter-references");
+
+let EXT_PRESETS = [
+  { key: "strict", threshold: 0.30, label: "Nghiên cứu khoa học / Bài báo (30%)", recommended_filter_quotes: false, recommended_filter_references: true },
+  { key: "thesis", threshold: 0.35, label: "Khóa luận / Luận văn tốt nghiệp (35%)", recommended_filter_quotes: false, recommended_filter_references: true },
+  { key: "academic_essay", threshold: 0.40, label: "Bài luận / Nghị luận / Essay (40%)", recommended_filter_quotes: false, recommended_filter_references: true },
+  { key: "balanced", threshold: 0.50, label: "Tiểu luận / Báo cáo tổng quát (50%)", recommended_filter_quotes: false, recommended_filter_references: true },
+  { key: "journalism", threshold: 0.55, label: "Báo chí / Tin tức / Truyền thông (55%)", recommended_filter_quotes: true, recommended_filter_references: false },
+  { key: "formal_doc", threshold: 0.60, label: "Hành chính / Pháp luật / Kỹ thuật (60%)", recommended_filter_quotes: true, recommended_filter_references: true },
+  { key: "literature", threshold: 0.65, label: "Bài văn / Văn học / Sáng tác (65%)", recommended_filter_quotes: true, recommended_filter_references: false },
+  { key: "lenient", threshold: 0.70, label: "Blog / Nội dung số / Tham khảo (70%)", recommended_filter_quotes: false, recommended_filter_references: false },
+];
+
+let currentPresetKey = "balanced";
+
+function findExtPresetMeta(key) {
+  const clean = String(key || "").trim().toLowerCase();
+  return EXT_PRESETS.find((p) => p.key === clean) || null;
+}
+
+function findExtPresetByPct(pct) {
+  const target = Math.round(Number(pct));
+  const hit = EXT_PRESETS.find((p) => Math.round(Number(p.threshold) * 100) === target);
+  return hit ? hit.key : null;
+}
+
+function syncExtPresetSelectUI(pct, explicitKey = null) {
+  if (!presetSelect) return;
+  const matched = explicitKey && findExtPresetMeta(explicitKey) ? explicitKey : findExtPresetByPct(pct);
+  currentPresetKey = matched;
+  const cOpt = presetSelect.querySelector('option[value="custom"]');
+  if (matched) {
+    presetSelect.value = matched;
+    if (cOpt) cOpt.hidden = true;
+  } else {
+    if (cOpt) {
+      cOpt.textContent = `Tùy chỉnh ngưỡng (${pct}%)`;
+      cOpt.hidden = false;
+    }
+    presetSelect.value = "custom";
+  }
+}
+
+async function syncExtPresetsFromBackend() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/presets`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.presets) && data.presets.length > 0 && presetSelect) {
+      EXT_PRESETS = data.presets;
+      const prevPct = parseInt(thresholdSlider.value, 10) || 50;
+      presetSelect.innerHTML = "";
+      EXT_PRESETS.forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.key;
+        opt.textContent = p.label;
+        presetSelect.appendChild(opt);
+      });
+      const cOpt = document.createElement("option");
+      cOpt.value = "custom";
+      cOpt.textContent = "Tùy chỉnh ngưỡng";
+      cOpt.hidden = true;
+      presetSelect.appendChild(cOpt);
+      syncExtPresetSelectUI(prevPct, currentPresetKey);
+    }
+  } catch (_) {}
+}
 
 const btnScanPage = document.getElementById("btn-scan-page");
 const pageSourceBanner = document.getElementById("page-source-banner");
@@ -114,10 +181,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     btnScanPage?.classList.add("hidden");
   }
 
-  const saved = await storageGet(["threshold", "filter_quotes", "filter_references"]);
+  const saved = await storageGet(["threshold", "strictness_preset", "filter_quotes", "filter_references"]);
   if (typeof saved.threshold === "number") {
-    thresholdSlider.value = Math.round(saved.threshold * 100);
-    thresholdValEl.textContent = `${thresholdSlider.value}%`;
+    const pct = Math.round(saved.threshold * 100);
+    thresholdSlider.value = pct;
+    thresholdValEl.textContent = `${pct}%`;
+    syncExtPresetSelectUI(pct, saved.strictness_preset || null);
+  } else if (saved.strictness_preset && findExtPresetMeta(saved.strictness_preset)) {
+    const meta = findExtPresetMeta(saved.strictness_preset);
+    const pct = Math.round(meta.threshold * 100);
+    thresholdSlider.value = pct;
+    thresholdValEl.textContent = `${pct}%`;
+    syncExtPresetSelectUI(pct, meta.key);
   }
   if (typeof saved.filter_quotes === "boolean") {
     chkFilterQuotes.checked = saved.filter_quotes;
@@ -127,7 +202,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   updateCounts();
-  await checkApiHealth();
+  const isHealthy = await checkApiHealth();
+  if (isHealthy) {
+    syncExtPresetsFromBackend();
+  }
 
   apiStatusEl.addEventListener("click", async () => {
     statusTextEl.textContent = "Đang kiểm tra...";
@@ -287,10 +365,32 @@ textInput.addEventListener("input", () => {
   }
 });
 
+presetSelect?.addEventListener("change", () => {
+  const key = presetSelect.value;
+  if (!key || key === "custom") return;
+  const meta = findExtPresetMeta(key);
+  if (!meta) return;
+  const pct = Math.round(meta.threshold * 100);
+  currentPresetKey = meta.key;
+  thresholdSlider.value = pct;
+  thresholdValEl.textContent = `${pct}%`;
+  chkFilterQuotes.checked = Boolean(meta.recommended_filter_quotes);
+  chkFilterReferences.checked = Boolean(meta.recommended_filter_references);
+  const cOpt = presetSelect.querySelector('option[value="custom"]');
+  if (cOpt) cOpt.hidden = true;
+  storageSet({
+    threshold: meta.threshold,
+    strictness_preset: meta.key,
+    filter_quotes: chkFilterQuotes.checked,
+    filter_references: chkFilterReferences.checked,
+  });
+});
+
 thresholdSlider.addEventListener("input", (e) => {
   const val = parseInt(e.target.value, 10);
   thresholdValEl.textContent = `${val}%`;
-  storageSet({ threshold: val / 100 });
+  syncExtPresetSelectUI(val, null);
+  storageSet({ threshold: val / 100, strictness_preset: currentPresetKey });
 });
 
 chkFilterQuotes.addEventListener("change", () => {
@@ -422,6 +522,9 @@ async function runAnalysis() {
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("threshold", String(threshold));
+      if (currentPresetKey) {
+        formData.append("strictness_preset", currentPresetKey);
+      }
       formData.append("filter_quotes", String(chkFilterQuotes.checked));
       formData.append("filter_references", String(chkFilterReferences.checked));
 
@@ -437,6 +540,7 @@ async function runAnalysis() {
         body: JSON.stringify({
           text,
           threshold,
+          strictness_preset: currentPresetKey,
           title: activePageTitle || text.slice(0, 45),
           filter_quotes: chkFilterQuotes.checked,
           filter_references: chkFilterReferences.checked,
