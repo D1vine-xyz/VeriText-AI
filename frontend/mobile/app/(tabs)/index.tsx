@@ -66,19 +66,28 @@ interface SelectedAttachment {
   kind: "image" | "document";
 }
 
-const SAMPLE_TEXTS: { label: string; text: string }[] = [
+const SAMPLE_TEXTS: { label: string; preset: StrictnessPreset; text: string }[] = [
   {
-    label: "Mẫu Tiếng Việt (AI)",
+    label: "Nghiên cứu KH (AI · 30%)",
+    preset: "strict",
     text:
-      "Trong bối cảnh chuyển đổi số mạnh mẽ hiện nay, trí tuệ nhân tạo đóng vai trò then chốt trong việc tối ưu hóa quy trình giảng dạy và nghiên cứu khoa học tại các trường đại học. Thứ nhất, các hệ thống học máy hiện đại giúp cá nhân hóa lộ trình học tập cho từng sinh viên dựa trên dữ liệu hành vi. Thứ hai, việc tự động hóa chấm điểm và phân tích học liệu giúp giảng viên tiết kiệm đáng kể thời gian hành chính. Tóm lại, tích hợp công nghệ AI một cách có trách nhiệm sẽ nâng cao toàn diện chất lượng giáo dục đại học trong kỷ nguyên mới.",
+      "Trong bối cảnh chuyển đổi số mạnh mẽ hiện nay, trí tuệ nhân tạo đóng vai trò then chốt trong việc tối ưu hóa quy trình giảng dạy và nghiên cứu khoa học tại các trường đại học. Thứ nhất, các hệ thống học máy hiện đại giúp cá nhân hóa lộ trình học tập cho từng sinh viên dựa trên dữ liệu hành vi. Thứ hai, việc tự động hóa phân tích học liệu giúp giảng viên tiết kiệm đáng kể thời gian hành chính. Tóm lại, tích hợp công nghệ AI một cách có trách nhiệm sẽ nâng cao toàn diện chất lượng giáo dục đại học trong kỷ nguyên mới.",
   },
   {
-    label: "Mẫu Tiếng Việt (Người viết)",
+    label: "Bài văn / Tản văn (Người · 65%)",
+    preset: "literature",
+    text:
+      "Chiều cuối thu trên con hẻm nhỏ dẫn ra bờ kênh, gió thổi lùa qua mái tôn cũ nghe lạch cạch như tiếng gọi quen từ nhiều năm trước. Mẹ tôi vẫn giữ thói quen kê chiếc ghế gỗ thấp ngay hiên nhà, nhặt từng nắm rau muống vừa hái ngoài vườn nhỏ rồi kể chuyện mấy người hàng xóm mới chuyển đến đầu ngõ. Có những buổi trời sập tối rất nhanh, đèn đường vàng nhạt vừa bật sáng cũng là lúc mùi cơm mới nấu lẫn mùi cá kho tiêu bay ra từ gian bếp hẹp, khiến bước chân đi làm về muộn bỗng chùng lại nhẹ tênh.",
+  },
+  {
+    label: "Tiểu luận tự viết (Người · 50%)",
+    preset: "balanced",
     text:
       "Chiều thứ sáu tuần trước, cả nhóm mình ngồi ở góc thư viện tầng ba để sửa lại phần thực nghiệm cho kịp hạn nộp sáng thứ hai. Lúc chạy lại bộ kiểm thử trên dữ liệu tiếng Việt, tụi mình mới phát hiện vài đoạn trích từ PDF bị dính ký tự xuống dòng lộn xộn nên điểm số lệch hẳn đi. Sau hai tiếng lọc tay từng mẫu và viết thêm hàm chuẩn hóa dấu câu, kết quả cuối cùng mới khớp được với bảng log của tuần trước.",
   },
   {
-    label: "Mẫu Tiếng Anh (AI)",
+    label: "Bài luận Tiếng Anh (AI · 40%)",
+    preset: "academic_essay",
     text:
       "Furthermore, the rapid integration of large language models into academic workflows has fundamentally reshaped how students synthesize complex literature and construct formal arguments. Consequently, universities must establish transparent evaluation frameworks that balance technological innovation with rigorous standards of scholarly integrity. Ultimately, combining statistical stylometry with contextual transformer representations provides a reliable foundation for verifying authorship across diverse educational domains.",
   },
@@ -433,7 +442,11 @@ export default function ScanScreen() {
 
   const handleFillSample = () => {
     const chosen = SAMPLE_TEXTS[sampleIndex % SAMPLE_TEXTS.length];
+    const meta = getPresetMeta(chosen.preset);
     setSampleIndex((prev) => prev + 1);
+    setPreset(meta.key);
+    setFilterQuotes(meta.recommendedFilterQuotes);
+    setFilterReferences(meta.recommendedFilterReferences);
     setAttachment(null);
     setLocalError(null);
     setOcrFilledNote(`Đã nạp ${chosen.label}. Nhấn Scan để kiểm tra ngay.`);

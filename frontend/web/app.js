@@ -208,6 +208,7 @@ const btnClear = document.getElementById("btn-clear");
 const btnSampleAi = document.getElementById("btn-sample-ai");
 const btnSampleHuman = document.getElementById("btn-sample-human");
 const btnSampleAiVi = document.getElementById("btn-sample-ai-vi");
+const btnSampleLitVi = document.getElementById("btn-sample-lit-vi");
 const btnSampleHumanVi = document.getElementById("btn-sample-human-vi");
 const btnSampleBypass = document.getElementById("btn-sample-bypass");
 const btnExportPdf = document.getElementById("btn-export-pdf");
@@ -912,12 +913,16 @@ btnClear.addEventListener("click", () => {
   if (btnCopyAuditCode) btnCopyAuditCode.classList.add("hidden");
 });
 
-function applySampleText(sampleContent, sampleLabel) {
+function applySampleText(sampleContent, sampleLabel, presetKey = null) {
   clearSelectedUploadFile();
   closeSampleDropdown();
+  if (presetKey) {
+    applyPresetOnMainWorkspace(presetKey, { applyRecommendedFilters: true });
+  }
   textInput.value = sampleContent;
   updateTextCounts();
-  showToast(`Đã nạp ${sampleLabel} — nhấn Ctrl + Enter để kiểm tra!`, "info", 2500);
+  const presetSuffix = presetKey ? ` · ${getPresetShortLabel(presetKey)} (${getPresetPct(presetKey)}%)` : "";
+  showToast(`Đã nạp ${sampleLabel}${presetSuffix} — nhấn Ctrl + Enter để kiểm tra!`, "info", 2800);
 }
 
 btnSampleAi.addEventListener("click", () => {
@@ -926,7 +931,8 @@ btnSampleAi.addEventListener("click", () => {
     + "These sophisticated architectures leverage deep contextual self-attention layers to produce coherent, syntactically fluent discourse. "
     + "However, the widespread dissemination of synthetic content introduces non-trivial risks regarding academic dishonesty and journalistic trust. "
     + "Therefore, developing resilient multi-model ensemble detection frameworks is of paramount importance to safeguard digital information fidelity.",
-    "Mẫu AI Tiếng Anh"
+    "Bài luận học thuật (AI · EN)",
+    "academic_essay"
   );
 });
 
@@ -936,18 +942,36 @@ btnSampleHuman.addEventListener("click", () => {
     + "The study of animal conditioning and learning used in this field was developed from comparative psychology. "
     + "It has also been strongly influenced by research in ethology, behavioral ecology, and evolutionary psychology; the alternative name cognitive ethology is sometimes used. "
     + "Many behaviors associated with the term animal intelligence are also subsumed within animal cognition.",
-    "Mẫu Người Tiếng Anh"
+    "Học thuật tự nhiên (Người · EN)",
+    "balanced"
   );
 });
 
 if (btnSampleAiVi) {
   btnSampleAiVi.addEventListener("click", () => {
     applySampleText(
-      "Trí tuệ nhân tạo (AI) ngày nay đang đóng vai trò then chốt trong sự phát triển của nền công nghệ toàn cầu. "
-      + "Các mô hình xử lý ngôn ngữ tự nhiên hiện đại có khả năng tiếp nhận và xử lý lượng thông tin khổng lồ một cách ấn tượng. "
-      + "Tuy nhiên, sự xuất hiện ngày càng phổ biến của các nội dung do máy sinh đòi hỏi các giải pháp kiểm định nghiêm ngặt và đáng tin cậy. "
-      + "Chính vì vậy, việc ứng dụng các mô hình học sâu như PhoBERT vào bài toán phát hiện văn bản AI là một hướng đi vô cùng cấp thiết.",
-      "Mẫu AI Tiếng Việt"
+      "Trong bối cảnh chuyển đổi số mạnh mẽ của giáo dục đại học hiện nay, trí tuệ nhân tạo tạo sinh đang đóng vai trò then chốt trong việc tái định hình phương thức nghiên cứu, tổng hợp tri thức và biên soạn tài liệu khoa học. "
+      + "Thứ nhất, các mô hình ngôn ngữ lớn hiện đại sở hữu khả năng tổng hợp thông tin đa lĩnh vực và xây dựng cấu trúc lập luận mạch lạc với tốc độ vượt trội so với phương pháp thủ công truyền thống. "
+      + "Thứ hai, sự phổ biến nhanh chóng của nội dung do máy sinh đặt ra những thách thức không nhỏ đối với chuẩn mực liêm chính học thuật và độ tin cậy của quá trình phản biện độc lập. "
+      + "Chính vì vậy, việc nghiên cứu và triển khai kiến trúc kết hợp đa mô hình ngôn ngữ tiền huấn luyện cùng đặc trưng thống kê phân phối xác suất là một hướng tiếp cận vô cùng cấp thiết.\n\n"
+      + "Tài liệu tham khảo:\n"
+      + "[1] Vaswani, A. et al. (2017). Attention Is All You Need. NeurIPS.\n"
+      + "[2] Nguyen, D. Q., & Nguyen, A. T. (2020). PhoBERT: Pre-trained language models for Vietnamese. EMNLP.",
+      "Nghiên cứu khoa học (AI · VI)",
+      "strict"
+    );
+  });
+}
+
+if (btnSampleLitVi) {
+  btnSampleLitVi.addEventListener("click", () => {
+    applySampleText(
+      "Chiều cuối thu trên con hẻm nhỏ dẫn ra bờ kênh, gió thổi lùa qua mái tôn cũ nghe lạch cạch như tiếng gọi quen từ nhiều năm trước. "
+      + "Mẹ tôi vẫn giữ thói quen kê chiếc ghế gỗ thấp ngay hiên nhà, nhặt từng nắm rau muống vừa hái ngoài vườn nhỏ rồi kể chuyện mấy người hàng xóm mới chuyển đến đầu ngõ. "
+      + "Có những buổi trời sập tối rất nhanh, đèn đường vàng nhạt vừa bật sáng cũng là lúc mùi cơm mới nấu lẫn mùi cá kho tiêu bay ra từ gian bếp hẹp, khiến bước chân đi làm về muộn bỗng chùng lại nhẹ tênh. "
+      + "Lớn lên rồi, đi qua nhiều thành phố sáng đèn hơn, tôi mới hiểu thứ giữ lòng người ấm lại sau những ngày mỏi mệt đôi khi không nằm ở những thành tựu ồn ào, mà nằm ở chính mùi khói bếp và một buổi chiều yên ả như thế.",
+      "Bài văn / Tản văn (Người · VI)",
+      "literature"
     );
   });
 }
@@ -959,7 +983,8 @@ if (btnSampleHumanVi) {
       + "Đi du lịch không được, về quê không xong, gặp gỡ, thăm nom ai đó cũng phải hỏi kỹ càng bởi chỗ nào cũng bị cảnh báo. "
       + "Bố mẹ, anh chị, hàng xóm của tôi đều là F2, F3, con phố tôi ở cũng có người F0 rồi. "
       + "Đành bó chân ở nhà viết bài, đọc sách, nghiên cứu tài liệu, soạn bài giảng, dạy con học và tập thể dục qua ngày.",
-      "Mẫu Người Tiếng Việt"
+      "Tự sự / Báo chí (Người · VI)",
+      "journalism"
     );
   });
 }
@@ -975,7 +1000,8 @@ if (btnSampleBypass) {
       + "Tài liệu tham khảo:\n"
       + "[1] Vaswani et al. (2017). Attention Is All You Need. NeurIPS.\n"
       + "[2] Nguyen & Nguyen (2020). PhoBERT: Pre-trained language models for Vietnamese.",
-      "Mẫu Lách Luật Anti-Bypass"
+      "Mẫu Lách Luật Anti-Bypass",
+      "strict"
     );
   });
 }

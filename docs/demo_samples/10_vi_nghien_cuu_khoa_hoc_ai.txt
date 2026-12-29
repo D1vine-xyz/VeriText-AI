@@ -1,0 +1,8 @@
+Trong bối cảnh chuyển đổi số mạnh mẽ của giáo dục đại học hiện nay, trí tuệ nhân tạo tạo sinh đang đóng vai trò then chốt trong việc tái định hình phương thức nghiên cứu, tổng hợp tri thức và biên soạn tài liệu khoa học. Thứ nhất, các mô hình ngôn ngữ lớn hiện đại sở hữu khả năng tổng hợp thông tin đa lĩnh vực và xây dựng cấu trúc lập luận mạch lạc với tốc độ vượt trội so với phương pháp thủ công truyền thống. Thứ hai, sự phổ biến nhanh chóng của nội dung do máy sinh đặt ra những thách thức không nhỏ đối với chuẩn mực liêm chính học thuật, tính nguyên bản của công bố khoa học và độ tin cậy của quá trình phản biện độc lập.
+
+Bên cạnh đó, các bộ phát hiện đơn mô hình truyền thống thường gặp hạn chế đáng kể khi đối mặt với văn bản được diễn đạt lại bởi các họ mô hình chưa từng xuất hiện trong tập huấn luyện. Chính vì vậy, việc nghiên cứu và triển khai kiến trúc kết hợp đa mô hình ngôn ngữ tiền huấn luyện cùng đặc trưng thống kê phân phối xác suất là một hướng tiếp cận vô cùng cấp thiết nhằm nâng cao tính bền vững, giảm thiểu tỷ lệ báo nhầm và hỗ trợ kiểm định minh bạch trong môi trường học thuật.
+
+Tài liệu tham khảo:
+[1] Vaswani, A. et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems (NeurIPS).
+[2] Nguyen, D. Q., & Nguyen, A. T. (2020). PhoBERT: Pre-trained language models for Vietnamese. Findings of EMNLP 2020.
+[3] Bao, G. et al. (2024). Fast-DetectGPT: Efficient Zero-Shot Detection of Machine-Generated Text via Conditional Probability Curvature. ICLR 2024.
