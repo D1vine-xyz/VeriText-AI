@@ -261,7 +261,7 @@
         <div class="drawer-section-head">
           <div>
             <h4 id="sb-classes-title">Lớp học phần</h4>
-            <p id="sb-classes-subtitle">Chọn nhanh lớp để áp dụng ngưỡng chấm &amp; chấm bài tức thì.</p>
+            <p id="sb-classes-subtitle">Chọn nhanh lớp để áp dụng cấu hình kiểm tra AI tức thì.</p>
           </div>
         </div>
 
@@ -311,15 +311,22 @@
 
         <div class="drawer-tool-box">
           <div class="drawer-tool-head">
-            <span class="drawer-tool-title">Ngưỡng chấm mặc định</span>
+            <span class="drawer-tool-title">Thể loại &amp; ngưỡng kiểm tra AI</span>
             <span id="sb-pref-threshold-val" class="drawer-check-badge">50%</span>
           </div>
-          <div class="drawer-preset-row" id="sb-default-preset-group">
-            <button type="button" class="drawer-preset-btn" data-default-preset="strict">30%</button>
-            <button type="button" class="drawer-preset-btn active" data-default-preset="balanced">50%</button>
-            <button type="button" class="drawer-preset-btn" data-default-preset="lenient">70%</button>
-          </div>
-          <input type="range" id="sb-pref-threshold-range" class="drawer-range-input" min="10" max="90" step="5" value="50" aria-label="Ngưỡng cảnh báo mặc định">
+          <select id="sb-default-preset-select" class="drawer-input drawer-input-compact" aria-label="Thể loại văn bản kiểm tra AI mặc định">
+            <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+            <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+            <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+            <option value="balanced" selected>Tiểu luận / Báo cáo tổng quát (50%)</option>
+            <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+            <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+            <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+            <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
+            <option value="custom" hidden>Ngưỡng tùy chỉnh</option>
+          </select>
+          <p id="sb-default-preset-desc" class="drawer-tool-hint" style="margin-top: 6px;">Mặc định cân bằng giữa độ nhạy phát hiện văn AI và tỷ lệ chống báo oan.</p>
+          <input type="range" id="sb-pref-threshold-range" class="drawer-range-input" min="10" max="90" step="5" value="50" aria-label="Ngưỡng nhận diện AI mặc định">
           <div class="drawer-pref-checks">
             <label class="drawer-pref-check">
               <input type="checkbox" id="sb-pref-filter-quotes">
@@ -482,13 +489,21 @@
           </button>
         </div>
 
-        <!-- Academic Presets & Smart Filter Bar -->
+        <!-- Text-Genre AI Detection Presets & Smart Filter Bar -->
         <div class="academic-controls-bar">
           <div class="preset-group">
-            <span class="controls-label">Chế độ chấm:</span>
-            <button type="button" class="preset-pill-btn" data-preset="strict" data-val="30" title="Khóa luận / Nghiên cứu: Ngưỡng 30% (Nghiêm ngặt)">Khóa luận (30%)</button>
-            <button type="button" class="preset-pill-btn active" data-preset="balanced" data-val="50" title="Tiểu luận môn học: Ngưỡng 50% (Cân bằng)">Tiểu luận (50%)</button>
-            <button type="button" class="preset-pill-btn" data-preset="lenient" data-val="70" title="Bài tập tham khảo: Ngưỡng 70% (Nới lỏng)">Tham khảo (70%)</button>
+            <span class="controls-label">Thể loại văn bản:</span>
+            <select id="scan-preset-select" class="inline-meta-select preset-genre-select" aria-label="Thể loại văn bản kiểm tra AI" title="Chọn thể loại văn bản để tự động áp ngưỡng và bộ lọc nhận diện AI phù hợp">
+              <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+              <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+              <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+              <option value="balanced" selected>Tiểu luận / Báo cáo tổng quát (50%)</option>
+              <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+              <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+              <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+              <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
+              <option value="custom" hidden>Tùy chỉnh ngưỡng</option>
+            </select>
           </div>
           <div class="filter-toggles-group">
             <select id="scan-class-select" class="inline-meta-select hidden" title="Gắn lượt kiểm tra này vào Lớp học phần">
@@ -499,7 +514,7 @@
               <option value="vi">Tiếng Việt</option>
               <option value="en">Tiếng Anh</option>
             </select>
-            <label class="filter-checkbox-label" title="Tự động bỏ qua các đoạn trích dẫn nguyên văn dài (>= 8 từ) trong ngoặc kép để tránh chấm oan">
+            <label class="filter-checkbox-label" title="Tự động bỏ qua các đoạn trích dẫn nguyên văn dài (>= 8 từ) trong ngoặc kép để tránh báo nhầm">
               <input type="checkbox" id="chk-filter-quotes">
               <span>Bỏ trích dẫn "..."</span>
             </label>
@@ -508,6 +523,10 @@
               <span>Bỏ Tài liệu tham khảo</span>
             </label>
           </div>
+        </div>
+        <div id="scan-preset-hint" class="preset-genre-hint">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span id="scan-preset-hint-text">Mặc định cân bằng giữa độ nhạy phát hiện văn AI và tỷ lệ chống báo oan.</span>
         </div>
 
         <!-- Bottom bar inside card -->
@@ -1436,11 +1455,16 @@
                 <input type="text" id="batch-name-input" class="auth-input" placeholder="Ví dụ: Lớp K16 - Kỹ thuật Phần mềm - Tiểu luận giữa kỳ" value="Lớp K16 - Tiểu luận Giữa kỳ">
               </div>
               <div class="batch-field">
-                <label for="batch-preset-select">Chế độ ngưỡng chấm:</label>
+                <label for="batch-preset-select">Thể loại văn bản kiểm tra AI:</label>
                 <select id="batch-preset-select" class="auth-input">
-                  <option value="strict">Khóa luận / Nghiên cứu (Nghiêm ngặt - 30%)</option>
-                  <option value="balanced" selected>Tiểu luận môn học (Cân bằng - 50%)</option>
-                  <option value="lenient">Bài tập tham khảo (Nới lỏng - 70%)</option>
+                  <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+                  <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+                  <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+                  <option value="balanced" selected>Tiểu luận / Báo cáo tổng quát (50%)</option>
+                  <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+                  <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+                  <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+                  <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
                 </select>
               </div>
             </div>
@@ -2399,11 +2423,16 @@
             <input type="datetime-local" id="drive-input-assign-due" class="auth-input">
           </div>
           <div class="batch-field">
-            <label for="drive-input-assign-preset">Chế độ ngưỡng kiểm định</label>
+            <label for="drive-input-assign-preset">Thể loại văn bản kiểm tra AI</label>
             <select id="drive-input-assign-preset" class="auth-input">
-              <option value="strict">Khóa luận / Nghiên cứu (30%)</option>
-              <option value="balanced" selected>Tiểu luận môn học (50%)</option>
-              <option value="lenient">Bài tập tham khảo (70%)</option>
+              <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+              <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+              <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+              <option value="balanced" selected>Tiểu luận / Báo cáo tổng quát (50%)</option>
+              <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+              <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+              <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+              <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
             </select>
           </div>
         </div>

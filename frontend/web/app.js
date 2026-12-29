@@ -213,8 +213,176 @@ const btnSampleBypass = document.getElementById("btn-sample-bypass");
 const btnExportPdf = document.getElementById("btn-export-pdf");
 const resultActions = document.getElementById("result-actions");
 
-// DOM Elements - Academic Presets & Smart Filters
-const presetBtns = document.querySelectorAll(".preset-pill-btn[data-preset]");
+// DOM Elements - Text-Genre AI Check Presets & Smart Filters (Single Source of Truth)
+let AI_CHECK_PRESETS = [
+  {
+    key: "strict",
+    threshold: 0.30,
+    short_label: "Nghiên cứu khoa học",
+    label: "Nghiên cứu khoa học / Bài báo (30%)",
+    description: "Siết chặt dấu hiệu AI cho bài báo khoa học, nghiên cứu công bố và báo cáo thực nghiệm.",
+    recommended_filter_quotes: false,
+    recommended_filter_references: true,
+  },
+  {
+    key: "thesis",
+    threshold: 0.35,
+    short_label: "Khóa luận / Luận văn",
+    label: "Khóa luận / Luận văn tốt nghiệp (35%)",
+    description: "Phù hợp khóa luận, đồ án tốt nghiệp và luận văn cần độ nguyên bản cao.",
+    recommended_filter_quotes: false,
+    recommended_filter_references: true,
+  },
+  {
+    key: "academic_essay",
+    threshold: 0.40,
+    short_label: "Bài luận học thuật",
+    label: "Bài luận / Nghị luận / Essay (40%)",
+    description: "Phù hợp bài luận nghị luận, Essay tiếng Anh (IELTS/TOEFL) và bài phân tích chuyên sâu.",
+    recommended_filter_quotes: false,
+    recommended_filter_references: true,
+  },
+  {
+    key: "balanced",
+    threshold: 0.50,
+    short_label: "Tiểu luận / Tổng quát",
+    label: "Tiểu luận / Báo cáo tổng quát (50%)",
+    description: "Mặc định cân bằng giữa độ nhạy phát hiện văn AI và tỷ lệ chống báo oan.",
+    recommended_filter_quotes: false,
+    recommended_filter_references: true,
+  },
+  {
+    key: "journalism",
+    threshold: 0.55,
+    short_label: "Báo chí / Truyền thông",
+    label: "Báo chí / Tin tức / Truyền thông (55%)",
+    description: "Phù hợp bài báo, bản tin, phóng sự và nội dung PR có nhiều câu trích dẫn phát ngôn.",
+    recommended_filter_quotes: true,
+    recommended_filter_references: false,
+  },
+  {
+    key: "formal_doc",
+    threshold: 0.60,
+    short_label: "Pháp luật / Kỹ thuật",
+    label: "Hành chính / Pháp luật / Kỹ thuật (60%)",
+    description: "Nới ngưỡng cho văn bản pháp lý, quy định, hợp đồng và đặc tả kỹ thuật dùng cấu trúc chuẩn mực.",
+    recommended_filter_quotes: true,
+    recommended_filter_references: true,
+  },
+  {
+    key: "literature",
+    threshold: 0.65,
+    short_label: "Bài văn / Văn học",
+    label: "Bài văn / Văn học / Sáng tác (65%)",
+    description: "Phù hợp bài làm văn, truyện ngắn, tản văn, cảm thụ văn học — tránh báo nhầm nhịp điệu biểu cảm.",
+    recommended_filter_quotes: true,
+    recommended_filter_references: false,
+  },
+  {
+    key: "lenient",
+    threshold: 0.70,
+    short_label: "Blog / Tham khảo",
+    label: "Blog / Nội dung số / Tham khảo (70%)",
+    description: "Phù hợp blog, mạng xã hội, dàn ý hoặc bản nháp — chỉ cảnh báo khi dấu hiệu AI rất rõ ràng.",
+    recommended_filter_quotes: false,
+    recommended_filter_references: false,
+  },
+];
+
+function getPresetMeta(key) {
+  const clean = String(key || "").trim().toLowerCase();
+  return AI_CHECK_PRESETS.find((p) => p.key === clean) || null;
+}
+
+function getPresetThreshold(key, fallback = 0.5) {
+  const meta = getPresetMeta(key);
+  return meta ? Number(meta.threshold) : fallback;
+}
+
+function getPresetPct(key, fallback = 50) {
+  return Math.round(getPresetThreshold(key, fallback / 100) * 100);
+}
+
+function getPresetShortLabel(key) {
+  const meta = getPresetMeta(key);
+  return meta ? meta.short_label : "Tiểu luận / Tổng quát";
+}
+
+function getPresetFullLabel(key) {
+  const meta = getPresetMeta(key);
+  return meta ? meta.label : "Tiểu luận / Báo cáo tổng quát (50%)";
+}
+
+function findPresetByPct(pct) {
+  const target = Math.round(Number(pct));
+  const hit = AI_CHECK_PRESETS.find((p) => Math.round(Number(p.threshold) * 100) === target);
+  return hit ? hit.key : null;
+}
+
+function populatePresetSelect(selectEl, selectedKey = "balanced", includeCustom = false) {
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  AI_CHECK_PRESETS.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.key;
+    opt.textContent = p.label;
+    selectEl.appendChild(opt);
+  });
+  if (includeCustom) {
+    const cOpt = document.createElement("option");
+    cOpt.value = "custom";
+    cOpt.textContent = "Ngưỡng tùy chỉnh";
+    cOpt.hidden = true;
+    selectEl.appendChild(cOpt);
+  }
+  const hasVal = Array.from(selectEl.options).some((o) => o.value === selectedKey);
+  selectEl.value = hasVal ? selectedKey : (includeCustom ? "custom" : "balanced");
+}
+
+function updateScanPresetHint(presetKey, customPct = null) {
+  const hintText = document.getElementById("scan-preset-hint-text");
+  if (!hintText) return;
+  const meta = getPresetMeta(presetKey);
+  if (meta) {
+    hintText.textContent = meta.description;
+  } else {
+    const pct = customPct ?? Number(thresholdRange?.value || 50);
+    hintText.textContent = `Đang dùng ngưỡng nhận diện AI tùy chỉnh (${pct}%). Kéo thanh trượt hoặc chọn thể loại văn bản phù hợp.`;
+  }
+}
+
+function updateDrawerPresetDesc(presetKey, customPct = null) {
+  const descEl = document.getElementById("sb-default-preset-desc");
+  if (!descEl) return;
+  const meta = getPresetMeta(presetKey);
+  if (meta) {
+    descEl.textContent = meta.description;
+  } else {
+    const pct = customPct ?? Number(document.getElementById("sb-pref-threshold-range")?.value || 50);
+    descEl.textContent = `Ngưỡng nhận diện AI tùy chỉnh (${pct}%).`;
+  }
+}
+
+async function syncPresetsFromBackend() {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/presets`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.presets) && data.presets.length > 0) {
+      AI_CHECK_PRESETS = data.presets;
+      const curScan = currentStrictnessPreset || "custom";
+      populatePresetSelect(scanPresetSelect, curScan, true);
+      const sbSel = document.getElementById("sb-default-preset-select");
+      if (sbSel) populatePresetSelect(sbSel, sbSel.value || "balanced", true);
+      if (batchPresetSelect) populatePresetSelect(batchPresetSelect, batchPresetSelect.value || "balanced", false);
+      const driveSel = document.getElementById("drive-input-assign-preset");
+      if (driveSel) populatePresetSelect(driveSel, driveSel.value || "balanced", false);
+      updateScanPresetHint(currentStrictnessPreset);
+    }
+  } catch (_) {}
+}
+
+const scanPresetSelect = document.getElementById("scan-preset-select");
 const chkFilterQuotes = document.getElementById("chk-filter-quotes");
 const chkFilterReferences = document.getElementById("chk-filter-references");
 let currentStrictnessPreset = "balanced";
@@ -610,24 +778,31 @@ function updateTextCounts() {
 thresholdRange.addEventListener("input", () => {
   const val = parseInt(thresholdRange.value, 10);
   thresholdVal.textContent = `${val}%`;
-  currentStrictnessPreset = null;
-  presetBtns.forEach((b) => {
-    const match = parseInt(b.dataset.val, 10) === val;
-    b.classList.toggle("active", match);
-    if (match) currentStrictnessPreset = b.dataset.preset;
-  });
+  const matched = findPresetByPct(val);
+  currentStrictnessPreset = matched;
+  if (scanPresetSelect) {
+    const customOpt = scanPresetSelect.querySelector('option[value="custom"]');
+    if (matched) {
+      scanPresetSelect.value = matched;
+      if (customOpt) customOpt.hidden = true;
+    } else {
+      if (customOpt) {
+        customOpt.textContent = `Tùy chỉnh ngưỡng (${val}%)`;
+        customOpt.hidden = false;
+      }
+      scanPresetSelect.value = "custom";
+    }
+  }
+  updateScanPresetHint(matched, val);
 });
 
-presetBtns.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const val = btn.dataset.val;
-    currentStrictnessPreset = btn.dataset.preset;
-    thresholdRange.value = val;
-    thresholdVal.textContent = `${val}%`;
-    presetBtns.forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-  });
+scanPresetSelect?.addEventListener("change", () => {
+  const key = scanPresetSelect.value;
+  if (!key || key === "custom") return;
+  applyPresetOnMainWorkspace(key, { applyRecommendedFilters: true });
 });
+
+syncPresetsFromBackend();
 
 // File upload button
 if (btnUpload) {
@@ -3222,14 +3397,13 @@ async function runClassroomBatchScan() {
   }
 
   const preset = batchPresetSelect ? batchPresetSelect.value : "balanced";
-  const presetThresholds = { strict: 0.3, balanced: 0.5, lenient: 0.7 };
   const batchClassCode = (document.getElementById("batch-class-select")?.value || "").trim();
   const formData = new FormData();
   formData.append("batch_name", (batchNameInput && batchNameInput.value.trim()) || "Đợt chấm bài lớp học");
   if (batchClassCode) {
     formData.append("class_code", batchClassCode);
   }
-  formData.append("threshold", presetThresholds[preset] || 0.5);
+  formData.append("threshold", String(getPresetThreshold(preset, 0.5)));
   formData.append("strictness_preset", preset);
   formData.append("filter_quotes", batchFilterQuotes ? batchFilterQuotes.checked : false);
   formData.append("filter_references", batchFilterReferences ? batchFilterReferences.checked : true);
@@ -3763,9 +3937,24 @@ function renderAvatarIntoElement(el, avatarUrl, fullName, isTeacher) {
   }
 }
 
-function applyPresetOnMainWorkspace(presetKey) {
-  const btn = document.querySelector(`.preset-pill-btn[data-preset="${presetKey}"]`);
-  if (btn) btn.click();
+function applyPresetOnMainWorkspace(presetKey, options = {}) {
+  const { applyRecommendedFilters = false } = options;
+  const meta = getPresetMeta(presetKey) || getPresetMeta("balanced");
+  if (!meta) return;
+  const pct = Math.round(Number(meta.threshold) * 100);
+  currentStrictnessPreset = meta.key;
+  if (thresholdRange) thresholdRange.value = String(pct);
+  if (thresholdVal) thresholdVal.textContent = `${pct}%`;
+  if (scanPresetSelect) {
+    const customOpt = scanPresetSelect.querySelector('option[value="custom"]');
+    if (customOpt) customOpt.hidden = true;
+    scanPresetSelect.value = meta.key;
+  }
+  if (applyRecommendedFilters) {
+    if (chkFilterQuotes) chkFilterQuotes.checked = Boolean(meta.recommended_filter_quotes);
+    if (chkFilterReferences) chkFilterReferences.checked = Boolean(meta.recommended_filter_references);
+  }
+  updateScanPresetHint(meta.key, pct);
 }
 
 async function saveUserProfilePatch(patchPayload, successMsg = "Đã lưu hồ sơ vào SQL Server!") {
@@ -3847,9 +4036,11 @@ function syncAcademicSidebar() {
     }
 
     const defPreset = currentUser.default_preset || "balanced";
-    document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.defaultPreset === defPreset);
-    });
+    const sbPresetSel = document.getElementById("sb-default-preset-select");
+    if (sbPresetSel && getPresetMeta(defPreset)) {
+      sbPresetSel.value = defPreset;
+      updateDrawerPresetDesc(defPreset);
+    }
 
     if (gotoActionBtn) {
       gotoActionBtn.textContent = isTeacher ? "Mở Lớp học & Chấm bài" : "Mở Lớp học & Nộp bài";
@@ -4375,21 +4566,41 @@ function initAcademicSidebar() {
     }
   });
 
-  // Default Preset Selector (đồng bộ với thanh trượt cấu hình cá nhân)
-  document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const presetKey = btn.dataset.defaultPreset || "balanced";
-      const pctMap = { strict: 30, balanced: 50, lenient: 70 };
-      const pct = pctMap[presetKey] || 50;
-      const rangeEl = document.getElementById("sb-pref-threshold-range");
-      const valEl = document.getElementById("sb-pref-threshold-val");
-      if (rangeEl) rangeEl.value = String(pct);
-      if (valEl) valEl.textContent = `${pct}%`;
-      applyPresetOnMainWorkspace(presetKey);
-      document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-      });
-    });
+  // Default Preset Selector (đồng bộ thể loại kiểm tra AI với thanh trượt & bộ lọc cá nhân)
+  const sbDefaultPresetSelect = document.getElementById("sb-default-preset-select");
+  sbDefaultPresetSelect?.addEventListener("change", () => {
+    const presetKey = sbDefaultPresetSelect.value;
+    if (!presetKey || presetKey === "custom") return;
+    const meta = getPresetMeta(presetKey);
+    const pct = getPresetPct(presetKey, 50);
+    const rangeEl = document.getElementById("sb-pref-threshold-range");
+    const valEl = document.getElementById("sb-pref-threshold-val");
+    if (rangeEl) rangeEl.value = String(pct);
+    if (valEl) valEl.textContent = `${pct}%`;
+    if (meta) {
+      const sbQ = document.getElementById("sb-pref-filter-quotes");
+      const sbR = document.getElementById("sb-pref-filter-refs");
+      if (sbQ) sbQ.checked = Boolean(meta.recommended_filter_quotes);
+      if (sbR) sbR.checked = Boolean(meta.recommended_filter_references);
+    }
+    updateDrawerPresetDesc(presetKey, pct);
+    applyPresetOnMainWorkspace(presetKey, { applyRecommendedFilters: true });
+  });
+
+  // Đồng bộ gợi ý bộ lọc khi đổi thể loại ở Chấm .ZIP và Tạo đợt nộp bài
+  batchPresetSelect?.addEventListener("change", () => {
+    const meta = getPresetMeta(batchPresetSelect.value);
+    if (!meta) return;
+    if (batchFilterQuotes) batchFilterQuotes.checked = Boolean(meta.recommended_filter_quotes);
+    if (batchFilterReferences) batchFilterReferences.checked = Boolean(meta.recommended_filter_references);
+  });
+  document.getElementById("drive-input-assign-preset")?.addEventListener("change", (e) => {
+    const meta = getPresetMeta(e.target.value);
+    if (!meta) return;
+    const qEl = document.getElementById("drive-input-assign-quotes");
+    const rEl = document.getElementById("drive-input-assign-refs");
+    if (qEl) qEl.checked = Boolean(meta.recommended_filter_quotes);
+    if (rEl) rEl.checked = Boolean(meta.recommended_filter_references);
   });
 
   // Khởi tạo toàn bộ bảng Cấu hình Cá nhân hoá, Lớp học phần & Đánh giá 2 vai trò (Đợt 1)
@@ -4514,18 +4725,26 @@ function syncPersonalizationUI() {
   const threshPct = Math.round(Math.max(10, Math.min(90, (Number(prefs.default_threshold) || 0.5) * 100)));
 
   // 1. Áp dụng lên khu vực quét chính
+  const matchedPreset = findPresetByPct(threshPct);
   if (thresholdRange && thresholdVal) {
     thresholdRange.value = String(threshPct);
     thresholdVal.textContent = `${threshPct}%`;
   }
-  document.querySelectorAll(".preset-pill-btn[data-preset]").forEach((btn) => {
-    const isMatch = Number(btn.dataset.val) === threshPct;
-    btn.classList.toggle("active", isMatch);
-    if (isMatch) currentStrictnessPreset = btn.dataset.preset;
-  });
-  if (![30, 50, 70].includes(threshPct)) {
-    currentStrictnessPreset = null;
+  currentStrictnessPreset = matchedPreset;
+  if (scanPresetSelect) {
+    const customOpt = scanPresetSelect.querySelector('option[value="custom"]');
+    if (matchedPreset) {
+      scanPresetSelect.value = matchedPreset;
+      if (customOpt) customOpt.hidden = true;
+    } else {
+      if (customOpt) {
+        customOpt.textContent = `Tùy chỉnh ngưỡng (${threshPct}%)`;
+        customOpt.hidden = false;
+      }
+      scanPresetSelect.value = "custom";
+    }
   }
+  updateScanPresetHint(matchedPreset, threshPct);
 
   if (chkFilterQuotes) chkFilterQuotes.checked = Boolean(prefs.default_filter_quotes);
   if (chkFilterReferences) chkFilterReferences.checked = Boolean(prefs.default_filter_references);
@@ -4540,12 +4759,23 @@ function syncPersonalizationUI() {
   // 3. Đồng bộ lên ngăn Tiện ích (Left Drawer)
   const sbRange = document.getElementById("sb-pref-threshold-range");
   const sbVal = document.getElementById("sb-pref-threshold-val");
+  const sbPresetSel = document.getElementById("sb-default-preset-select");
   if (sbRange) sbRange.value = String(threshPct);
   if (sbVal) sbVal.textContent = `${threshPct}%`;
-  document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((btn) => {
-    const map = { strict: 30, balanced: 50, lenient: 70 };
-    btn.classList.toggle("active", map[btn.dataset.defaultPreset] === threshPct);
-  });
+  if (sbPresetSel) {
+    const cOpt = sbPresetSel.querySelector('option[value="custom"]');
+    if (matchedPreset) {
+      sbPresetSel.value = matchedPreset;
+      if (cOpt) cOpt.hidden = true;
+    } else {
+      if (cOpt) {
+        cOpt.textContent = `Ngưỡng tùy chỉnh (${threshPct}%)`;
+        cOpt.hidden = false;
+      }
+      sbPresetSel.value = "custom";
+    }
+  }
+  updateDrawerPresetDesc(matchedPreset, threshPct);
 
   const sbQuotes = document.getElementById("sb-pref-filter-quotes");
   const sbRefs = document.getElementById("sb-pref-filter-refs");
@@ -4905,10 +5135,22 @@ function initPersonalizationAndRolePanels() {
   sbRange?.addEventListener("input", () => {
     const pct = Number(sbRange.value || 50);
     if (sbVal) sbVal.textContent = `${pct}%`;
-    document.querySelectorAll("#sb-default-preset-group .drawer-preset-btn").forEach((btn) => {
-      const map = { strict: 30, balanced: 50, lenient: 70 };
-      btn.classList.toggle("active", map[btn.dataset.defaultPreset] === pct);
-    });
+    const matched = findPresetByPct(pct);
+    const sbPresetSel = document.getElementById("sb-default-preset-select");
+    if (sbPresetSel) {
+      const cOpt = sbPresetSel.querySelector('option[value="custom"]');
+      if (matched) {
+        sbPresetSel.value = matched;
+        if (cOpt) cOpt.hidden = true;
+      } else {
+        if (cOpt) {
+          cOpt.textContent = `Ngưỡng tùy chỉnh (${pct}%)`;
+          cOpt.hidden = false;
+        }
+        sbPresetSel.value = "custom";
+      }
+    }
+    updateDrawerPresetDesc(matched, pct);
   });
 
   // 2. Nút chuyển đổi cỡ chữ đọc bài (áp dụng tức thì)
@@ -4954,6 +5196,7 @@ function initPersonalizationAndRolePanels() {
     const btn = document.getElementById("btn-sb-save-prefs");
     if (btn) btn.disabled = true;
     const pct = Number(document.getElementById("sb-pref-threshold-range")?.value || 50);
+    const selPreset = document.getElementById("sb-default-preset-select")?.value;
     const activeFontBtn = document.querySelector("#sb-pref-font-group .drawer-seg-btn.active");
     const patch = {
       default_threshold: Math.round(pct) / 100,
@@ -4963,6 +5206,9 @@ function initPersonalizationAndRolePanels() {
       reading_font_size: activeFontBtn?.dataset.fontSize || "standard",
       domain_whitelist: [...draftDomainWhitelist],
     };
+    if (selPreset && selPreset !== "custom") {
+      patch.default_preset = selPreset;
+    }
     await saveUserPreferencesPatch(patch, "Đã lưu cấu hình cá nhân hoá thành công!");
     if (btn) btn.disabled = false;
   });
@@ -4973,8 +5219,8 @@ function initPersonalizationAndRolePanels() {
     if (!code) return;
     const cls = (currentUser?.managed_classes || []).find((c) => c.code === code);
     if (cls && cls.preset) {
-      applyPresetOnMainWorkspace(cls.preset);
-      showToast(`Đã áp dụng ngưỡng lớp ${cls.code} (${cls.preset === "strict" ? "30%" : cls.preset === "lenient" ? "70%" : "50%"}).`, "info", 2200);
+      applyPresetOnMainWorkspace(cls.preset, { applyRecommendedFilters: true });
+      showToast(`Đã áp dụng cấu hình lớp ${cls.code} (${getPresetFullLabel(cls.preset)}).`, "info", 2400);
     }
   });
 
@@ -5702,7 +5948,7 @@ function initCommandPalette() {
       {
         group: "Công cụ & Tiện ích",
         title: "Mở Cấu hình Cá nhân hoá & Từ điển miễn trừ",
-        sub: isLoggedIn ? "Chỉnh ngưỡng chấm mặc định, lọc trích dẫn và Domain Whitelist" : "Yêu cầu đăng nhập để đồng bộ cá nhân hoá",
+        sub: isLoggedIn ? "Chỉnh thể loại văn bản, ngưỡng nhận diện AI mặc định và Từ điển miễn trừ" : "Yêu cầu đăng nhập để đồng bộ cá nhân hoá",
         keywords: "ca nhan hoa cau hinh tu dien mien tru whitelist preferences",
         icon: CMD_ICONS.sliders,
         badge: isLoggedIn ? "Tiện ích" : "Đăng nhập",
@@ -5945,12 +6191,6 @@ const DRIVE_SUBMISSION_STATUS_META = {
   interview: { label: "Mời trao đổi", cls: "status-interview" },
 };
 
-const DRIVE_PRESET_THRESHOLD = {
-  strict: 0.3,
-  balanced: 0.5,
-  lenient: 0.7,
-};
-
 function resetClassroomDriveState() {
   _driveCourses = [];
   _driveActiveCourse = null;
@@ -6182,7 +6422,7 @@ function initClassroomDriveUI() {
       instructions: (document.getElementById("drive-input-assign-inst")?.value || "").trim(),
       due_at: (document.getElementById("drive-input-assign-due")?.value || "").trim() || null,
       strictness_preset: preset,
-      threshold: DRIVE_PRESET_THRESHOLD[preset] || 0.5,
+      threshold: getPresetThreshold(preset, 0.5),
       filter_quotes: Boolean(document.getElementById("drive-input-assign-quotes")?.checked),
       filter_references: Boolean(document.getElementById("drive-input-assign-refs")?.checked),
       allow_student_see_ai: Boolean(document.getElementById("drive-input-assign-see-ai")?.checked),
@@ -6607,7 +6847,7 @@ function renderDriveCourseDetail(c) {
             <div class="drive-assign-row-meta">
               <span>Hạn nộp: ${escapeHtml(a.due_at || "Không giới hạn")}</span>
               <span>•</span>
-              <span>Ngưỡng: ${Math.round(Number(a.threshold || 0.5) * 100)}%</span>
+              <span>${escapeHtml(a.preset_label || `${getPresetShortLabel(a.strictness_preset)} (${Math.round(Number(a.threshold || 0.5) * 100)}%)`)}</span>
               ${a.allow_resubmit ? "<span>• Cho nộp lại bản sửa</span>" : ""}
             </div>
           </div>
@@ -6680,7 +6920,10 @@ function renderDriveAssignmentDetail(a) {
     stPill.className = `drive-status-pill ${a.status === "open" ? "status-open" : "status-closed"}`;
   }
   if (el("drive-ad-due-pill")) el("drive-ad-due-pill").textContent = `Hạn nộp: ${a.due_at || "Không giới hạn"}`;
-  if (el("drive-ad-preset-pill")) el("drive-ad-preset-pill").textContent = `Ngưỡng: ${Math.round(Number(a.threshold || 0.5) * 100)}% (${a.strictness_preset || "balanced"})`;
+  if (el("drive-ad-preset-pill")) {
+    const presetDesc = a.preset_label || `${getPresetShortLabel(a.strictness_preset)} (${Math.round(Number(a.threshold || 0.5) * 100)}%)`;
+    el("drive-ad-preset-pill").textContent = `Kiểm tra AI: ${presetDesc}`;
+  }
 
   if (el("drive-ad-teacher-actions")) el("drive-ad-teacher-actions").classList.toggle("hidden", !isTeacher);
   if (el("btn-drive-toggle-status")) el("btn-drive-toggle-status").textContent = a.status === "open" ? "Đóng đợt nộp" : "Mở lại đợt nộp";
