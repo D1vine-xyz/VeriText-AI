@@ -303,6 +303,83 @@ def list_detection_presets() -> List[Dict[str, Any]]:
     return [dict(item) for item in DETECTION_PRESETS]
 
 
+SHORT_TEXT_MIN_WORDS = 35
+
+_VI_DIACRITIC_SET = set(
+    "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+)
+_COMMON_VI_PLAIN_WORDS = {
+    "khong", "nhung", "trong", "cua", "cho", "voi", "duoc", "nhieu", "nguoi",
+    "nay", "khi", "cac", "mot", "nhu", "the", "con", "hay", "van", "rat",
+}
+_COMMON_EN_MARKERS = {
+    "the", "and", "with", "from", "this", "that", "which", "their", "these",
+    "those", "have", "has", "been", "into", "between", "through", "however",
+    "therefore", "furthermore", "moreover", "system", "model", "models",
+    "framework", "performance", "learning", "architecture", "analysis", "data",
+    "language", "training", "evaluation", "feature", "features", "network",
+}
+
+
+def assess_statistical_context(text: str, routed_language: str = "vi") -> Dict[str, Any]:
+    """
+    Đánh giá bối cảnh thống kê của văn bản đầu vào (sau khi lọc trích dẫn/tham khảo):
+    1. Cảnh báo văn bản ngắn (< 35 từ): minh bạch biên độ dao động thống kê cao.
+    2. Phát hiện trộn song ngữ Anh - Việt đáng kể (Code-Switching >= 18% mỗi ngôn ngữ):
+       chú thích rõ ngôn ngữ chính đã được Router lựa chọn.
+    """
+    words = [w for w in (text or "").strip().split() if w]
+    word_count = len(words)
+    is_short = 0 < word_count < SHORT_TEXT_MIN_WORDS
+    short_msg = (
+        f"Văn bản ngắn ({word_count} từ < {SHORT_TEXT_MIN_WORDS} từ khuyến nghị): "
+        "các đặc trưng thống kê (Burstiness, MATTR, độ cong xác suất GPT-2) có biên độ dao động cao, chỉ nên dùng để tham khảo nhanh."
+        if is_short
+        else ""
+    )
+
+    alpha_tokens = re.findall(r"[^\W\d_]{2,}", (text or "").lower(), flags=re.UNICODE)
+    vi_hits = 0
+    en_hits = 0
+    for tok in alpha_tokens:
+        if any(ch in _VI_DIACRITIC_SET for ch in tok) or tok in _COMMON_VI_PLAIN_WORDS:
+            vi_hits += 1
+        elif tok.isascii() and (
+            tok in _COMMON_EN_MARKERS
+            or (len(tok) >= 5 and tok.endswith(("tion", "ment", "ness", "able", "ible", "ing", "ed", "ly", "ive", "ous")))
+        ):
+            en_hits += 1
+
+    denom = max(len(alpha_tokens), 1)
+    vi_share = vi_hits / denom
+    en_share = en_hits / denom
+    is_code_switched = (
+        word_count >= 12
+        and vi_hits >= 3
+        and en_hits >= 3
+        and vi_share >= 0.16
+        and en_share >= 0.16
+    )
+    route_name = "Tiếng Việt (Hybrid v4 VI)" if str(routed_language).lower() == "vi" else "Tiếng Anh (Hybrid v4 EN)"
+    cs_note = (
+        f"Phát hiện văn bản pha trộn song ngữ Anh – Việt (~{int(round(vi_share * 100))}% dấu hiệu Việt / "
+        f"~{int(round(en_share * 100))}% thuật ngữ Anh). Hệ thống đã định tuyến theo mạch ngôn ngữ chính: {route_name}."
+        if is_code_switched
+        else ""
+    )
+
+    return {
+        "word_count": word_count,
+        "min_recommended_words": SHORT_TEXT_MIN_WORDS,
+        "short_text_warning": is_short,
+        "short_text_message": short_msg,
+        "is_code_switched": is_code_switched,
+        "code_switching_note": cs_note,
+        "vi_lexical_share_pct": round(vi_share * 100.0, 1),
+        "en_lexical_share_pct": round(en_share * 100.0, 1),
+    }
+
+
 def resolve_threshold(threshold: float, strictness_preset: Optional[str] = None) -> Tuple[float, str]:
     """Chuẩn hóa ngưỡng phân loại từ thể loại văn bản kiểm tra AI (nếu có) hoặc giá trị thanh trượt."""
     if strictness_preset:
@@ -737,6 +814,12 @@ def analyze_linguistic_xai(
     if starter_rep_rate >= 30.0:
         bullets.append(f"Tỷ lệ lặp từ mở đầu câu khá cao ({starter_rep_rate}%), dấu hiệu cấu trúc liệt kê máy móc.")
 
+    stat_ctx = assess_statistical_context(text, routed_language=language)
+    if stat_ctx["short_text_warning"]:
+        bullets.append(stat_ctx["short_text_message"])
+    if stat_ctx["is_code_switched"]:
+        bullets.append(stat_ctx["code_switching_note"])
+
     return {
         "burstiness_score": burstiness_score,
         "burstiness_label": burstiness_label,
@@ -755,6 +838,10 @@ def analyze_linguistic_xai(
         "ai_cliches": matched_cliches[:10],
         "ai_cliche_count": total_cliche_hits,
         "whitelisted_excluded": whitelisted_excluded[:10],
+        "statistical_context": stat_ctx,
+        "short_text_warning": stat_ctx["short_text_warning"],
+        "short_text_message": stat_ctx["short_text_message"],
+        "code_switching_note": stat_ctx["code_switching_note"],
         "explanation_bullets": bullets,
     }
 
@@ -889,7 +976,7 @@ def classify_authorship_tier(
 
     if overall_ai_prob >= max(0.80, threshold + 0.20) and not is_hybrid_pattern:
         tier_code = "AI_PURE"
-        label_vi = "🤖 AI sinh toàn phần (Pure AI)"
+        label_vi = "AI sinh toàn phần (Pure AI)"
         badge_class = "tier-ai-pure"
         reason = (
             f"Xác suất AI tổng thể rất cao ({overall_ai_prob*100:.1f}%) với {red_cnt}/{total_sents} câu "
@@ -897,7 +984,7 @@ def classify_authorship_tier(
         )
     elif is_hybrid_pattern:
         tier_code = "HYBRID_MIXED"
-        label_vi = "🧩 Văn bản lai: Trộn Người + AI (Hybrid)"
+        label_vi = "Văn bản lai: Trộn Người + AI (Hybrid)"
         badge_class = "tier-hybrid"
         reason = (
             f"Bài viết có sự pha trộn rõ rệt: {red_cnt} câu nghi AI cao xen kẽ {green_cnt} câu văn phong tự nhiên "
@@ -905,7 +992,7 @@ def classify_authorship_tier(
         )
     elif overall_ai_prob >= threshold or (yellow_cnt >= 2 and overall_ai_prob >= 0.35) or (has_bypass_warning and overall_ai_prob >= 0.35):
         tier_code = "AI_ASSISTED"
-        label_vi = "✍️ Nghi vấn AI biên tập / Paraphrase"
+        label_vi = "Nghi vấn AI biên tập / Paraphrase"
         badge_class = "tier-assisted"
         reason = (
             f"Xác suất AI ở mức cảnh báo ({overall_ai_prob*100:.1f}%, {yellow_cnt} câu vàng / {red_cnt} câu đỏ) — "
@@ -913,7 +1000,7 @@ def classify_authorship_tier(
         )
     else:
         tier_code = "HUMAN_PURE"
-        label_vi = "👤 Tự viết hoàn toàn (Human-Written)"
+        label_vi = "Tự viết hoàn toàn (Human-Written)"
         badge_class = "tier-human"
         reason = (
             f"Xác suất AI thấp ({overall_ai_prob*100:.1f}%), {green_cnt}/{total_sents} câu có cấu trúc và nhịp điệu tự nhiên."

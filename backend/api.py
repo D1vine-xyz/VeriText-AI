@@ -806,6 +806,9 @@ async def detect_text(
         result["bypass_report"] = {k: v for k, v in bypass_raw.items() if k != "sanitized_text"}
         result["filter_report"] = {k: v for k, v in filter_raw.items() if k != "filtered_text"}
         result["xai_metrics"] = xai_metrics
+        result["short_text_warning"] = bool(xai_metrics.get("short_text_warning", False))
+        result["short_text_message"] = str(xai_metrics.get("short_text_message") or "")
+        result["code_switching_note"] = str(xai_metrics.get("code_switching_note") or "")
         return result
 
     try:
@@ -1026,6 +1029,9 @@ def _execute_full_analysis_and_save(
         "filter_report": filter_public,
         "ocr_report": ocr_report,
         "xai_metrics": xai_metrics,
+        "short_text_warning": bool(xai_metrics.get("short_text_warning", False)),
+        "short_text_message": str(xai_metrics.get("short_text_message") or ""),
+        "code_switching_note": str(xai_metrics.get("code_switching_note") or ""),
         "self_check_tips": self_check_tips,
         "section_breakdown": section_breakdown,
         "readability_report": readability_report,

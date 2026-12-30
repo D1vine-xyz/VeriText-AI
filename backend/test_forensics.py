@@ -229,6 +229,27 @@ class TestTextForensics(unittest.TestCase):
         self.assertEqual(diff["remaining_risk_count"], 1)
         self.assertEqual(diff["word_delta"], 6)
 
+    def test_11_short_text_and_bilingual_code_switching_context(self):
+        """Kiểm tra Hạng mục 2: Cảnh báo văn bản ngắn (< 35 từ) và phát hiện trộn song ngữ Anh - Việt."""
+        # 1. Văn bản ngắn 12 từ -> bật short_text_warning
+        short_xai = tfx.analyze_linguistic_xai(
+            "Hôm nay em nộp bài báo cáo thực tập tốt nghiệp đúng hạn.",
+            language="vi",
+        )
+        self.assertTrue(short_xai["short_text_warning"])
+        self.assertIn("35 từ", short_xai["short_text_message"])
+
+        # 2. Văn bản đủ dài (>= 35 từ) và pha trộn rõ thuật ngữ tiếng Anh + mạch câu tiếng Việt -> bật code_switching_note
+        mixed_text = (
+            "Trong hệ thống này nhóm triển khai architecture hiện đại với transformer models và contextual features "
+            "để tối ưu performance cho bài toán language detection trên dữ liệu học thuật của trường đại học. "
+            "Kết quả evaluation cho thấy framework hoạt động rất ổn định với training data đa miền."
+        )
+        mixed_xai = tfx.analyze_linguistic_xai(mixed_text, language="vi")
+        self.assertFalse(mixed_xai["short_text_warning"])
+        self.assertTrue(mixed_xai["statistical_context"]["is_code_switched"])
+        self.assertIn("song ngữ", mixed_xai["code_switching_note"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

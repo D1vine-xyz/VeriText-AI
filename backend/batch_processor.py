@@ -18,6 +18,7 @@ import math
 import os
 import posixpath
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from datetime import datetime
@@ -100,14 +101,33 @@ def parse_student_label(filename: str) -> str:
 
 
 def _decode_zip_member_name(info: zipfile.ZipInfo) -> str:
-    """Xử lý tên file tiếng Việt trong ZIP chuẩn UTF-8 hoặc CP437 fallback."""
+    """Xử lý tên file tiếng Việt trong ZIP chuẩn UTF-8, NFD macOS hoặc CP437/CP1258 fallback."""
     name = info.filename
-    if info.flag_bits & 0x800:
-        return name
-    try:
-        return name.encode("cp437").decode("utf-8")
-    except Exception:
-        return name
+    if not (info.flag_bits & 0x800):
+        raw = None
+        try:
+            raw = name.encode("cp437")
+        except Exception:
+            raw = None
+        if raw is not None:
+            for enc in ("utf-8", "cp1258", "cp1252"):
+                try:
+                    name = raw.decode(enc)
+                    break
+                except Exception:
+                    continue
+    return unicodedata.normalize("NFC", name)
+
+
+def _safe_truncate_filename(filename: str, max_len: int = 200) -> str:
+    """Chuẩn hóa NFC và giới hạn độ dài tên tệp an toàn cho SQL NVARCHAR(255) nhưng giữ nguyên phần mở rộng."""
+    clean = unicodedata.normalize("NFC", os.path.basename(filename or "document.txt")).replace("\x00", "").strip()
+    clean = _EXCEL_ILLEGAL_CTRL_RE.sub(" ", clean)
+    if len(clean) <= max_len:
+        return clean or "document.txt"
+    stem, ext = os.path.splitext(clean)
+    keep = max(16, max_len - len(ext))
+    return f"{stem[:keep].rstrip()}{ext}"
 
 
 def _is_safe_zip_member(member_name: str) -> bool:
@@ -168,8 +188,9 @@ def extract_files_from_uploads(
             skipped_files.append({"filename": doc_name, "reason": "Văn bản quá ngắn (< 5 từ)."})
             return
 
+        safe_base_name = _safe_truncate_filename(doc_name, max_len=200)
         doc_entry = {
-            "filename": os.path.basename(doc_name),
+            "filename": safe_base_name,
             "student_label": parse_student_label(doc_name),
             "extension": ext,
             "text": text,

@@ -307,6 +307,51 @@ class TestBatchProcessor(unittest.TestCase):
         self.assertNotIn("đóng vai trò then chốt", xai_res.get("whitelisted_excluded", []))
         self.assertGreaterEqual(xai_res.get("ai_cliche_count", 0), 2)
 
+    def test_07_multi_encoding_txt_header_docx_corrupt_guards_and_long_vi_zip_names(self):
+        """Kiểm tra Hạng mục 2: TXT UTF-16/CP1258, DOCX chỉ có Header/Bảng, chặn PDF/DOCX hỏng (ValueError) và tên tệp tiếng Việt siêu dài trong ZIP."""
+        import docx
+        import unicodedata
+        from file_parser import extract_text_with_meta
+
+        # 1. TXT lưu bằng UTF-16 LE (Windows Notepad Unicode) & UTF-16 BE
+        vi_sample = "Báo cáo thực nghiệm kiểm định văn bản tiếng Việt lưu định dạng Unicode UTF-16 chuẩn xác."
+        res_u16le = extract_text_with_meta("note_utf16le.txt", vi_sample.encode("utf-16"))
+        self.assertEqual(res_u16le["text"], vi_sample)
+        res_u16be = extract_text_with_meta("note_utf16be.txt", b"\xfe\xff" + vi_sample.encode("utf-16-be"))
+        self.assertEqual(res_u16be["text"], vi_sample)
+
+        # 2. DOCX chỉ có nội dung trong Header (thân bài rỗng)
+        d_buf = io.BytesIO()
+        doc = docx.Document()
+        doc.sections[0].header.paragraphs[0].text = "Biểu mẫu hành chính chỉ đặt tiêu đề và nội dung ở phần đầu trang Word."
+        doc.save(d_buf)
+        res_hdr = extract_text_with_meta("header_only.docx", d_buf.getvalue())
+        self.assertIn("Biểu mẫu hành chính", res_hdr["text"])
+
+        # 3. Tệp rỗng 0 byte, DOCX hỏng và PDF hỏng đều ném ValueError sạch (không crash 500)
+        with self.assertRaises(ValueError):
+            extract_text_with_meta("empty.txt", b"")
+        with self.assertRaises(ValueError):
+            extract_text_with_meta("broken.docx", b"not-a-valid-zip-docx")
+        with self.assertRaises(ValueError):
+            extract_text_with_meta("broken.pdf", b"%PDF-1.4 corrupted binary stream")
+
+        # 4. Tên tệp tiếng Việt tổ hợp NFD siêu dài (> 240 ký tự) trong gói .ZIP được chuẩn hóa NFC & cắt an toàn <= 200 ký tự giữ đuôi .txt
+        long_vi_nfd = unicodedata.normalize(
+            "NFD",
+            "2380601838_Phạm_Nguyễn_Hải_Quân_" + ("Tiểu_Luận_Kiểm_Định_Văn_Bản_AI_" * 9) + ".txt",
+        )
+        z_buf = io.BytesIO()
+        with zipfile.ZipFile(z_buf, "w") as zf:
+            zf.writestr(long_vi_nfd, vi_sample.encode("utf-8"))
+        valid_docs, skipped = bp.extract_files_from_uploads([("lop_unicode.zip", z_buf.getvalue())])
+        self.assertEqual(len(valid_docs), 1)
+        self.assertEqual(len(skipped), 0)
+        self.assertLessEqual(len(valid_docs[0]["filename"]), 200)
+        self.assertTrue(valid_docs[0]["filename"].endswith(".txt"))
+        self.assertEqual(valid_docs[0]["filename"], unicodedata.normalize("NFC", valid_docs[0]["filename"]))
+
+
 
 if __name__ == "__main__":
     unittest.main()

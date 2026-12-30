@@ -6,12 +6,64 @@ Module Tiền xử lý & Trích xuất Văn bản từ File Upload (.txt, .docx,
 import io
 import os
 import re
+import unicodedata
 import zipfile
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 MAX_DOCX_UNCOMPRESSED_BYTES = 80 * 1024 * 1024  # 80 MB chống DOCX XML Bomb
 MAX_TEXT_PDF_PAGES = 1000
+
+
+def _decode_txt_smart(content_bytes: bytes) -> str:
+    """Giải mã an toàn tệp .TXT nhiều bảng mã (UTF-8, UTF-8 BOM, UTF-16 LE/BE, CP1258 tiếng Việt, CP1252)."""
+    if content_bytes.startswith(b"\xff\xfe") or content_bytes.startswith(b"\xfe\xff"):
+        decoded = content_bytes.decode("utf-16", errors="replace")
+    else:
+        # Phát hiện UTF-16 không có BOM (tỷ lệ byte 0x00 xen kẽ cao ở văn bản ASCII/Latin)
+        sample = content_bytes[:512]
+        null_ratio = sample.count(0) / max(len(sample), 1)
+        if len(sample) >= 8 and null_ratio >= 0.22:
+            even_nulls = sample[0::2].count(0)
+            odd_nulls = sample[1::2].count(0)
+            enc = "utf-16-be" if even_nulls > odd_nulls else "utf-16-le"
+            decoded = content_bytes.decode(enc, errors="replace")
+        else:
+            decoded = None
+            for enc in ("utf-8-sig", "utf-8", "cp1258", "cp1252"):
+                try:
+                    decoded = content_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if decoded is None:
+                decoded = content_bytes.decode("latin-1", errors="replace")
+
+    cleaned = decoded.replace("\x00", "")
+    return unicodedata.normalize("NFC", cleaned).strip()
+
+
+def _collect_docx_tables_text(tables: List[Any], seen_cells: set) -> List[str]:
+    """Đệ quy trích xuất văn bản trong bảng Word (kể cả bảng lồng nhau)."""
+    collected: List[str] = []
+    for table in tables:
+        for row in table.rows:
+            row_parts: List[str] = []
+            for cell in row.cells:
+                cell_id = id(cell._tc)
+                if cell_id in seen_cells:
+                    continue
+                seen_cells.add(cell_id)
+                c_paras = [p.text.strip() for p in cell.paragraphs if p.text and p.text.strip()]
+                if c_paras:
+                    row_parts.append(" ".join(c_paras))
+                if getattr(cell, "tables", None):
+                    nested = _collect_docx_tables_text(cell.tables, seen_cells)
+                    if nested:
+                        row_parts.extend(nested)
+            if row_parts:
+                collected.append(" ".join(row_parts))
+    return collected
 
 
 def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any]:
@@ -19,19 +71,15 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
     Trích xuất văn bản sạch kèm siêu dữ liệu OCR từ nội dung nhị phân của tệp tin.
     Hỗ trợ: .txt, .docx, .doc, .pdf (cả bản chữ gốc lẫn PDF ảnh scan qua OCR), .png, .jpg, .jpeg, .webp, .bmp, .tif.
     """
-    fn_lower = (filename or "").strip().lower()
+    if not content_bytes:
+        raise ValueError("Tệp tải lên đang trống (0 byte), không có nội dung để phân tích.")
+
+    fn_lower = unicodedata.normalize("NFC", (filename or "").strip()).lower()
 
     if fn_lower.endswith(".txt"):
-        # Ưu tiên utf-8-sig trước để tự động loại bỏ BOM hợp lệ của Windows Notepad (tránh báo nhầm Anti-Bypass)
-        try:
-            text = content_bytes.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            try:
-                text = content_bytes.decode("utf-8")
-            except UnicodeDecodeError:
-                text = content_bytes.decode("latin-1", errors="replace")
+        text = _decode_txt_smart(content_bytes)
         return {
-            "text": text.strip(),
+            "text": text,
             "extension": "txt",
             "ocr_used": False,
             "ocr_pages": 0,
@@ -51,30 +99,37 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
         except zipfile.BadZipFile:
             raise ValueError("Tệp .docx không hợp lệ hoặc bị hỏng.")
 
-        doc_stream = io.BytesIO(content_bytes)
-        doc = docx.Document(doc_stream)
-        full_text = []
+        try:
+            doc = docx.Document(io.BytesIO(content_bytes))
+        except Exception:
+            raise ValueError("Tệp .docx không hợp lệ hoặc bị hỏng cấu trúc XML.")
+
+        full_text: List[str] = []
         for para in doc.paragraphs:
-            text = para.text.strip()
-            if text:
-                full_text.append(text)
-        # Bổ sung trích xuất nội dung nằm trong bảng Word (rất phổ biến ở mẫu báo cáo/tiểu luận)
-        seen_cells = set()
-        for table in doc.tables:
-            for row in table.rows:
-                row_parts = []
-                for cell in row.cells:
-                    cell_id = id(cell._tc)
-                    if cell_id in seen_cells:
+            t_para = para.text.strip()
+            if t_para:
+                full_text.append(t_para)
+
+        seen_cells: set = set()
+        full_text.extend(_collect_docx_tables_text(doc.tables, seen_cells))
+
+        # Fallback trích xuất Header / Footer nếu phần thân & bảng trống (ví dụ biểu mẫu hành chính)
+        if not full_text:
+            seen_hf: set = set()
+            for section in doc.sections:
+                for hf in (section.header, section.footer):
+                    if hf is None:
                         continue
-                    seen_cells.add(cell_id)
-                    c_text = cell.text.strip()
-                    if c_text:
-                        row_parts.append(c_text)
-                if row_parts:
-                    full_text.append(" ".join(row_parts))
+                    for p in hf.paragraphs:
+                        tp = p.text.strip()
+                        if tp and tp not in seen_hf:
+                            seen_hf.add(tp)
+                            full_text.append(tp)
+                    full_text.extend(_collect_docx_tables_text(hf.tables, seen_cells))
+
+        cleaned_docx = unicodedata.normalize("NFC", "\n\n".join(full_text).replace("\x00", "")).strip()
         return {
-            "text": "\n\n".join(full_text).strip(),
+            "text": cleaned_docx,
             "extension": "docx",
             "ocr_used": False,
             "ocr_pages": 0,
@@ -86,8 +141,11 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
         import pypdf
         import ocr_engine
 
-        pdf_stream = io.BytesIO(content_bytes)
-        reader = pypdf.PdfReader(pdf_stream)
+        try:
+            reader = pypdf.PdfReader(io.BytesIO(content_bytes))
+        except Exception:
+            raise ValueError("Tệp PDF không hợp lệ hoặc bị hỏng cấu trúc, không thể đọc nội dung.")
+
         if reader.is_encrypted:
             try:
                 if reader.decrypt("") == 0:
@@ -97,13 +155,23 @@ def extract_text_with_meta(filename: str, content_bytes: bytes) -> Dict[str, Any
             except Exception:
                 raise ValueError("Tệp PDF được mã hóa bằng mật khẩu, vui lòng gỡ mật khẩu trước khi tải lên.")
 
-        total_pages = len(reader.pages)
+        try:
+            total_pages = len(reader.pages)
+        except Exception:
+            raise ValueError("Tệp PDF bị lỗi bảng mục lục trang, không thể trích xuất văn bản.")
+
+        if total_pages <= 0:
+            raise ValueError("Tệp PDF không có trang nội dung nào.")
+
         full_text = []
         for page in reader.pages[:MAX_TEXT_PDF_PAGES]:
-            t = page.extract_text()
-            if t:
+            try:
+                t = page.extract_text()
+            except Exception:
+                t = ""
+            if t and t.strip():
                 full_text.append(t.strip())
-        extracted = "\n\n".join(full_text).strip()
+        extracted = unicodedata.normalize("NFC", "\n\n".join(full_text).replace("\x00", "")).strip()
 
         # Tự động kích hoạt OCR nếu PDF không có lớp text hoặc chỉ là chữ/số trang rời trên trang ảnh scan
         needs_ocr = (not extracted) or (

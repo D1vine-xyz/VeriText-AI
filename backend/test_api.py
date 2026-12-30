@@ -1497,6 +1497,46 @@ class TestDetectionAPI(unittest.TestCase):
             found_idx = {row[0] for row in cur.fetchall()}
         self.assertEqual(len(found_idx), 5)
 
+    def test_26_short_text_code_switch_and_malformed_upload_guards_api(self):
+        """Kiểm tra API Hạng mục 2: Cờ cảnh báo văn bản ngắn (< 35 từ), chú thích trộn Anh-Việt và trả 400 sạch cho tệp hỏng."""
+        # 1. Văn bản ngắn 11 từ -> 200 OK kèm short_text_warning=True
+        r_short = self.client.post("/api/v1/detect/web", json={
+            "text": "Đoạn văn ngắn dùng để kiểm tra cảnh báo độ dài thống kê.",
+        })
+        self.assertEqual(r_short.status_code, 200)
+        d_short = r_short.json()
+        self.assertTrue(d_short["short_text_warning"])
+        self.assertIn("35 từ", d_short["short_text_message"])
+
+        # 2. Văn bản trộn Anh - Việt >= 35 từ -> trả code_switching_note rõ ràng
+        r_mix = self.client.post("/api/v1/detect/web", json={
+            "text": (
+                "Nhóm nghiên cứu xây dựng system kiểm định dựa trên transformer architecture kết hợp statistical features "
+                "để nâng cao performance của language models trên dữ liệu thực tế của sinh viên trường đại học hiện nay. "
+                "Quá trình evaluation xác nhận framework đạt độ ổn định cao."
+            ),
+        })
+        self.assertEqual(r_mix.status_code, 200)
+        d_mix = r_mix.json()
+        self.assertFalse(d_mix["short_text_warning"])
+        self.assertIn("song ngữ", d_mix["code_switching_note"].lower())
+
+        # 3. Upload PDF hỏng hoặc TXT UTF-16 hợp lệ
+        bad_pdf = self.client.post(
+            "/api/v1/detect/upload",
+            files={"file": ("corrupt.pdf", b"%PDF-1.4 truncated garbage", "application/pdf")},
+        )
+        self.assertEqual(bad_pdf.status_code, 400)
+
+        utf16_txt = (
+            "Đây là tệp văn bản tiếng Việt lưu bằng chuẩn UTF-16 từ Notepad dùng để kiểm thử khả năng giải mã an toàn trên API."
+        ).encode("utf-16")
+        ok_u16 = self.client.post(
+            "/api/v1/detect/upload",
+            files={"file": ("utf16_note.txt", utf16_txt, "text/plain")},
+        )
+        self.assertEqual(ok_u16.status_code, 200, ok_u16.text)
+
 
 if __name__ == "__main__":
     unittest.main()
