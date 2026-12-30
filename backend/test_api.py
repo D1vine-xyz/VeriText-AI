@@ -1442,6 +1442,61 @@ class TestDetectionAPI(unittest.TestCase):
                     cur.execute("DELETE FROM users WHERE email = ?;", (em,))
                 conn.commit()
 
+    def test_25_lru_inference_cache_gzip_and_sql_indexes(self):
+        """Kiểm tra Hạng mục 1: LRU Inference Cache bảo toàn 100% xác suất (<50ms khi quét lặp/đổi ngưỡng), Selective GZip và 25 chỉ mục SQL."""
+        import database as db
+        from inference_cache import clear_all_inference_caches
+
+        clear_all_inference_caches()
+        sample = (
+            "Trí tuệ nhân tạo tạo sinh đang đóng vai trò then chốt trong việc đổi mới phương pháp tổng hợp tài liệu học thuật hiện nay. "
+            "Bên cạnh đó, việc xây dựng quy trình thẩm định minh bạch và công bằng giúp bảo vệ chuẩn mực liêm chính khoa học bền vững."
+        )
+        # Lượt 1 (Miss) tại ngưỡng strict 30%
+        r1 = self.client.post(
+            "/api/v1/detect/web",
+            json={"text": sample, "strictness_preset": "strict"},
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(r1.status_code, 200)
+        d1 = r1.json()
+        self.assertFalse(d1["cache_hit"])
+
+        # Lượt 2 (Hit) đổi sang ngưỡng literature 65% trên cùng văn bản -> 0.0000% lệch ai_probability, cache_hit=True
+        r2 = self.client.post(
+            "/api/v1/detect/web",
+            json={"text": sample, "strictness_preset": "literature"},
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(r2.status_code, 200)
+        d2 = r2.json()
+        self.assertTrue(d2["cache_hit"])
+        self.assertEqual(d1["overall"]["ai_probability"], d2["overall"]["ai_probability"])
+        self.assertAlmostEqual(d2["overall"]["threshold_used"], 0.65)
+        self.assertLess(d2["overall"]["inference_time_ms"], 50.0)
+
+        # Kiểm tra Selective GZip nén phản hồi JSON >= 800 bytes và /health báo thống kê cache
+        self.assertEqual(r2.headers.get("content-encoding"), "gzip")
+        health = self.client.get("/health").json()
+        self.assertIn("inference_cache", health)
+        self.assertGreaterEqual(health["inference_cache"]["total_hits"], 2)
+
+        # Xác nhận đủ 5 chỉ mục truy vấn nóng mới trên SQL Server
+        with db.get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT i.name FROM sys.indexes i
+                WHERE i.name IN (
+                    'IX_users_google_id',
+                    'IX_classroom_batches_teacher',
+                    'IX_assignments_teacher_status',
+                    'IX_submissions_assign_latest_status',
+                    'IX_submissions_scan_id'
+                );
+            """)
+            found_idx = {row[0] for row in cur.fetchall()}
+        self.assertEqual(len(found_idx), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

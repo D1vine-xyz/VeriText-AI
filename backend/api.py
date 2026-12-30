@@ -24,11 +24,13 @@ import torch
 from fastapi import FastAPI, HTTPException, status, UploadFile, File, Form, Query, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, FileResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from inference import AITextDetector
+from inference_cache import get_combined_cache_stats
 import database as db
 import classroom_db as cdb
 import storage_manager as sm
@@ -100,6 +102,26 @@ app = FastAPI(
 # Cấu hình CORS (hỗ trợ tùy biến qua ALLOWED_ORIGINS, mặc định "*" cho Chrome Extension & Localhost)
 _allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "*").strip()
 _cors_origins = ["*"] if _allowed_origins_env == "*" else [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
+
+class SelectiveGZipMiddleware:
+    """Nén GZip cho JSON/HTML/JS/CSS (>= 800 bytes), bỏ qua đường dẫn tải nhị phân PDF/XLSX/ZIP đã nén sẵn."""
+    _SKIP_PREFIXES = ("/api/v1/report/pdf/",)
+    _SKIP_SUFFIXES = ("/export", "/download", "/export-zip")
+
+    def __init__(self, app_asgi):
+        self.app = app_asgi
+        self._gzip = GZipMiddleware(app_asgi, minimum_size=800, compresslevel=5)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if path.startswith(self._SKIP_PREFIXES) or path.endswith(self._SKIP_SUFFIXES):
+                await self.app(scope, receive, send)
+                return
+        await self._gzip(scope, receive, send)
+
+
+app.add_middleware(SelectiveGZipMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -723,6 +745,7 @@ async def health_check():
             "roberta": round(float(detector_instance.weights[1]), 4) if is_ready else None,
         } if is_ready else None,
         "vi_ensemble_weights": vi_weights,
+        "inference_cache": get_combined_cache_stats(),
     }
 
 
@@ -995,6 +1018,7 @@ def _execute_full_analysis_and_save(
         "is_pinned": False,
         "saved_by_user": is_logged_in,
         "saved_user_name": current_user.get("full_name") if is_logged_in else None,
+        "cache_hit": bool(overall_pred.get("cache_hit", False)),
         "overall": overall_pred,
         "risk_level": risk_level,
         "authorship_tier": authorship_tier,

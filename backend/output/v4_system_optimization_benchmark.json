@@ -1,0 +1,80 @@
+{
+  "benchmark_title": "VeriText AI v4 — System Optimization Before vs After Benchmark",
+  "measured_at": "2026-12-30 03:15:19",
+  "prob_parity_verified": {
+    "bit_identical": true,
+    "vi_ai_prob_before": 0.9806,
+    "vi_ai_prob_after": 0.9806,
+    "en_ai_prob_before": 0.9927,
+    "en_ai_prob_after": 0.9927,
+    "abs_diff": 0.0
+  },
+  "latency_ms": {
+    "vi_first_scan_ms": 3474.0,
+    "vi_repeat_before_ms": 3461.95,
+    "vi_repeat_after_cached_ms": 4.25,
+    "vi_preset_switch_cached_ms": 4.25,
+    "vi_speedup_factor": 814.6,
+    "en_first_scan_ms": 1892.9,
+    "en_repeat_before_ms": 1837.79,
+    "en_repeat_after_cached_ms": 11.7,
+    "en_speedup_factor": 157.1,
+    "history_query_before_ms": 39.99,
+    "history_query_after_ms": 34.42
+  },
+  "bandwidth_gzip": {
+    "detect_json_before_bytes": 4805,
+    "detect_json_after_gzip_bytes": 2183,
+    "detect_json_reduction_pct": 54.57,
+    "history_json_before_bytes": 26389,
+    "history_json_after_gzip_bytes": 5158,
+    "history_json_reduction_pct": 80.45
+  },
+  "sql_server_indexes": {
+    "tables_count": 8,
+    "index_count_before": 20,
+    "index_count_after": 25,
+    "added_hot_indexes": [
+      "IX_users_google_id",
+      "IX_classroom_batches_teacher",
+      "IX_assignments_teacher_status",
+      "IX_submissions_assign_latest_status",
+      "IX_submissions_scan_id"
+    ]
+  },
+  "gpu_vram_fp16": {
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "models_count": 8,
+    "load_seconds": 24.96,
+    "smi_total_peak_mib": 1721,
+    "smi_total_peak_gb": 1.8,
+    "limit_gb": 2.5,
+    "passed": true
+  },
+  "cache_telemetry_sample": {
+    "enabled": true,
+    "max_entries_per_tier": 256,
+    "ttl_seconds": 1800,
+    "total_hits": 6,
+    "total_misses": 4,
+    "hit_rate_pct": 60.0,
+    "document_cache": {
+      "size": 2,
+      "max_entries": 256,
+      "ttl_seconds": 1800,
+      "hits": 3,
+      "misses": 2,
+      "evictions": 0,
+      "hit_rate_pct": 60.0
+    },
+    "sentence_cache": {
+      "size": 2,
+      "max_entries": 256,
+      "ttl_seconds": 1800,
+      "hits": 3,
+      "misses": 2,
+      "evictions": 0,
+      "hit_rate_pct": 60.0
+    }
+  }
+}

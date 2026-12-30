@@ -27,6 +27,7 @@ import torch
 import numpy as np
 import joblib
 from transformers import AutoTokenizer
+from inference_cache import DOC_NEURAL_CACHE, SENTENCE_NEURAL_CACHE, make_cache_key
 
 try:
     from pyvi import ViTokenizer as _ViTokenizer
@@ -576,7 +577,15 @@ class AITextDetector:
         batch_text = [text]
         if self._hybrid is not None:
             lang = "vi" if lang == "vi" else "en"
-            prob, stats, breakdown = self._hybrid.describe(text, lang)
+            doc_cache_key = make_cache_key("doc_v4", id(self._hybrid), lang, text)
+            cached_doc = DOC_NEURAL_CACHE.get(doc_cache_key)
+            if cached_doc is not None:
+                prob, stats, breakdown = cached_doc
+                is_cache_hit = True
+            else:
+                prob, stats, breakdown = self._hybrid.describe(text, lang)
+                DOC_NEURAL_CACHE.put(doc_cache_key, (float(prob), stats, breakdown))
+                is_cache_hit = False
             ai = prob >= threshold
             confidence, level = self._compute_confidence(prob, threshold, is_vi=lang == "vi")
             result = {
@@ -587,11 +596,12 @@ class AITextDetector:
                 "ai_percentage": f"{prob * 100:.2f}%",
                 "confidence": confidence, "confidence_level": level,
                 "threshold_used": threshold, "language": lang,
-                "language_label": "Tiếng Việt 🇻🇳" if lang == "vi" else "Tiếng Anh 🇬🇧",
+                "language_label": "Tiếng Việt" if lang == "vi" else "Tiếng Anh",
                 "detected_model": ("PhoBERT + XLM-R + GPT-2 VI (Hybrid v4)" if lang == "vi"
                                    else "BERT + RoBERTa + Longformer + GPT-2 (Hybrid v4)"),
                 "text_stats": stats,
                 "inference_time_ms": round((time.time() - t0) * 1000, 2),
+                "cache_hit": is_cache_hit,
             }
             if detailed:
                 result["model_breakdown"] = breakdown
@@ -652,7 +662,7 @@ class AITextDetector:
                 "confidence_level": confidence_level,
                 "threshold_used": threshold,
                 "language": "vi",
-                "language_label": "Tiếng Việt 🇻🇳",
+                "language_label": "Tiếng Việt",
                 "detected_model": "PhoBERT v2 (Sliding-Window Hybrid)" if chunk_cnt > 1 else "PhoBERT (vinai/phobert-base-v2)",
                 "text_stats": {
                     "word_count": word_count,
@@ -764,7 +774,7 @@ class AITextDetector:
             "confidence_level": confidence_level,
             "threshold_used": threshold,
             "language": "en",
-            "language_label": "Tiếng Anh 🇬🇧",
+            "language_label": "Tiếng Anh",
             "detected_model": "Ensemble PLMs (Stacking Calibrated)" if use_stacking_champion else "Ensemble PLMs (Longformer + BERT + RoBERTa)",
             "text_stats": {
                 "word_count": word_count,
@@ -837,7 +847,20 @@ class AITextDetector:
         norm_force = (force_language or "").strip().lower()
         lang = norm_force if norm_force in ("vi", "en") else detect_language(text)
         if self._hybrid is not None:
-            probs = self._hybrid.score(eval_sentences, "vi" if lang == "vi" else "en")[0]
+            eff_lang = "vi" if lang == "vi" else "en"
+            sent_cache_key = make_cache_key(
+                "sent_v4",
+                id(self._hybrid),
+                eff_lang,
+                max_sentences,
+                "\n\x1f\n".join(eval_sentences),
+            )
+            cached_probs = SENTENCE_NEURAL_CACHE.get(sent_cache_key)
+            if cached_probs is not None:
+                probs = cached_probs
+            else:
+                probs = [float(x) for x in self._hybrid.score(eval_sentences, eff_lang)[0]]
+                SENTENCE_NEURAL_CACHE.put(sent_cache_key, probs)
             return self._format_sentence_results(eval_sentences, probs, threshold=threshold)
 
         # 1. Nếu là Tiếng Việt và PhoBERT đã nạp

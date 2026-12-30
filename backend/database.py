@@ -401,6 +401,37 @@ def init_db(force: bool = False):
                 CREATE INDEX IX_submissions_assign_student ON assignment_submissions(assignment_id, student_id, version_number DESC);
             END
         """)
+        # Bổ sung 5 chỉ mục truy vấn nóng (Hot-Path SQL Indexes) cho Google OAuth, Chấm lô, Thông báo & Chống rò rỉ ẩn AI
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_users_google_id' AND object_id = OBJECT_ID(N'users'))
+            BEGIN
+                CREATE INDEX IX_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;
+            END
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_classroom_batches_teacher' AND object_id = OBJECT_ID(N'classroom_batches'))
+            BEGIN
+                CREATE INDEX IX_classroom_batches_teacher ON classroom_batches(teacher_id, id DESC);
+            END
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_assignments_teacher_status' AND object_id = OBJECT_ID(N'assignments'))
+            BEGIN
+                CREATE INDEX IX_assignments_teacher_status ON assignments(teacher_id, status, id DESC);
+            END
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_submissions_assign_latest_status' AND object_id = OBJECT_ID(N'assignment_submissions'))
+            BEGIN
+                CREATE INDEX IX_submissions_assign_latest_status ON assignment_submissions(assignment_id, is_latest, submission_status);
+            END
+        """)
+        cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_submissions_scan_id' AND object_id = OBJECT_ID(N'assignment_submissions'))
+            BEGIN
+                CREATE INDEX IX_submissions_scan_id ON assignment_submissions(scan_id) WHERE scan_id IS NOT NULL;
+            END
+        """)
         conn.commit()
 
     seed_sample_users()
