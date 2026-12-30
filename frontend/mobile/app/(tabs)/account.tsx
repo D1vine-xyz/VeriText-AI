@@ -44,6 +44,7 @@ import {
 import {
   fetchMeApi,
   loginApi,
+  unlinkGoogleApi,
   updatePreferencesApi,
   updateProfileApi,
 } from "../../src/api/auth";
@@ -80,6 +81,7 @@ import {
 import {
   formatCompactDate,
   formatPercent,
+  getGoogleAuthMeta,
   normalizeServerUrl,
   stripLeadingSymbols,
 } from "../../src/utils/formatters";
@@ -346,6 +348,22 @@ export default function AccountScreen() {
     },
   });
 
+  const unlinkGoogleMutation = useMutation({
+    mutationFn: unlinkGoogleApi,
+    onSuccess: async (res) => {
+      await setSession(res.access_token, res.user);
+      setProfileError(null);
+      setProfileSuccess(
+        stripLeadingSymbols(res.message) ||
+          "Đã hủy liên kết tài khoản Google OAuth 2.0."
+      );
+      triggerLightHaptic();
+    },
+    onError: (err) => {
+      setProfileError(getApiErrorText(err));
+    },
+  });
+
   const updateWhitelistMutation = useMutation({
     mutationFn: (nextList: string[]) =>
       updatePreferencesApi({ domain_whitelist: nextList }),
@@ -560,6 +578,7 @@ export default function AccountScreen() {
   })();
 
   const roleMeta = getRoleMeta(user?.role);
+  const googleMeta = getGoogleAuthMeta(user);
 
   const modelStatusList = healthData?.models_loaded
     ? [
@@ -734,11 +753,48 @@ export default function AccountScreen() {
               </Text>
               <View style={styles.profileBadgeRow}>
                 <StatusBadge label={roleMeta.label} tone={roleMeta.tone} />
+                <StatusBadge label={googleMeta.label} tone={googleMeta.tone} />
               </View>
             </View>
           </View>
 
           <Divider />
+
+          <View
+            style={[
+              styles.editFormBox,
+              {
+                backgroundColor: theme.bgSubtle,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <Text style={[styles.subCardTitle, { color: theme.text }]}>
+                Liên kết Google OAuth 2.0
+              </Text>
+              <StatusBadge label={googleMeta.label} tone={googleMeta.tone} />
+            </View>
+            <Text style={[styles.guestDesc, { color: theme.textSub }]}>
+              {googleMeta.detail}
+            </Text>
+            {googleMeta.linked && !googleMeta.pureGoogle ? (
+              <AppButton
+                label="Hủy liên kết Google"
+                variant="outline"
+                compact
+                loading={unlinkGoogleMutation.isPending}
+                onPress={() => unlinkGoogleMutation.mutate()}
+              />
+            ) : null}
+          </View>
 
           <View style={styles.metaGrid}>
             <View style={styles.metaItem}>

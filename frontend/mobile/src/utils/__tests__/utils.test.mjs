@@ -12,6 +12,8 @@ import {
   getLanguageLabel,
   formatCompactDate,
   countWords,
+  isShortStatisticalText,
+  getGoogleAuthMeta,
 } from "../formatters.ts";
 import {
   DETECTION_PRESETS,
@@ -150,5 +152,32 @@ describe("text-genre AI detection presets", () => {
     assert.equal(getPresetThreshold("lenient"), 0.7);
     assert.equal(normalizePreset("unknown_genre"), "balanced");
     assert.match(getPresetLabel("literature"), /Văn học/i);
+  });
+
+  it("flags short statistical inputs (< 35 words) accurately while ignoring empty strings", () => {
+    assert.equal(isShortStatisticalText(""), false);
+    assert.equal(isShortStatisticalText("   \n\t "), false);
+    assert.equal(isShortStatisticalText("Câu ngắn chỉ có bảy từ thôi."), true);
+    const thirtyFour = Array.from({ length: 34 }, (_, i) => `tu${i}`).join(" ");
+    const thirtyFive = Array.from({ length: 35 }, (_, i) => `tu${i}`).join(" ");
+    assert.equal(isShortStatisticalText(thirtyFour), true);
+    assert.equal(isShortStatisticalText(thirtyFive), false);
+  });
+
+  it("resolves Google OAuth 2.0 link status metadata for local, linked, and pure Google accounts", () => {
+    const localMeta = getGoogleAuthMeta({ auth_provider: "local", is_google_linked: false });
+    assert.equal(localMeta.linked, false);
+    assert.equal(localMeta.pureGoogle, false);
+    assert.equal(localMeta.label, "Email & Mật khẩu");
+
+    const linkedMeta = getGoogleAuthMeta({ auth_provider: "local", is_google_linked: true });
+    assert.equal(linkedMeta.linked, true);
+    assert.equal(linkedMeta.pureGoogle, false);
+    assert.equal(linkedMeta.label, "Đã liên kết Google");
+
+    const googleMeta = getGoogleAuthMeta({ auth_provider: "google", is_google_linked: true });
+    assert.equal(googleMeta.linked, true);
+    assert.equal(googleMeta.pureGoogle, true);
+    assert.equal(googleMeta.label, "Google OAuth 2.0");
   });
 });

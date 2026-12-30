@@ -100,3 +100,50 @@ export function countWords(text: string): number {
   if (!clean) return 0;
   return clean.split(/\s+/).length;
 }
+
+export function isShortStatisticalText(text: string, minWords = 35): boolean {
+  const wc = countWords(text);
+  return wc > 0 && wc < Math.max(1, minWords);
+}
+
+export function getGoogleAuthMeta(
+  user?: { auth_provider?: string | null; is_google_linked?: boolean | null } | null
+): {
+  label: string;
+  linked: boolean;
+  pureGoogle: boolean;
+  tone: SemanticTone;
+  detail: string;
+} {
+  const provider = String(user?.auth_provider || "local").trim().toLowerCase();
+  const pureGoogle = provider === "google";
+  const linked = Boolean(user?.is_google_linked || pureGoogle);
+  if (pureGoogle) {
+    return {
+      label: "Google OAuth 2.0",
+      linked: true,
+      pureGoogle: true,
+      tone: "success",
+      detail:
+        "Tài khoản đang xác thực qua Google OAuth 2.0 đồng bộ trực tiếp với SQL Server.",
+    };
+  }
+  if (linked) {
+    return {
+      label: "Đã liên kết Google",
+      linked: true,
+      pureGoogle: false,
+      tone: "success",
+      detail:
+        "Tài khoản đã liên kết Google OAuth 2.0 (có thể đăng nhập bằng cả Email/Mật khẩu và Google).",
+    };
+  }
+  return {
+    label: "Email & Mật khẩu",
+    linked: false,
+    pureGoogle: false,
+    tone: "neutral",
+    detail:
+      "Tài khoản dùng Email/Mật khẩu nội bộ. Bạn có thể liên kết thêm Google 1 chạm trên Web Workspace (/workspace).",
+  };
+}

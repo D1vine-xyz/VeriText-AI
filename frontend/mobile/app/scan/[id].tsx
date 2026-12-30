@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -246,9 +245,6 @@ export default function ScanDetailScreen() {
       const msg =
         err instanceof Error ? err.message : "Không thể tải Biên bản PDF.";
       setPdfError(msg);
-      if (Platform.OS !== "web") {
-        Alert.alert("Lỗi xuất PDF", msg);
-      }
     } finally {
       setPdfLoading(false);
     }
@@ -454,6 +450,16 @@ export default function ScanDetailScreen() {
               {getLanguageLabel(scan.language)}
             </Text>
           </View>
+          {scan.preset_used || scan.details?.preset_used ? (
+            <View style={styles.metaRow}>
+              <Text style={[styles.metaKey, { color: theme.textMuted }]}>
+                Thể loại kiểm tra AI
+              </Text>
+              <Text style={[styles.metaVal, { color: theme.text }]}>
+                {scan.preset_used || scan.details?.preset_used}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.metaRow}>
             <Text style={[styles.metaKey, { color: theme.textMuted }]}>
               Độ tin cậy
@@ -593,6 +599,48 @@ export default function ScanDetailScreen() {
               ) : null}
             </View>
           ) : null}
+        </Card>
+      ) : null}
+
+      {/* Short Text Warning (< 35 words) & Code-Switching Notes */}
+      {(scan.short_text_warning || scan.xai_metrics?.short_text_warning) &&
+      (scan.short_text_message || scan.xai_metrics?.short_text_message) ? (
+        <Card
+          style={{
+            backgroundColor: theme.warningBg,
+            borderColor: theme.warningBorder,
+            gap: 6,
+          }}
+        >
+          <View style={styles.bannerHead}>
+            <ShieldAlert size={18} color={theme.warning} />
+            <Text style={[styles.bannerTitle, { color: theme.warning }]}>
+              Cảnh báo văn bản ngắn (&lt; 35 từ)
+            </Text>
+          </View>
+          <Text style={[styles.bannerBody, { color: theme.textSub }]}>
+            {scan.short_text_message || scan.xai_metrics?.short_text_message}
+          </Text>
+        </Card>
+      ) : null}
+
+      {scan.code_switching_note || scan.xai_metrics?.code_switching_note ? (
+        <Card
+          style={{
+            backgroundColor: theme.infoBg,
+            borderColor: theme.infoBorder,
+            gap: 6,
+          }}
+        >
+          <View style={styles.bannerHead}>
+            <Sparkles size={18} color={theme.info} />
+            <Text style={[styles.bannerTitle, { color: theme.info }]}>
+              Chú thích định tuyến song ngữ
+            </Text>
+          </View>
+          <Text style={[styles.bannerBody, { color: theme.textSub }]}>
+            {scan.code_switching_note || scan.xai_metrics?.code_switching_note}
+          </Text>
         </Card>
       ) : null}
 

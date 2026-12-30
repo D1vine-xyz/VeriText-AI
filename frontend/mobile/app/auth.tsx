@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -31,6 +31,7 @@ import {
   UserRound,
 } from "lucide-react-native";
 import {
+  fetchAuthConfigApi,
   forgotPasswordApi,
   loginApi,
   registerApi,
@@ -235,6 +236,14 @@ export default function AuthScreen() {
   >(null);
   const [resendingOtp, setResendingOtp] = useState(false);
   const [otpMeta, setOtpMeta] = useState<OtpStepMeta | null>(null);
+
+  const authConfigQuery = useQuery({
+    queryKey: ["auth-config", serverBaseUrl],
+    queryFn: fetchAuthConfigApi,
+    staleTime: 60_000,
+    retry: 0,
+  });
+  const googleOAuthReady = Boolean(authConfigQuery.data?.google_enabled);
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -466,6 +475,14 @@ export default function AuthScreen() {
           <View style={styles.introBlock}>
             <View style={styles.introBadgeRow}>
               <StatusBadge label="SQL Server + JWT RBAC" tone="info" />
+              <StatusBadge
+                label={
+                  googleOAuthReady
+                    ? "Google OAuth 2.0: Đã bật"
+                    : "Google OAuth 2.0: Sẵn sàng"
+                }
+                tone={googleOAuthReady ? "success" : "neutral"}
+              />
             </View>
             <Text style={[styles.headline, { color: theme.text }]}>
               {mode === "login"
@@ -1008,6 +1025,29 @@ export default function AuthScreen() {
             </Card>
           ) : null}
 
+          {mode === "login" || mode === "register" ? (
+            <Card style={styles.demoCard}>
+              <View style={styles.demoHeader}>
+                <CircleCheck
+                  size={16}
+                  color={googleOAuthReady ? theme.success : theme.info}
+                />
+                <Text style={[styles.demoTitle, { color: theme.text }]}>
+                  Đồng bộ tài khoản Google OAuth 2.0
+                </Text>
+                <StatusBadge
+                  label={googleOAuthReady ? "Đã cấu hình" : "Chờ Client ID"}
+                  tone={googleOAuthReady ? "success" : "neutral"}
+                />
+              </View>
+              <Text style={[styles.demoDesc, { color: theme.textSub }]}>
+                {googleOAuthReady
+                  ? "Máy chủ đã kích hoạt GOOGLE_CLIENT_ID. Tài khoản đăng ký hoặc liên kết Google trên Web Workspace (/workspace) đồng bộ tức thì 100% lớp học và lịch sử trên Mobile."
+                  : "Hệ thống hỗ trợ đăng nhập, đăng ký và liên kết tài khoản Google OAuth 2.0 (cấu hình GOOGLE_CLIENT_ID trong .env máy chủ) đồng bộ chung CSDL SQL Server với Mobile."}
+              </Text>
+            </Card>
+          ) : null}
+
           <Card style={styles.demoCard}>
             <View style={styles.demoHeader}>
               <Shield size={16} color={theme.textSub} />
@@ -1102,6 +1142,8 @@ const styles = StyleSheet.create({
   },
   introBadgeRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
     marginBottom: 2,
   },
   headline: {

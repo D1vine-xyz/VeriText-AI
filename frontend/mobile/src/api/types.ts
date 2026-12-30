@@ -107,6 +107,11 @@ export interface HealthResponse {
     roberta: number | null;
   } | null;
   vi_ensemble_weights?: Record<string, number> | null;
+  inference_cache?: {
+    total_hits: number;
+    total_misses: number;
+    hit_rate_pct?: number;
+  };
 }
 
 export interface BypassReport {
@@ -160,6 +165,11 @@ export interface XaiMetrics {
   ai_cliche_count: number;
   whitelisted_excluded?: string[];
   explanation_bullets: string[];
+  effective_word_count?: number;
+  short_text_warning?: boolean;
+  short_text_message?: string;
+  is_code_switched?: boolean;
+  code_switching_note?: string;
 }
 
 export interface AuthorshipTier {
@@ -225,6 +235,11 @@ export interface OverallPrediction {
 export interface DetectFullResponse {
   scan_id: number | null;
   audit_code: string | null;
+  cache_hit?: boolean;
+  preset_used?: string;
+  short_text_warning?: boolean;
+  short_text_message?: string;
+  code_switching_note?: string;
   guest_mode: boolean;
   class_code: string;
   review_status: ReviewStatus;
@@ -307,6 +322,7 @@ export interface HistoryListItem {
   reviewed_by: string;
   reviewed_at: string;
   is_pinned: boolean;
+  preset_used?: string;
   audit_code: string;
 }
 
@@ -342,6 +358,11 @@ export interface ScanDetailResponse {
   filter_report: FilterReport | null;
   ocr_report: OcrReport | null;
   detected_model: string | null;
+  preset_used?: string;
+  threshold_used?: number | null;
+  short_text_warning?: boolean;
+  short_text_message?: string;
+  code_switching_note?: string;
   class_code: string;
   review_status: ReviewStatus;
   teacher_note: string;
@@ -366,6 +387,8 @@ export interface ScanDetailResponse {
     ocr_report?: OcrReport | null;
     detected_model?: string | null;
     authorship_tier?: AuthorshipTier | string | null;
+    preset_used?: string | null;
+    threshold_used?: number | null;
   };
 }
 

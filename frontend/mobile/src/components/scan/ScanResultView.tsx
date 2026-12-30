@@ -160,6 +160,13 @@ export function ScanResultView({ data }: ScanResultViewProps) {
   const readability = data.readability_report;
   const cliches = data.xai_metrics?.ai_cliches ?? [];
   const bullets = data.xai_metrics?.explanation_bullets ?? [];
+  const hasShortTextWarn = Boolean(
+    data.short_text_warning || data.xai_metrics?.short_text_warning
+  );
+  const shortTextMessage =
+    data.short_text_message || data.xai_metrics?.short_text_message || "";
+  const codeSwitchingNote =
+    data.code_switching_note || data.xai_metrics?.code_switching_note || "";
 
   return (
     <View style={styles.root}>
@@ -223,7 +230,7 @@ export function ScanResultView({ data }: ScanResultViewProps) {
                   data.overall.inference_time_ms ||
                   0
               )}{" "}
-              ms
+              ms{data.cache_hit ? " · Cache" : ""}
             </Text>
           </View>
 
@@ -297,6 +304,55 @@ export function ScanResultView({ data }: ScanResultViewProps) {
           </Text>
         </View>
       </View>
+
+      {/* 1C. CẢNH BÁO VĂN BẢN NGẮN (< 35 TỪ) & CHÚ THÍCH TRỘN SONG NGỮ */}
+      {hasShortTextWarn && shortTextMessage ? (
+        <Card
+          style={[
+            styles.infoBanner,
+            {
+              backgroundColor: theme.warningBg,
+              borderColor: theme.warningBorder,
+            },
+          ]}
+        >
+          <View style={styles.infoBannerRow}>
+            <TriangleAlert size={16} color={theme.warning} />
+            <View style={styles.flex1}>
+              <Text style={[styles.infoBannerTitle, { color: theme.warning }]}>
+                Cảnh báo độ dài văn bản ngắn (&lt; 35 từ)
+              </Text>
+              <Text style={[styles.infoBannerText, { color: theme.textSub }]}>
+                {stripLeadingSymbols(shortTextMessage)}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : null}
+
+      {codeSwitchingNote ? (
+        <Card
+          style={[
+            styles.infoBanner,
+            {
+              backgroundColor: theme.infoBg,
+              borderColor: theme.infoBorder,
+            },
+          ]}
+        >
+          <View style={styles.infoBannerRow}>
+            <Info size={16} color={theme.info} />
+            <View style={styles.flex1}>
+              <Text style={[styles.infoBannerTitle, { color: theme.info }]}>
+                Định tuyến văn bản trộn song ngữ Anh – Việt
+              </Text>
+              <Text style={[styles.infoBannerText, { color: theme.textSub }]}>
+                {stripLeadingSymbols(codeSwitchingNote)}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : null}
 
       {/* 2. CẢNH BÁO ANTI-BYPASS */}
       {bypass?.has_bypass_warning ? (

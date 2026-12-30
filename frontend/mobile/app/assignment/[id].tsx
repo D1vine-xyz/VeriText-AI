@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -27,6 +27,7 @@ import {
   Lock,
   Send,
   ShieldAlert,
+  SquarePen,
   Trash2,
   Unlock,
   Users,
@@ -44,19 +45,25 @@ import {
   type SubmissionReviewStatus,
   type TeacherSubmissionRow,
 } from "../../src/api/courses";
+import type { StrictnessPreset } from "../../src/api/types";
 import {
   AppButton,
   Card,
   EmptyState,
   ErrorState,
   LoadingBlock,
+  PresetChipPicker,
   ScreenContainer,
   StatusBadge,
 } from "../../src/components/ui/Primitives";
 import { isTeacherUser, useAuthStore } from "../../src/stores/authStore";
 import { RADIUS, SPACING, useAppTheme } from "../../src/theme/theme";
 import type { SemanticTone } from "../../src/utils/formatters";
-import { getPresetShortLabel } from "../../src/constants/presets";
+import {
+  getPresetShortLabel,
+  getPresetThreshold,
+  normalizePreset,
+} from "../../src/constants/presets";
 
 const STATUS_META: Record<
   SubmissionReviewStatus,
@@ -105,6 +112,18 @@ export default function AssignmentDetailScreen() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [deleteArmed, setDeleteArmed] = useState(false);
+  const [subSearchQuery, setSubSearchQuery] = useState("");
+
+  // Teacher edit assignment config modal state
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editInstructions, setEditInstructions] = useState("");
+  const [editDueAt, setEditDueAt] = useState("");
+  const [editPreset, setEditPreset] = useState<StrictnessPreset>("balanced");
+  const [editAllowResubmit, setEditAllowResubmit] = useState(true);
+  const [editFilterQuotes, setEditFilterQuotes] = useState(false);
+  const [editFilterRefs, setEditFilterRefs] = useState(true);
+  const [editErr, setEditErr] = useState<string | null>(null);
 
   // Diff modal state (v1 -> v2)
   const [diffModalOpen, setDiffModalOpen] = useState(false);
@@ -196,20 +215,66 @@ export default function AssignmentDetailScreen() {
   });
 
   const patchAssignMutation = useMutation({
-    mutationFn: (payload: { status?: "open" | "closed"; allow_student_see_ai?: boolean }) =>
-      patchAssignmentApi(assignmentId, payload),
+    mutationFn: (payload: {
+      status?: "open" | "closed";
+      allow_student_see_ai?: boolean;
+      allow_resubmit?: boolean;
+      strictness_preset?: StrictnessPreset;
+      threshold?: number;
+      title?: string;
+      instructions?: string;
+      due_at?: string | null;
+      filter_quotes?: boolean;
+      filter_references?: boolean;
+    }) => patchAssignmentApi(assignmentId, payload),
     onSuccess: () => {
       setActionErr(null);
+      setEditErr(null);
+      setEditModalOpen(false);
       setActionMsg("Đã cập nhật cấu hình đợt bài tập.");
       invalidateAfterChange();
     },
     onError: (err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : "Không thể cập nhật đợt bài tập.";
       setActionMsg(null);
-      setActionErr(
-        err instanceof Error ? err.message : "Không thể cập nhật đợt bài tập."
-      );
+      setActionErr(msg);
+      setEditErr(msg);
     },
   });
+
+  const openEditAssignmentModal = () => {
+    const cur = assignQuery.data;
+    if (!cur) return;
+    setEditTitle(cur.title || "");
+    setEditInstructions(cur.instructions || "");
+    setEditDueAt(cur.due_at || "");
+    setEditPreset(normalizePreset(cur.strictness_preset));
+    setEditAllowResubmit(Boolean(cur.allow_resubmit));
+    setEditFilterQuotes(Boolean(cur.filter_quotes));
+    setEditFilterRefs(cur.filter_references !== false);
+    setEditErr(null);
+    setEditModalOpen(true);
+  };
+
+  const handleSaveAssignmentEdit = () => {
+    const cleanTitle = editTitle.trim();
+    if (cleanTitle.length < 2) {
+      setEditErr("Tên đợt bài tập cần tối thiểu 2 ký tự.");
+      return;
+    }
+    setEditErr(null);
+    patchAssignMutation.mutate({
+      title: cleanTitle,
+      instructions: editInstructions.trim(),
+      due_at: editDueAt.trim() || "",
+      strictness_preset: editPreset,
+      threshold: getPresetThreshold(editPreset),
+      allow_resubmit: editAllowResubmit,
+      filter_quotes: editFilterQuotes,
+      filter_references: editFilterRefs,
+    });
+  };
 
   const deleteAssignMutation = useMutation({
     mutationFn: () => deleteAssignmentApi(assignmentId),
@@ -435,6 +500,17 @@ export default function AssignmentDetailScreen() {
   const submittingBusy =
     submitFileMutation.isPending || submitTextMutation.isPending;
 
+  const filteredSubmissions = useMemo(() => {
+    const list = data?.submissions || [];
+    const q = subSearchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((s) =>
+      `${s.student_name || ""} ${s.student_code || ""} ${s.student_class || ""} ${s.original_filename || ""}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [data?.submissions, subSearchQuery]);
+
   return (
     <ScreenContainer
       refreshControl={
@@ -507,59 +583,74 @@ export default function AssignmentDetailScreen() {
               </Text>
             ) : null}
 
-            {/* Teacher Quick Controls (Open/Close & Show/Hide AI) */}
+            {/* Teacher Quick Controls (Edit Config, Open/Close & Show/Hide AI) */}
             {teacherMode ? (
-              <View style={styles.teacherCtrlRow}>
-                <AppButton
-                  label={data.status === "open" ? "Đóng đợt" : "Mở lại đợt"}
-                  variant="outline"
-                  compact
-                  loading={patchAssignMutation.isPending}
-                  icon={
-                    data.status === "open" ? (
-                      <Lock size={14} color={theme.text} />
-                    ) : (
-                      <Unlock size={14} color={theme.text} />
-                    )
-                  }
-                  onPress={() =>
-                    patchAssignMutation.mutate({
-                      status: data.status === "open" ? "closed" : "open",
-                    })
-                  }
-                  style={styles.flex1}
-                />
-                <AppButton
-                  label={
-                    data.allow_student_see_ai ? "Ẩn % AI với SV" : "Hiện % AI cho SV"
-                  }
-                  variant="secondary"
-                  compact
-                  loading={patchAssignMutation.isPending}
-                  icon={
-                    data.allow_student_see_ai ? (
-                      <EyeOff size={14} color={theme.secondaryText} />
-                    ) : (
-                      <Eye size={14} color={theme.secondaryText} />
-                    )
-                  }
-                  onPress={() =>
-                    patchAssignMutation.mutate({
-                      allow_student_see_ai: !data.allow_student_see_ai,
-                    })
-                  }
-                  style={styles.flex1}
-                />
-                <AppButton
-                  label={deleteArmed ? "Xác nhận xóa đợt" : "Xóa đợt nộp"}
-                  variant="danger"
-                  compact
-                  loading={deleteAssignMutation.isPending}
-                  icon={<Trash2 size={14} color="#FFFFFF" />}
-                  onPress={handleDeleteAssignmentPress}
-                  style={styles.flex1}
-                />
-              </View>
+              <>
+                <View style={styles.teacherCtrlRow}>
+                  <AppButton
+                    label="Chỉnh sửa đợt"
+                    variant="secondary"
+                    compact
+                    disabled={patchAssignMutation.isPending}
+                    icon={<SquarePen size={14} color={theme.secondaryText} />}
+                    onPress={openEditAssignmentModal}
+                    style={styles.flex1}
+                  />
+                  <AppButton
+                    label={data.status === "open" ? "Đóng đợt" : "Mở lại đợt"}
+                    variant="outline"
+                    compact
+                    loading={patchAssignMutation.isPending}
+                    icon={
+                      data.status === "open" ? (
+                        <Lock size={14} color={theme.text} />
+                      ) : (
+                        <Unlock size={14} color={theme.text} />
+                      )
+                    }
+                    onPress={() =>
+                      patchAssignMutation.mutate({
+                        status: data.status === "open" ? "closed" : "open",
+                      })
+                    }
+                    style={styles.flex1}
+                  />
+                </View>
+                <View style={styles.teacherCtrlRow}>
+                  <AppButton
+                    label={
+                      data.allow_student_see_ai
+                        ? "Ẩn % AI với SV"
+                        : "Hiện % AI cho SV"
+                    }
+                    variant="outline"
+                    compact
+                    loading={patchAssignMutation.isPending}
+                    icon={
+                      data.allow_student_see_ai ? (
+                        <EyeOff size={14} color={theme.text} />
+                      ) : (
+                        <Eye size={14} color={theme.text} />
+                      )
+                    }
+                    onPress={() =>
+                      patchAssignMutation.mutate({
+                        allow_student_see_ai: !data.allow_student_see_ai,
+                      })
+                    }
+                    style={styles.flex1}
+                  />
+                  <AppButton
+                    label={deleteArmed ? "Xác nhận xóa đợt" : "Xóa đợt nộp"}
+                    variant="danger"
+                    compact
+                    loading={deleteAssignMutation.isPending}
+                    icon={<Trash2 size={14} color="#FFFFFF" />}
+                    onPress={handleDeleteAssignmentPress}
+                    style={styles.flex1}
+                  />
+                </View>
+              </>
             ) : null}
 
             {actionMsg ? (
@@ -883,7 +974,28 @@ export default function AssignmentDetailScreen() {
                 />
               ) : (
                 <View style={styles.subList}>
-                  {data.submissions.map((s) => {
+                  <TextInput
+                    value={subSearchQuery}
+                    onChangeText={setSubSearchQuery}
+                    placeholder="Tìm nhanh theo tên sinh viên, MSSV hoặc tên tệp..."
+                    placeholderTextColor={theme.textMuted}
+                    style={[
+                      styles.input,
+                      {
+                        color: theme.text,
+                        borderColor: theme.border,
+                        backgroundColor: theme.card,
+                      },
+                    ]}
+                  />
+                  {filteredSubmissions.length === 0 ? (
+                    <Card style={styles.sectionCard}>
+                      <Text style={[styles.subMeta, { color: theme.textSub }]}>
+                        Không có bài nộp nào khớp với từ khóa tìm kiếm hiện tại.
+                      </Text>
+                    </Card>
+                  ) : null}
+                  {filteredSubmissions.map((s) => {
                     const stMeta = getSafeStatusMeta(s.submission_status);
                     const isOpen = reviewingId === s.id;
                     return (
@@ -1107,6 +1219,203 @@ export default function AssignmentDetailScreen() {
           )}
         </>
       )}
+
+      {/* Teacher Edit Assignment Config Modal */}
+      <Modal
+        visible={editModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.card, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.cardHeader}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                Chỉnh sửa cấu hình đợt nộp bài
+              </Text>
+              <Pressable
+                onPress={() => setEditModalOpen(false)}
+                hitSlop={8}
+                accessibilityLabel="Đóng"
+              >
+                <X size={20} color={theme.textSub} />
+              </Pressable>
+            </View>
+            <ScrollView
+              style={styles.diffScroll}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={{ gap: 10 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={[styles.subMeta, { color: theme.textSub }]}>
+                    Tên đợt bài tập *
+                  </Text>
+                  <TextInput
+                    value={editTitle}
+                    onChangeText={setEditTitle}
+                    placeholder="VD: Tiểu luận Giữa kỳ"
+                    placeholderTextColor={theme.textMuted}
+                    style={[
+                      styles.input,
+                      {
+                        color: theme.text,
+                        borderColor: theme.border,
+                        backgroundColor: theme.bg,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text style={[styles.subMeta, { color: theme.textSub }]}>
+                    Hướng dẫn yêu cầu nộp bài
+                  </Text>
+                  <TextInput
+                    value={editInstructions}
+                    onChangeText={setEditInstructions}
+                    placeholder="Yêu cầu định dạng, số từ, quy định tham khảo..."
+                    placeholderTextColor={theme.textMuted}
+                    multiline
+                    numberOfLines={3}
+                    style={[
+                      styles.input,
+                      styles.textarea,
+                      {
+                        color: theme.text,
+                        borderColor: theme.border,
+                        backgroundColor: theme.bg,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <View style={styles.cardHeader}>
+                    <Text style={[styles.subMeta, { color: theme.textSub }]}>
+                      Hạn nộp (YYYY-MM-DD HH:MM)
+                    </Text>
+                    {editDueAt ? (
+                      <Pressable onPress={() => setEditDueAt("")} hitSlop={6}>
+                        <Text
+                          style={[
+                            styles.subMeta,
+                            { color: theme.info, fontWeight: "700" },
+                          ]}
+                        >
+                          Bỏ giới hạn
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <TextInput
+                    value={editDueAt}
+                    onChangeText={setEditDueAt}
+                    placeholder="VD: 2027-01-15 23:59 (để trống nếu không giới hạn)"
+                    placeholderTextColor={theme.textMuted}
+                    autoCapitalize="none"
+                    style={[
+                      styles.input,
+                      {
+                        color: theme.text,
+                        borderColor: theme.border,
+                        backgroundColor: theme.bg,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.subMeta, { color: theme.textSub }]}>
+                    Thể loại văn bản kiểm tra AI (8 mức 30%–70%)
+                  </Text>
+                  <PresetChipPicker
+                    value={editPreset}
+                    onChange={setEditPreset}
+                  />
+                </View>
+
+                <View style={styles.statusChips}>
+                  {[
+                    {
+                      key: "resubmit",
+                      label: "Cho nộp lại v2+",
+                      active: editAllowResubmit,
+                      toggle: () => setEditAllowResubmit((v) => !v),
+                    },
+                    {
+                      key: "quotes",
+                      label: 'Bỏ trích dẫn "..."',
+                      active: editFilterQuotes,
+                      toggle: () => setEditFilterQuotes((v) => !v),
+                    },
+                    {
+                      key: "refs",
+                      label: "Bỏ Tài liệu tham khảo",
+                      active: editFilterRefs,
+                      toggle: () => setEditFilterRefs((v) => !v),
+                    },
+                  ].map((opt) => (
+                    <Pressable
+                      key={opt.key}
+                      onPress={opt.toggle}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: opt.active
+                            ? theme.primaryBg
+                            : theme.bg,
+                          borderColor: opt.active
+                            ? theme.primaryBg
+                            : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipTxt,
+                          {
+                            color: opt.active ? theme.primaryText : theme.text,
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {editErr ? (
+                  <Text style={[styles.msgTxt, { color: theme.danger }]}>
+                    {editErr}
+                  </Text>
+                ) : null}
+
+                <View style={styles.teacherCtrlRow}>
+                  <AppButton
+                    label="Hủy"
+                    variant="outline"
+                    compact
+                    onPress={() => setEditModalOpen(false)}
+                    style={styles.flex1}
+                  />
+                  <AppButton
+                    label="Lưu cấu hình"
+                    compact
+                    loading={patchAssignMutation.isPending}
+                    onPress={handleSaveAssignmentEdit}
+                    style={styles.flex1}
+                  />
+                </View>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Version Diff Modal (v1 -> v2) */}
       <Modal

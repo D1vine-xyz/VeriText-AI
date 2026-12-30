@@ -63,6 +63,8 @@ export interface CourseAssignmentSummary {
   threshold: number;
   strictness_preset: string;
   preset_label?: string;
+  filter_quotes?: boolean;
+  filter_references?: boolean;
   allow_student_see_ai: boolean;
   allow_resubmit: boolean;
   status: "open" | "closed";
@@ -134,6 +136,8 @@ export interface AssignmentDetailResponse {
   threshold: number;
   strictness_preset: string;
   preset_label?: string;
+  filter_quotes?: boolean;
+  filter_references?: boolean;
   allow_student_see_ai: boolean;
   allow_resubmit: boolean;
   status: "open" | "closed";
@@ -278,6 +282,9 @@ export async function patchAssignmentApi(
     threshold?: number;
     title?: string;
     instructions?: string;
+    due_at?: string | null;
+    filter_quotes?: boolean;
+    filter_references?: boolean;
   }
 ): Promise<{ success: boolean; assignment: AssignmentDetailResponse }> {
   return apiRequest(`/api/v1/assignments/${assignmentId}`, {
