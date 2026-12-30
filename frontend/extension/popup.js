@@ -112,11 +112,14 @@ const resultsCard = document.getElementById("results-card");
 const bypassBanner = document.getElementById("bypass-banner");
 const bypassSummary = document.getElementById("bypass-summary");
 const ocrBanner = document.getElementById("ocr-banner");
+const shortTextBanner = document.getElementById("short-text-banner");
+const codeSwitchBanner = document.getElementById("code-switch-banner");
 const verdictBadge = document.getElementById("verdict-badge");
 const verdictIcon = document.getElementById("verdict-icon");
 const verdictTitle = document.getElementById("verdict-title");
 const inferenceTimeEl = document.getElementById("inference-time");
 const langModelPill = document.getElementById("lang-model-pill");
+const presetPill = document.getElementById("preset-pill");
 const tierBadge = document.getElementById("tier-badge");
 
 const aiPercentageText = document.getElementById("ai-percentage-text");
@@ -601,16 +604,49 @@ function renderResults(fullResponse) {
     ocrBanner.classList.add("hidden");
   }
 
-  // 3. Verdict & Language / Tier
+  // 2b. Short text (< 35 words) & Bilingual code-switching notices
+  const shortMsg = fullResponse.short_text_warning
+    ? (fullResponse.short_text_message || (fullResponse.xai_metrics && fullResponse.xai_metrics.short_text_message))
+    : "";
+  if (shortTextBanner) {
+    if (shortMsg) {
+      shortTextBanner.textContent = shortMsg;
+      shortTextBanner.classList.remove("hidden");
+    } else {
+      shortTextBanner.classList.add("hidden");
+    }
+  }
+  const csNote = fullResponse.code_switching_note || (fullResponse.xai_metrics && fullResponse.xai_metrics.code_switching_note) || "";
+  if (codeSwitchBanner) {
+    if (csNote) {
+      codeSwitchBanner.textContent = csNote;
+      codeSwitchBanner.classList.remove("hidden");
+    } else {
+      codeSwitchBanner.classList.add("hidden");
+    }
+  }
+
+  // 3. Verdict & Language / Tier / Preset
   verdictBadge.className = "verdict-badge " + (isAI ? "badge-ai" : "badge-human");
   verdictIcon.innerHTML = isAI ? SVG_SCAN : SVG_HUMAN;
   verdictTitle.textContent = isAI ? "DO AI SINH (LLM)" : "DO NGƯỜI VIẾT";
-  inferenceTimeEl.textContent = `${overall.inference_time_ms || fullResponse.total_processing_time_ms || 0} ms`;
+  const rawMs = overall.inference_time_ms || fullResponse.total_processing_time_ms || 0;
+  inferenceTimeEl.textContent = fullResponse.cache_hit ? `${rawMs} ms · Cache` : `${rawMs} ms`;
 
   langModelPill.textContent =
     overall.language === "vi"
       ? "Tiếng Việt • Hybrid v4 (PhoBERT + XLM-R)"
       : "Tiếng Anh • Hybrid v4 (3 PLMs + GPT-2)";
+
+  const presetUsed = overall.preset_used || fullResponse.preset_used || "";
+  if (presetPill) {
+    if (presetUsed) {
+      presetPill.textContent = `Thể loại: ${presetUsed}`;
+      presetPill.classList.remove("hidden");
+    } else {
+      presetPill.classList.add("hidden");
+    }
+  }
 
   const tier = fullResponse.authorship_tier;
   if (tier && tier.label_vi) {

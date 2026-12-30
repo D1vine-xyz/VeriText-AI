@@ -1217,6 +1217,16 @@ function renderResults(data) {
       ? "Tiếng Việt (Hybrid v4: PhoBERT + XLM-R + GPT-2)"
       : "Tiếng Anh (Hybrid v4: 3 PLMs + GPT-2)";
   }
+  const verdictPresetBadge = document.getElementById("verdict-preset-badge");
+  const resolvedPresetLabel = (overall && overall.preset_used) || data.preset_used || "";
+  if (verdictPresetBadge) {
+    if (resolvedPresetLabel) {
+      verdictPresetBadge.textContent = `Thể loại: ${resolvedPresetLabel}`;
+      verdictPresetBadge.classList.remove("hidden");
+    } else {
+      verdictPresetBadge.classList.add("hidden");
+    }
+  }
 
   verdictBanner.className = "verdict-header " + (isAI ? "verdict-ai" : "verdict-human");
   verdictIcon.innerHTML = isAI ? UI_SVG.aiVerdict : UI_SVG.humanVerdict;
@@ -1241,7 +1251,8 @@ function renderResults(data) {
   // 2. Metrics Box
   animateNumericValue(metricHumanProb, humanPctNum, (v) => `${v.toFixed(1)}%`, 660);
   metricConfidence.textContent = overall.confidence || "Rất cao";
-  metricLatency.textContent = `${data.total_processing_time_ms || overall.inference_time_ms || 120} ms`;
+  const rawLatencyMs = data.total_processing_time_ms ?? overall.inference_time_ms ?? 120;
+  metricLatency.textContent = data.cache_hit ? `${rawLatencyMs} ms · Cache` : `${rawLatencyMs} ms`;
   if (overall.text_stats) {
     metricCoverage.textContent = overall.text_stats.context_coverage || (isVi ? "256 Tokens (Full)" : "1024 Tokens");
   }
@@ -1425,6 +1436,32 @@ function renderForensicsAndXai(data) {
       }
     } else {
       ocrInfoBanner.classList.add("hidden");
+    }
+  }
+
+  // 2c. Short Text Warning (< 35 words) & Bilingual Code-Switching Transparency Note
+  const shortTextBanner = document.getElementById("short-text-warning-banner");
+  const shortTextEl = document.getElementById("short-text-warning-text");
+  const hasShortWarn = Boolean(data.short_text_warning || (data.xai_metrics && data.xai_metrics.short_text_warning));
+  const shortMsg = data.short_text_message || (data.xai_metrics && data.xai_metrics.short_text_message) || "";
+  if (shortTextBanner) {
+    if (hasShortWarn && shortMsg) {
+      shortTextBanner.classList.remove("hidden");
+      if (shortTextEl) shortTextEl.textContent = shortMsg;
+    } else {
+      shortTextBanner.classList.add("hidden");
+    }
+  }
+
+  const codeSwitchBanner = document.getElementById("code-switch-info-banner");
+  const codeSwitchEl = document.getElementById("code-switch-info-text");
+  const csNote = data.code_switching_note || (data.xai_metrics && data.xai_metrics.code_switching_note) || "";
+  if (codeSwitchBanner) {
+    if (csNote) {
+      codeSwitchBanner.classList.remove("hidden");
+      if (codeSwitchEl) codeSwitchEl.textContent = csNote;
+    } else {
+      codeSwitchBanner.classList.add("hidden");
     }
   }
 
@@ -2029,6 +2066,9 @@ function renderHistoryTable(items, user) {
     const classTag = item.class_code
       ? `<span class="history-class-tag" title="Lớp học phần">${escapeHtml(item.class_code)}</span>`
       : "";
+    const presetTag = item.preset_used
+      ? `<span class="history-preset-tag" title="Thể loại văn bản kiểm tra AI">${escapeHtml(item.preset_used)}</span>`
+      : "";
     const reviewLabels = {
       approved: { text: "Đạt", cls: "status-approved" },
       revise: { text: "Cần sửa", cls: "status-revise" },
@@ -2051,7 +2091,7 @@ function renderHistoryTable(items, user) {
           <span class="history-doc-title" title="${escapeHtml(cleanTitle)}">${escapeHtml(cleanTitle)}</span>${bypassTag}
         </div>
         <div class="history-sub-meta">
-          <span>${langBadge}</span> · <span>Người nộp: <b>${escapeHtml(item.author_name || "Khách")}</b></span> ${classTag} ${reviewMiniTag} ${auditTag}
+          <span>${langBadge}</span> · <span>Người nộp: <b>${escapeHtml(item.author_name || "Khách")}</b></span> ${presetTag} ${classTag} ${reviewMiniTag} ${auditTag}
         </div>
       </td>
       <td class="table-num-cell">${safeWords} từ</td>
@@ -2141,11 +2181,16 @@ window.viewHistoryItem = async function(id, options = {}) {
       const savedCoverage = (data.details && data.details.text_stats && data.details.text_stats.context_coverage)
         || (isVi ? "Hybrid v4 (256/512 Tokens)" : "Hybrid v4 (1024 Tokens)");
 
-      // Render lại kết quả trên tab inspect (bao gồm Audit Code, XAI & Anti-Bypass nếu có)
+      // Render lại kết quả trên tab inspect (bao gồm Audit Code, Thể loại kiểm tra AI, XAI & Anti-Bypass)
+      const histPresetUsed = data.preset_used || (data.details && data.details.preset_used) || "";
       renderResults({
         scan_id: id,
         audit_code: data.audit_code || null,
         class_code: data.class_code || "",
+        preset_used: histPresetUsed,
+        short_text_warning: Boolean(data.short_text_warning),
+        short_text_message: data.short_text_message || "",
+        code_switching_note: data.code_switching_note || "",
         review_status: data.review_status || "",
         teacher_note: data.teacher_note || "",
         reviewed_by: data.reviewed_by || "",
@@ -2162,6 +2207,7 @@ window.viewHistoryItem = async function(id, options = {}) {
           human_probability: data.human_probability ?? (1.0 - data.ai_probability),
           confidence: data.confidence,
           inference_time_ms: data.inference_time_ms,
+          preset_used: histPresetUsed,
           model_breakdown: data.details ? data.details.model_breakdown : null,
           text_stats: {
             word_count: data.word_count,
@@ -2198,8 +2244,61 @@ window.viewHistoryItem = async function(id, options = {}) {
   }
 };
 
+let _genericConfirmResolver = null;
+
+function askCustomConfirm({ title = "Xác nhận thao tác", desc = "Bạn có chắc chắn muốn thực hiện thao tác này không?", confirmText = "Xác nhận xóa" } = {}) {
+  const modal = document.getElementById("generic-confirm-modal");
+  const titleEl = document.getElementById("generic-confirm-title");
+  const descEl = document.getElementById("generic-confirm-desc");
+  const okBtn = document.getElementById("btn-generic-confirm-ok");
+  const cancelBtn = document.getElementById("btn-generic-confirm-cancel");
+  if (!modal || !okBtn || !cancelBtn) {
+    return Promise.resolve(true);
+  }
+  if (_genericConfirmResolver) {
+    const prev = _genericConfirmResolver;
+    _genericConfirmResolver = null;
+    prev(false);
+  }
+  if (titleEl) titleEl.textContent = title;
+  if (descEl) descEl.textContent = desc;
+  okBtn.textContent = confirmText;
+  modal.classList.remove("hidden");
+  cancelBtn.focus();
+
+  return new Promise((resolve) => {
+    const finish = (val) => {
+      modal.classList.add("hidden");
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      modal.removeEventListener("click", onOverlay);
+      document.removeEventListener("keydown", onEsc);
+      if (_genericConfirmResolver === finish) _genericConfirmResolver = null;
+      resolve(val);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onOverlay = (e) => {
+      if (e.target === modal) finish(false);
+    };
+    const onEsc = (e) => {
+      if (e.key === "Escape") finish(false);
+    };
+    _genericConfirmResolver = finish;
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    modal.addEventListener("click", onOverlay);
+    document.addEventListener("keydown", onEsc);
+  });
+}
+
 window.deleteHistoryItem = async function(id) {
-  if (!confirm(`Bạn có chắc chắn muốn xóa lượt quét #${id} không?`)) return;
+  const accepted = await askCustomConfirm({
+    title: `Xóa lượt quét #${id}?`,
+    desc: `Lượt quét #${id} sẽ bị xóa vĩnh viễn khỏi nhật ký thẩm định SQL Server.`,
+    confirmText: "Xóa lượt quét",
+  });
+  if (!accepted) return;
   try {
     const res = await fetch(`${API_BASE}/api/v1/history/${id}`, {
       method: "DELETE",
@@ -3832,7 +3931,12 @@ window.openClassroomBatch = async function(batchId) {
 };
 
 window.deleteClassroomBatch = async function(batchId) {
-  if (!confirm(`Bạn có chắc muốn xóa đợt chấm lớp học #${batchId}?`)) return;
+  const accepted = await askCustomConfirm({
+    title: `Xóa đợt chấm lớp học #${batchId}?`,
+    desc: `Đợt chấm #${batchId} sẽ bị xóa khỏi danh sách đã lưu.`,
+    confirmText: "Xóa đợt chấm",
+  });
+  if (!accepted) return;
   try {
     const res = await fetch(`${API_BASE}/api/v1/classroom/batches/${batchId}`, {
       method: "DELETE",
@@ -6434,7 +6538,15 @@ function initClassroomDriveUI() {
   document.querySelectorAll("[data-close-drive-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeDriveModal(btn.dataset.closeDriveModal));
   });
-  ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal", "drive-quick-submit-modal"].forEach((mid) => {
+  const DRIVE_MODAL_IDS = [
+    "drive-course-modal",
+    "drive-assignment-modal",
+    "drive-edit-assignment-modal",
+    "drive-review-modal",
+    "drive-diff-modal",
+    "drive-quick-submit-modal",
+  ];
+  DRIVE_MODAL_IDS.forEach((mid) => {
     const overlay = document.getElementById(mid);
     if (overlay) {
       overlay.addEventListener("click", (e) => {
@@ -6444,7 +6556,7 @@ function initClassroomDriveUI() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      ["drive-course-modal", "drive-assignment-modal", "drive-review-modal", "drive-diff-modal", "drive-quick-submit-modal"].forEach(closeDriveModal);
+      DRIVE_MODAL_IDS.forEach(closeDriveModal);
     }
   });
 
@@ -6699,6 +6811,89 @@ function initClassroomDriveUI() {
       if (importZipBtn) importZipBtn.disabled = false;
       if (importZipLbl) importZipLbl.textContent = "Nhập .ZIP vào đợt nộp";
     }
+  });
+
+  document.getElementById("btn-drive-edit-assignment")?.addEventListener("click", () => {
+    const a = _driveActiveAssignment;
+    if (!a) return;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v;
+    };
+    const setChk = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(v);
+    };
+    setVal("drive-edit-assign-title", a.title || "");
+    setVal("drive-edit-assign-inst", a.instructions || "");
+    const rawDue = String(a.due_at || "").trim();
+    const dtLocal = rawDue ? rawDue.replace(" ", "T").slice(0, 16) : "";
+    setVal("drive-edit-assign-due", dtLocal);
+    const normPreset = findPresetMeta(a.strictness_preset) ? a.strictness_preset : "balanced";
+    setVal("drive-edit-assign-preset", normPreset);
+    setChk("drive-edit-assign-see-ai", a.allow_student_see_ai);
+    setChk("drive-edit-assign-resubmit", a.allow_resubmit);
+    setChk("drive-edit-assign-quotes", a.filter_quotes);
+    setChk("drive-edit-assign-refs", a.filter_references !== false);
+    openDriveModal("drive-edit-assignment-modal");
+  });
+
+  document.getElementById("btn-drive-clear-edit-due")?.addEventListener("click", () => {
+    const dueEl = document.getElementById("drive-edit-assign-due");
+    if (dueEl) dueEl.value = "";
+  });
+
+  document.getElementById("drive-edit-assignment-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = _driveActiveAssignment;
+    if (!a) return;
+    const btn = document.getElementById("btn-drive-save-edit-assignment");
+    const titleVal = (document.getElementById("drive-edit-assign-title")?.value || "").trim();
+    if (titleVal.length < 2) {
+      showToast("Tên đợt bài tập cần tối thiểu 2 ký tự.", "warning");
+      return;
+    }
+    const presetVal = document.getElementById("drive-edit-assign-preset")?.value || "balanced";
+    const dueVal = (document.getElementById("drive-edit-assign-due")?.value || "").trim();
+    const patchPayload = {
+      title: titleVal,
+      instructions: (document.getElementById("drive-edit-assign-inst")?.value || "").trim(),
+      due_at: dueVal || "",
+      strictness_preset: presetVal,
+      threshold: getPresetThreshold(presetVal, 0.5),
+      allow_student_see_ai: Boolean(document.getElementById("drive-edit-assign-see-ai")?.checked),
+      allow_resubmit: Boolean(document.getElementById("drive-edit-assign-resubmit")?.checked),
+      filter_quotes: Boolean(document.getElementById("drive-edit-assign-quotes")?.checked),
+      filter_references: Boolean(document.getElementById("drive-edit-assign-refs")?.checked),
+    };
+    if (btn) btn.disabled = true;
+    try {
+      await patchDriveAssignment(a.id, patchPayload, "Đã lưu cấu hình đợt nộp bài!");
+      closeDriveModal("drive-edit-assignment-modal");
+      loadDriveCourses(false);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Thanh tìm kiếm & lọc nhanh bài nộp của sinh viên trong Đợt bài tập (Giảng viên)
+  document.getElementById("drive-sub-search-input")?.addEventListener("input", () => {
+    if (_driveActiveAssignment) renderDriveSubmissionsTableRows(_driveActiveAssignment);
+  });
+  document.getElementById("drive-sub-filter-status")?.addEventListener("change", () => {
+    if (_driveActiveAssignment) renderDriveSubmissionsTableRows(_driveActiveAssignment);
+  });
+  document.getElementById("drive-sub-filter-risk")?.addEventListener("change", () => {
+    if (_driveActiveAssignment) renderDriveSubmissionsTableRows(_driveActiveAssignment);
+  });
+  document.getElementById("btn-drive-sub-reset-filter")?.addEventListener("click", () => {
+    const qEl = document.getElementById("drive-sub-search-input");
+    const stEl = document.getElementById("drive-sub-filter-status");
+    const rkEl = document.getElementById("drive-sub-filter-risk");
+    if (qEl) qEl.value = "";
+    if (stEl) stEl.value = "all";
+    if (rkEl) rkEl.value = "all";
+    if (_driveActiveAssignment) renderDriveSubmissionsTableRows(_driveActiveAssignment);
   });
 
   document.getElementById("btn-drive-toggle-status")?.addEventListener("click", async () => {
@@ -7287,52 +7482,7 @@ function renderDriveTeacherAssignmentView(a) {
     }
   }
 
-  const tbody = el("drive-submissions-tbody");
-  if (tbody) {
-    if (subs.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding:22px;color:var(--text-muted);">Chưa có sinh viên nào nộp bài cho đợt này.</td></tr>`;
-    } else {
-      tbody.innerHTML = subs.map((s) => {
-        const riskCls = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
-        const riskDot = s.risk_level === "high" ? "ui-dot-red" : s.risk_level === "moderate" ? "ui-dot-amber" : "ui-dot-green";
-        const riskTxt = s.risk_level === "high" ? "Nguy cơ cao" : s.risk_level === "moderate" ? "Cần xem xét" : "An toàn";
-        const stMeta = DRIVE_SUBMISSION_STATUS_META[s.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
-        const bpBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Bypass</span>` : "";
-        const lateTag = s.is_late ? `<span class="badge-bypass-table">Muộn</span>` : "";
-
-        return `
-          <tr>
-            <td>
-              <b>${escapeHtml(s.student_name || "Sinh viên")}</b> ${bpBadge}
-              <div class="drive-table-submeta">MSSV: <code>${escapeHtml(s.student_code || "--")}</code> • ${escapeHtml(s.student_class || "")}</div>
-            </td>
-            <td>
-              <div><b>v${s.version_number}</b> · ${escapeHtml(s.original_filename || "")} ${lateTag}</div>
-              <div class="drive-table-submeta">${Number(s.word_count || 0)} từ • ${escapeHtml(s.submitted_at || "")}</div>
-            </td>
-            <td class="table-num-cell">
-              <div><b style="font-family:var(--font-mono);">${s.ai_probability !== null && s.ai_probability !== undefined ? `${(Number(s.ai_probability) * 100).toFixed(1)}%` : "--"}</b></div>
-              <span class="risk-pill ${riskCls}" style="margin-top:3px;"><span class="ui-dot ${riskDot}"></span>${riskTxt}</span>
-            </td>
-            <td>
-              <span class="review-status-pill ${stMeta.cls}">${stMeta.label}</span>
-              ${s.teacher_grade ? `<div class="drive-table-submeta">Điểm: <b>${escapeHtml(s.teacher_grade)}</b></div>` : ""}
-              ${s.teacher_feedback ? `<div class="drive-table-submeta" title="${escapeHtml(s.teacher_feedback)}">${escapeHtml(s.teacher_feedback.slice(0, 48))}${s.teacher_feedback.length > 48 ? "..." : ""}</div>` : ""}
-            </td>
-            <td class="table-actions-cell">
-              <div class="table-actions-inline" style="flex-wrap:wrap;justify-content:flex-end;">
-                <button type="button" class="table-btn" data-submission-id="${Number(s.id)}" data-filename="${escapeHtml(s.original_filename || "")}" onclick="downloadDriveSubmissionFromBtn(this)" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
-                ${s.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${s.id})" title="So sánh với phiên bản trước">So sánh v${s.version_number - 1}→v${s.version_number}</button>` : ""}
-                ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id}, { fromDrive: true })">${UI_SVG.eye}<span>XAI</span></button>` : ""}
-                ${s.scan_id ? `<button type="button" class="table-btn" onclick="downloadPdf(${s.scan_id})">${UI_SVG.pdf}<span>PDF</span></button>` : ""}
-                <button type="button" class="table-btn" style="font-weight:700;" onclick="openDriveReviewModal(${s.id})">Chấm duyệt</button>
-              </div>
-            </td>
-          </tr>
-        `;
-      }).join("");
-    }
-  }
+  renderDriveSubmissionsTableRows(a);
 
   const nsCard = el("drive-not-submitted-card");
   const nsTbody = el("drive-not-submitted-tbody");
@@ -7349,6 +7499,101 @@ function renderDriveTeacherAssignmentView(a) {
       </tr>
     `).join("");
   }
+}
+
+function normalizeViFold(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function renderDriveSubmissionsTableRows(a) {
+  const el = (id) => document.getElementById(id);
+  const tbody = el("drive-submissions-tbody");
+  if (!tbody) return;
+  const subs = Array.isArray(a?.submissions) ? a.submissions : [];
+  const rawQuery = (el("drive-sub-search-input")?.value || "").trim();
+  const foldQuery = normalizeViFold(rawQuery);
+  const statusFilter = el("drive-sub-filter-status")?.value || "all";
+  const riskFilter = el("drive-sub-filter-risk")?.value || "all";
+  const hasFilter = Boolean(foldQuery || statusFilter !== "all" || riskFilter !== "all");
+
+  const filtered = subs.filter((s) => {
+    if (statusFilter !== "all" && (s.submission_status || "submitted") !== statusFilter) {
+      return false;
+    }
+    if (riskFilter === "bypass") {
+      if (!s.has_bypass_warning) return false;
+    } else if (riskFilter !== "all" && (s.risk_level || "safe") !== riskFilter) {
+      return false;
+    }
+    if (foldQuery) {
+      const hay = normalizeViFold(
+        `${s.student_name || ""} ${s.student_code || ""} ${s.student_class || ""} ${s.student_email || ""} ${s.original_filename || ""}`
+      );
+      if (!hay.includes(foldQuery)) return false;
+    }
+    return true;
+  });
+
+  const countEl = el("drive-sub-filter-count");
+  if (countEl) {
+    countEl.textContent = hasFilter ? `Hiển thị ${filtered.length}/${subs.length} bài` : `${subs.length} bài nộp`;
+  }
+  el("btn-drive-sub-reset-filter")?.classList.toggle("hidden", !hasFilter);
+
+  if (subs.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding:22px;color:var(--text-muted);">Chưa có sinh viên nào nộp bài cho đợt này.</td></tr>`;
+    return;
+  }
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="padding:22px;color:var(--text-muted);">Không có bài nộp nào khớp với điều kiện tìm kiếm / bộ lọc hiện tại.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((s) => {
+    const riskCls = s.risk_level === "high" ? "risk-high" : s.risk_level === "moderate" ? "risk-moderate" : "risk-safe";
+    const riskDot = s.risk_level === "high" ? "ui-dot-red" : s.risk_level === "moderate" ? "ui-dot-amber" : "ui-dot-green";
+    const riskTxt = s.risk_level === "high" ? "Nguy cơ cao" : s.risk_level === "moderate" ? "Cần xem xét" : "An toàn";
+    const stMeta = DRIVE_SUBMISSION_STATUS_META[s.submission_status] || DRIVE_SUBMISSION_STATUS_META.submitted;
+    const bpBadge = s.has_bypass_warning ? `<span class="badge-bypass-table">Bypass</span>` : "";
+    const lateTag = s.is_late ? `<span class="badge-bypass-table">Muộn</span>` : "";
+
+    return `
+      <tr>
+        <td>
+          <b>${escapeHtml(s.student_name || "Sinh viên")}</b> ${bpBadge}
+          <div class="drive-table-submeta">MSSV: <code>${escapeHtml(s.student_code || "--")}</code> • ${escapeHtml(s.student_class || "")}</div>
+        </td>
+        <td>
+          <div><b>v${s.version_number}</b> · ${escapeHtml(s.original_filename || "")} ${lateTag}</div>
+          <div class="drive-table-submeta">${Number(s.word_count || 0)} từ • ${escapeHtml(s.submitted_at || "")}</div>
+        </td>
+        <td class="table-num-cell">
+          <div><b style="font-family:var(--font-mono);">${s.ai_probability !== null && s.ai_probability !== undefined ? `${(Number(s.ai_probability) * 100).toFixed(1)}%` : "--"}</b></div>
+          <span class="risk-pill ${riskCls}" style="margin-top:3px;"><span class="ui-dot ${riskDot}"></span>${riskTxt}</span>
+        </td>
+        <td>
+          <span class="review-status-pill ${stMeta.cls}">${stMeta.label}</span>
+          ${s.teacher_grade ? `<div class="drive-table-submeta">Điểm: <b>${escapeHtml(s.teacher_grade)}</b></div>` : ""}
+          ${s.teacher_feedback ? `<div class="drive-table-submeta" title="${escapeHtml(s.teacher_feedback)}">${escapeHtml(s.teacher_feedback.slice(0, 48))}${s.teacher_feedback.length > 48 ? "..." : ""}</div>` : ""}
+        </td>
+        <td class="table-actions-cell">
+          <div class="table-actions-inline" style="flex-wrap:wrap;justify-content:flex-end;">
+            <button type="button" class="table-btn" data-submission-id="${Number(s.id)}" data-filename="${escapeHtml(s.original_filename || "")}" onclick="downloadDriveSubmissionFromBtn(this)" title="Tải tệp gốc của sinh viên">Tệp gốc</button>
+            ${s.has_previous_version ? `<button type="button" class="table-btn" onclick="openDriveDiffModal(${s.id})" title="So sánh với phiên bản trước">So sánh v${s.version_number - 1}→v${s.version_number}</button>` : ""}
+            ${s.scan_id ? `<button type="button" class="table-btn" onclick="viewHistoryItem(${s.scan_id}, { fromDrive: true })">${UI_SVG.eye}<span>XAI</span></button>` : ""}
+            ${s.scan_id ? `<button type="button" class="table-btn" onclick="downloadPdf(${s.scan_id})">${UI_SVG.pdf}<span>PDF</span></button>` : ""}
+            <button type="button" class="table-btn" style="font-weight:700;" onclick="openDriveReviewModal(${s.id})">Chấm duyệt</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
 }
 
 async function submitDriveStudentAssignment() {

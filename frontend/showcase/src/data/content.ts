@@ -166,8 +166,8 @@ export const CONTENT: Record<Lang, ContentDict> = {
           tag: "ĐỊNH TUYẾN HYBRID V4 & BẢN ĐỒ CHƯƠNG MỤC",
           title: "8 mô hình Việt — Anh, vượt 11/11 cổng Unseen Qwen2.5 & Phi-3.5.",
           summary:
-            "Định tuyến Hybrid v4 (PhoBERT v4.4 + XLM-R 512 + Anchor + GPT-2 VI & BERT + RoBERTa + Longformer-1024 + GPT-2 EN), chạy FP16 đỉnh 1.80 GB VRAM kèm Bản đồ Chương/Mục & Domain Whitelist.",
-          meta: ["HYBRID V4 (8 MODELS)", "11/11 UNSEEN GATES", "FP16 1.80 GB VRAM"],
+            "Định tuyến Hybrid v4 (PhoBERT v4.4 + XLM-R 512 + Anchor + GPT-2 VI & BERT + RoBERTa + Longformer-1024 + GPT-2 EN), chạy FP16 đỉnh 1.80 GB VRAM kèm LRU Inference Cache (< 15 ms), Bản đồ Chương/Mục & Domain Whitelist.",
+          meta: ["HYBRID V4 (8 MODELS)", "LRU CACHE < 15 MS", "FP16 1.80 GB VRAM"],
         },
         {
           num: "03",
@@ -182,8 +182,8 @@ export const CONTENT: Record<Lang, ContentDict> = {
           tag: "ĐA NỀN TẢNG & SO SÁNH PHIÊN BẢN",
           title: "Đồng bộ Web, Chrome Extension v3.2 & Mobile App React Native.",
           summary:
-            "Theo dõi mức giảm % AI giữa bản nháp cũ và mới (Version Diff), chụp ảnh OCR & quét QR PDF trực tiếp trên Mobile Expo, kiểm tra nhanh trên Extension và điều khiển tức thì qua Ctrl + K.",
-          meta: ["MOBILE EXPO APP", "EXTENSION V3.2", "VERSION DIFF · CTRL+K"],
+            "Theo dõi mức giảm % AI giữa bản nháp cũ và mới (Version Diff), đăng nhập Google OAuth 2.0 đồng bộ hồ sơ, chụp ảnh OCR & quét QR PDF trên Mobile Expo, kiểm tra nhanh trên Extension và điều khiển qua Ctrl + K.",
+          meta: ["GOOGLE OAUTH 2.0", "MOBILE EXPO · EXTENSION", "VERSION DIFF · CTRL+K"],
         },
       ],
     },
@@ -218,7 +218,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Cổng Unseen LLM Đạt Chuẩn",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 46/46 Hệ thống, 68/68 Mô hình & 14/14 Mobile PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 51/51 Hệ thống, 68/68 Mô hình & 16/16 Mobile PASS",
         },
       ],
       ctaTitle: "Sẵn sàng kiểm tra văn bản thật?",
@@ -320,8 +320,8 @@ export const CONTENT: Record<Lang, ContentDict> = {
           tag: "HYBRID V4 ROUTER & SECTION MAP",
           title: "8 bilingual models passing 11/11 Unseen Qwen2.5 & Phi-3.5 gates.",
           summary:
-            "Dispatches Hybrid v4 (PhoBERT v4.4 + XLM-R 512 + Anchor + GPT-2 VI & BERT + RoBERTa + Longformer-1024 + GPT-2 EN) within 1.80 GB FP16 VRAM plus per-section heatbars.",
-          meta: ["HYBRID V4 (8 MODELS)", "11/11 UNSEEN GATES", "FP16 1.80 GB VRAM"],
+            "Dispatches Hybrid v4 (PhoBERT v4.4 + XLM-R 512 + Anchor + GPT-2 VI & BERT + RoBERTa + Longformer-1024 + GPT-2 EN) within 1.80 GB FP16 VRAM with < 15 ms LRU Inference Cache and per-section heatbars.",
+          meta: ["HYBRID V4 (8 MODELS)", "LRU CACHE < 15 MS", "FP16 1.80 GB VRAM"],
         },
         {
           num: "03",
@@ -336,8 +336,8 @@ export const CONTENT: Record<Lang, ContentDict> = {
           tag: "MULTI-PLATFORM & VERSION DIFF",
           title: "Synced across Web, Chrome Extension v3.2 & React Native Mobile.",
           summary:
-            "Track sentence-level AI reduction across drafts, run camera OCR & PDF QR verification on Expo Mobile, inspect pages via Extension, and navigate via Ctrl + K.",
-          meta: ["MOBILE EXPO APP", "EXTENSION V3.2", "VERSION DIFF · CTRL+K"],
+            "Track sentence-level AI reduction across drafts, sign in or link accounts with Google OAuth 2.0, run camera OCR & PDF QR verification on Expo Mobile, inspect pages via Extension, and navigate via Ctrl + K.",
+          meta: ["GOOGLE OAUTH 2.0", "MOBILE EXPO · EXTENSION", "VERSION DIFF · CTRL+K"],
         },
       ],
     },
@@ -372,7 +372,7 @@ export const CONTENT: Record<Lang, ContentDict> = {
           decimals: 0,
           suffix: "/11",
           label: "Unseen LLM Gates Passed",
-          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 46/46 System, 68/68 Model & 14/14 Mobile PASS",
+          sub: "Qwen2.5 & Phi-3.5 (S1/S2 ≥ 84.64%) · 51/51 System, 68/68 Model & 16/16 Mobile PASS",
         },
       ],
       ctaTitle: "Ready to inspect real documents?",

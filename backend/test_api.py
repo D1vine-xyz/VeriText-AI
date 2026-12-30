@@ -1537,6 +1537,30 @@ class TestDetectionAPI(unittest.TestCase):
         )
         self.assertEqual(ok_u16.status_code, 200, ok_u16.text)
 
+        # 4. Đảm bảo Lịch sử quét lưu và trả đầy đủ preset_used ("Thể loại kiểm tra AI") + short_text_warning
+        t_tok = self.client.post("/api/v1/auth/login", json={
+            "email": "giangvien@veritext.ai", "password": "123456"
+        }).json()["access_token"]
+        t_hdr = {"Authorization": f"Bearer {t_tok}"}
+        r_saved = self.client.post(
+            "/api/v1/detect/web",
+            json={
+                "text": "Đoạn văn ngắn kiểm tra lưu thể loại văn học vào lịch sử.",
+                "strictness_preset": "literature",
+            },
+            headers=t_hdr,
+        )
+        self.assertEqual(r_saved.status_code, 200)
+        sid = r_saved.json()["scan_id"]
+        try:
+            detail_r = self.client.get(f"/api/v1/history/{sid}", headers=t_hdr)
+            self.assertEqual(detail_r.status_code, 200)
+            detail_d = detail_r.json()
+            self.assertIn("Văn học", detail_d.get("preset_used", ""))
+            self.assertTrue(detail_d.get("short_text_warning"))
+        finally:
+            self.client.delete(f"/api/v1/history/{sid}", headers=t_hdr)
+
 
 if __name__ == "__main__":
     unittest.main()

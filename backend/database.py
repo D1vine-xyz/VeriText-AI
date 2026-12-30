@@ -1278,9 +1278,9 @@ def save_scan(
     snippet = full_text[:180] + ("..." if len(full_text) > 180 else "")
     sentences_data_json = json.dumps(details_json.get("sentences", []), ensure_ascii=False)
     mb_payload = dict(details_json.get("model_breakdown") or {})
-    # Bảo toàn siêu dữ liệu lọc học thuật, OCR và mô hình nhận diện khi xem lại lịch sử / xuất PDF
+    # Bảo toàn siêu dữ liệu lọc học thuật, OCR, thể loại kiểm tra AI và mô hình nhận diện khi xem lại lịch sử / xuất PDF
     extra_meta = {}
-    for k in ("filter_report", "ocr_report", "detected_model", "authorship_tier"):
+    for k in ("filter_report", "ocr_report", "detected_model", "authorship_tier", "preset_used", "threshold_used"):
         if details_json.get(k) is not None:
             extra_meta[k] = details_json[k]
     if extra_meta:
@@ -1406,7 +1406,8 @@ def get_history(
                        h.ai_probability, h.label, h.confidence, h.inference_time_ms,
                        h.language, h.perplexity_score, h.burstiness_score, h.has_bypass_warning,
                        u.full_name as author_name, u.role as author_role, h.authorship_tier,
-                       h.class_code, h.review_status, h.teacher_note, h.reviewed_by, h.reviewed_at, h.is_pinned
+                       h.class_code, h.review_status, h.teacher_note, h.reviewed_by, h.reviewed_at, h.is_pinned,
+                       CASE WHEN ISJSON(h.model_breakdown) = 1 THEN JSON_VALUE(h.model_breakdown, '$._meta.preset_used') ELSE NULL END AS preset_used
                 FROM detection_history h
                 LEFT JOIN users u ON h.user_id = u.id
         """
@@ -1522,6 +1523,7 @@ def get_history(
                 "reviewed_by": r[20] or "",
                 "reviewed_at": r[21].strftime("%Y-%m-%d %H:%M:%S") if r[21] else "",
                 "is_pinned": bool(r[22]) if r[22] is not None else False,
+                "preset_used": r[23] or "",
             })
         return result
 
@@ -1624,6 +1626,8 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
             "filter_report": saved_meta.get("filter_report"),
             "ocr_report": saved_meta.get("ocr_report"),
             "detected_model": saved_meta.get("detected_model"),
+            "preset_used": saved_meta.get("preset_used") or "",
+            "threshold_used": saved_meta.get("threshold_used"),
             "class_code": getattr(row, "class_code", None) or "",
             "review_status": getattr(row, "review_status", None) or "",
             "teacher_note": getattr(row, "teacher_note", None) or "",
@@ -1644,6 +1648,8 @@ def get_scan_by_id(scan_id: int, user_id: Optional[int] = None, role: Optional[s
                 "ocr_report": saved_meta.get("ocr_report"),
                 "detected_model": saved_meta.get("detected_model"),
                 "authorship_tier": saved_meta.get("authorship_tier"),
+                "preset_used": saved_meta.get("preset_used") or "",
+                "threshold_used": saved_meta.get("threshold_used"),
             }
         }
 

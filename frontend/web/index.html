@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriText AI — Thẩm Định Văn Bản AI Song Ngữ</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v=2">
-  <link rel="stylesheet" href="/static/style.css?v=3.43">
+  <link rel="stylesheet" href="/static/style.css?v=3.45">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -655,6 +655,7 @@
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <h3 id="verdict-title" style="margin: 0;">VĂN BẢN DO AI SINH (AI-GENERATED)</h3>
                 <span id="verdict-lang-badge" class="lang-badge verdict-lang-badge">Tiếng Anh (Ensemble 3 PLMs)</span>
+                <span id="verdict-preset-badge" class="lang-badge verdict-preset-badge hidden">Thể loại: Tiểu luận (50%)</span>
               </div>
               <p id="verdict-subtitle">Phát hiện dấu hiệu cú pháp và thống kê đặc trưng của Mô hình Ngôn ngữ Lớn (LLM)</p>
             </div>
@@ -706,6 +707,18 @@
         <div id="ocr-info-banner" class="filter-info-banner hidden">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
           <span id="ocr-info-text"></span>
+        </div>
+
+        <!-- Short Text Statistical Warning (< 35 words) -->
+        <div id="short-text-warning-banner" class="short-text-warning-banner hidden" role="status">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span id="short-text-warning-text"></span>
+        </div>
+
+        <!-- Bilingual Code-Switching Transparency Note -->
+        <div id="code-switch-info-banner" class="filter-info-banner hidden" role="status">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span id="code-switch-info-text"></span>
         </div>
 
         <!-- 4-Tier Authorship Classification Box -->
@@ -1264,6 +1277,10 @@
                   </div>
                   <!-- Teacher Assignment Controls -->
                   <div id="drive-ad-teacher-actions" class="drive-assign-actions hidden">
+                    <button type="button" id="btn-drive-edit-assignment" class="btn-action-pill" title="Chỉnh sửa tiêu đề, hạn nộp, 8 thể loại kiểm tra AI và bộ lọc học thuật">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                      <span>Chỉnh sửa đợt nộp</span>
+                    </button>
                     <input type="file" id="drive-import-zip-input" multiple accept=".zip,.docx,.doc,.pdf,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" class="hidden">
                     <button type="button" id="btn-drive-import-zip" class="btn-action-pill" title="Nhập tệp .ZIP hoặc nhiều tệp bài làm (Moodle/Email) thẳng vào đợt nộp này">
                       <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -1394,6 +1411,27 @@
                       <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
                       <span>Làm mới</span>
                     </button>
+                  </div>
+                  <div class="drive-sub-filter-toolbar">
+                    <input type="text" id="drive-sub-search-input" class="auth-input drive-sub-search-input" placeholder="Tìm nhanh theo tên sinh viên, MSSV, lớp hoặc tên tệp...">
+                    <select id="drive-sub-filter-status" class="auth-input drive-sub-select" aria-label="Lọc theo trạng thái duyệt">
+                      <option value="all">Mọi trạng thái duyệt</option>
+                      <option value="submitted">Chờ duyệt</option>
+                      <option value="approved">Đạt yêu cầu</option>
+                      <option value="revise">Cần sửa lại</option>
+                      <option value="interview">Mời trao đổi</option>
+                    </select>
+                    <select id="drive-sub-filter-risk" class="auth-input drive-sub-select" aria-label="Lọc theo mức rủi ro AI">
+                      <option value="all">Mọi mức rủi ro</option>
+                      <option value="high">Nguy cơ cao</option>
+                      <option value="moderate">Cần xem xét</option>
+                      <option value="safe">An toàn</option>
+                      <option value="bypass">Có ký tự bất thường</option>
+                    </select>
+                    <div class="drive-sub-filter-meta">
+                      <span id="drive-sub-filter-count">0/0 bài</span>
+                      <button type="button" id="btn-drive-sub-reset-filter" class="auth-inline-link hidden">Xóa lọc</button>
+                    </div>
                   </div>
                   <div class="table-wrapper">
                     <table class="data-table">
@@ -1787,7 +1825,8 @@
             <span class="arch-chip-item">Explainable AI (Burstiness • MATTR • Clichés)</span>
             <span class="arch-chip-item">Classroom Drive &amp; Chấm lô .ZIP (Tạo lớp · Nộp v1→v2 · Nhập .ZIP · Trùng lặp chéo ≥75% · Excel 4 sheet)</span>
             <span class="arch-chip-item">JWT + Bcrypt + OTP (HMAC-SHA256) + Google OAuth 2.0 RBAC</span>
-            <span class="arch-chip-item">Microsoft SQL Server 2022 (VeriTextAI · 8 bảng chuẩn hóa) &amp; Kho tệp gốc Hybrid Storage</span>
+            <span class="arch-chip-item">Microsoft SQL Server 2022 (VeriTextAI · 8 bảng · 25 chỉ mục nóng) &amp; Kho tệp gốc Hybrid Storage</span>
+            <span class="arch-chip-item">LRU Inference Cache (&lt; 15 ms · 0% sai lệch điểm AI) &amp; Selective GZip JSON</span>
             <span class="arch-chip-item">ReportLab PDF + Chữ ký số HMAC-SHA256 QR</span>
           </div>
         </div>
@@ -1800,7 +1839,7 @@
             <span class="arch-chip-item">EN Hybrid Stacking v4: BERT (53.7%) + Longformer-1024 (36.3%) + RoBERTa (10.0%) + GPT-2 (Acc 95.67% · FPR 1.67% · TOEFL 96.83%)</span>
             <span class="arch-chip-item">VI Hybrid Blend v4: PhoBERT v4.4 (85.5%) + XLM-RoBERTa 512 (14.5%) + PhoBERT v3 Anchor + GPT-2 VI (Acc 98.04% · FPR 3.02%)</span>
             <span class="arch-chip-item">Kiểm định Unseen 3rd-Party LLM (Qwen2.5 &amp; Phi-3.5): 11/11 cổng PASS (≥ 84.00%) trên 10.602 đầu vào</span>
-            <span class="arch-chip-item">Kiểm thử tự động: 46/46 hệ thống Backend, 68/68 mô hình v4 &amp; 14/14 Mobile PASS</span>
+            <span class="arch-chip-item">Kiểm thử tự động: 51/51 hệ thống Backend, 68/68 mô hình v4 &amp; 16/16 Mobile PASS</span>
           </div>
         </div>
 
@@ -2295,6 +2334,17 @@
     </div>
   </div>
 
+  <div id="generic-confirm-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="generic-confirm-title">
+    <div class="auth-modal-card confirm-modal-card">
+      <h3 id="generic-confirm-title" class="confirm-modal-title">Xác nhận thao tác</h3>
+      <p id="generic-confirm-desc" class="confirm-modal-desc">Bạn có chắc chắn muốn thực hiện thao tác này không?</p>
+      <div class="confirm-modal-actions">
+        <button type="button" id="btn-generic-confirm-cancel" class="btn-confirm-cancel">Hủy</button>
+        <button type="button" id="btn-generic-confirm-ok" class="btn-confirm-danger">Xác nhận xóa</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================================================================== -->
   <!-- VERSION COMPARE MODAL: SO SÁNH 2 PHIÊN BẢN BÀI VIẾT (DIFF & DELTA)   -->
   <!-- ==================================================================== -->
@@ -2504,6 +2554,57 @@
     </div>
   </div>
 
+  <div id="drive-edit-assignment-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Chỉnh sửa cấu hình đợt nộp bài">
+    <div class="auth-modal-card drive-modal-card">
+      <div class="auth-modal-header">
+        <h3>Chỉnh Sửa Cấu Hình Đợt Nộp Bài</h3>
+        <button type="button" class="modal-close-btn" data-close-drive-modal="drive-edit-assignment-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="drive-edit-assignment-form" class="drive-modal-form">
+        <div class="batch-field">
+          <label for="drive-edit-assign-title">Tên đợt bài tập / tiểu luận *</label>
+          <input type="text" id="drive-edit-assign-title" class="auth-input" minlength="2" maxlength="255" required>
+        </div>
+        <div class="batch-field">
+          <label for="drive-edit-assign-inst">Hướng dẫn yêu cầu nộp bài</label>
+          <textarea id="drive-edit-assign-inst" class="auth-input drive-textarea" rows="3" placeholder="Định dạng yêu cầu, số từ tối thiểu, quy định tham khảo..."></textarea>
+        </div>
+        <div class="batch-form-grid">
+          <div class="batch-field">
+            <div class="auth-label-row">
+              <label for="drive-edit-assign-due">Hạn nộp bài</label>
+              <button type="button" id="btn-drive-clear-edit-due" class="auth-inline-link">Bỏ giới hạn</button>
+            </div>
+            <input type="datetime-local" id="drive-edit-assign-due" class="auth-input">
+          </div>
+          <div class="batch-field">
+            <label for="drive-edit-assign-preset">Thể loại văn bản kiểm tra AI</label>
+            <select id="drive-edit-assign-preset" class="auth-input">
+              <option value="strict">Nghiên cứu khoa học / Bài báo (30%)</option>
+              <option value="thesis">Khóa luận / Luận văn tốt nghiệp (35%)</option>
+              <option value="academic_essay">Bài luận / Nghị luận / Essay (40%)</option>
+              <option value="balanced">Tiểu luận / Báo cáo tổng quát (50%)</option>
+              <option value="journalism">Báo chí / Tin tức / Truyền thông (55%)</option>
+              <option value="formal_doc">Hành chính / Pháp luật / Kỹ thuật (60%)</option>
+              <option value="literature">Bài văn / Văn học / Sáng tác (65%)</option>
+              <option value="lenient">Blog / Nội dung số / Tham khảo (70%)</option>
+            </select>
+          </div>
+        </div>
+        <div class="drive-check-grid">
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-edit-assign-see-ai"><span>Cho sinh viên xem điểm % AI sau khi nộp</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-edit-assign-resubmit"><span>Cho phép nộp lại bản chỉnh sửa (v2, v3...)</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-edit-assign-quotes"><span>Bỏ trích dẫn trong ngoặc kép</span></label>
+          <label class="filter-checkbox-label"><input type="checkbox" id="drive-edit-assign-refs"><span>Bỏ mục Tài liệu tham khảo</span></label>
+        </div>
+        <div class="drive-modal-footer">
+          <button type="button" class="btn-action-pill" data-close-drive-modal="drive-edit-assignment-modal">Hủy</button>
+          <button type="submit" id="btn-drive-save-edit-assignment" class="btn-submit-main drive-btn-compact">Lưu cấu hình đợt nộp</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="drive-review-modal" class="auth-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Phê duyệt và ghi lời phê bài nộp">
     <div class="auth-modal-card drive-modal-card">
       <div class="auth-modal-header">
@@ -2591,6 +2692,6 @@
   <div id="sentence-tooltip" class="sentence-tooltip hidden" role="tooltip"></div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=3.43"></script>
+  <script src="/static/app.js?v=3.45"></script>
 </body>
 </html>

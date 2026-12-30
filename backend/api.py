@@ -1378,19 +1378,36 @@ def get_scan_detail(
         word_count=item["word_count"],
     )
     stored_sents = (item.get("details") or {}).get("sentences") or []
+    eff_thr = float(item.get("threshold_used") or 0.5)
+    if not item.get("preset_used"):
+        item["preset_used"] = tfx.get_preset_label(tfx.find_preset_by_threshold(eff_thr) or "balanced")
+        if isinstance(item.get("details"), dict):
+            item["details"]["preset_used"] = item["preset_used"]
+    body_text = item.get("full_text") or item.get("text_snippet") or ""
+    stored_xai = item.get("xai_metrics") if isinstance(item.get("xai_metrics"), dict) else {}
+    if "short_text_warning" in stored_xai:
+        item["short_text_warning"] = bool(stored_xai.get("short_text_warning"))
+        item["short_text_message"] = str(stored_xai.get("short_text_message") or "")
+        item["code_switching_note"] = str(stored_xai.get("code_switching_note") or "")
+    else:
+        stat_ctx = tfx.assess_statistical_context(body_text, item.get("language") or "vi")
+        item["short_text_warning"] = bool(stat_ctx["short_text_warning"])
+        item["short_text_message"] = str(stat_ctx["short_text_message"])
+        item["code_switching_note"] = str(stat_ctx["code_switching_note"])
     item["self_check_tips"] = tfx.build_student_self_check_tips(
         overall_ai_prob=float(item.get("ai_probability") or 0.0),
         xai_metrics=item.get("xai_metrics"),
         sentences=stored_sents,
+        threshold=eff_thr,
     )
     item["section_breakdown"] = tfx.analyze_section_breakdown(
         sentences=stored_sents,
-        threshold=0.5,
+        threshold=eff_thr,
     )
     item["readability_report"] = tfx.analyze_readability_and_citations(
-        text=item.get("full_text") or item.get("text_snippet") or "",
+        text=body_text,
         sentences=stored_sents,
-        threshold=0.5,
+        threshold=eff_thr,
     )
     return item
 

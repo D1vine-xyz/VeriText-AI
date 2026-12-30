@@ -901,6 +901,16 @@ textarea#text-input:focus {
   color: #92400E;
 }
 
+.short-text-banner {
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-yellow-bg);
+  border: 1px solid var(--warn-yellow-border);
+  color: var(--warn-yellow-text);
+}
+
 /* Footer */
 .footer {
   display: flex;
