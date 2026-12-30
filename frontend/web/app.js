@@ -378,6 +378,8 @@ async function syncPresetsFromBackend() {
       if (batchPresetSelect) populatePresetSelect(batchPresetSelect, batchPresetSelect.value || "balanced", false);
       const driveSel = document.getElementById("drive-input-assign-preset");
       if (driveSel) populatePresetSelect(driveSel, driveSel.value || "balanced", false);
+      const driveEditSel = document.getElementById("drive-edit-assign-preset");
+      if (driveEditSel) populatePresetSelect(driveEditSel, driveEditSel.value || "balanced", false);
       updateScanPresetHint(currentStrictnessPreset);
     }
   } catch (_) {}
@@ -6829,7 +6831,7 @@ function initClassroomDriveUI() {
     const rawDue = String(a.due_at || "").trim();
     const dtLocal = rawDue ? rawDue.replace(" ", "T").slice(0, 16) : "";
     setVal("drive-edit-assign-due", dtLocal);
-    const normPreset = findPresetMeta(a.strictness_preset) ? a.strictness_preset : "balanced";
+    const normPreset = getPresetMeta(a.strictness_preset) ? a.strictness_preset : "balanced";
     setVal("drive-edit-assign-preset", normPreset);
     setChk("drive-edit-assign-see-ai", a.allow_student_see_ai);
     setChk("drive-edit-assign-resubmit", a.allow_resubmit);
