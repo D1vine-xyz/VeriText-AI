@@ -62,16 +62,17 @@ DoAn/
 │   │   ├── content_script.js          # Nút nổi bôi đen gắn logo VeriText AI & Modal kết quả XAI trực tiếp trên trang
 │   │   └── icons/                     # Bộ biểu tượng logo VeriText AI đồng bộ (16/32/48/128px)
 │   ├── mobile/                        # Ứng dụng Di động Android/iOS (React Native + Expo SDK 58 + TypeScript Strict)
-│   │   ├── app/(tabs)/                # 4 Tab: Quét AI & Camera OCR, Camera Quét QR PDF, Lịch sử & Lớp học, Tài khoản & Server IP
-│   │   ├── app/                       # Stack chi tiết: courses, assignment/[id], auth (OTP), scan/[id], compare, classroom/[id]
-│   │   ├── src/                       # Typed API Client (0 lỗi 401), Zustand + SecureStore, TanStack Query, 13 Unit tests
+│   │   ├── app/(tabs)/                # 5 Tab: Quét AI & Camera OCR, Lớp học (Badge), Quét QR PDF, Lịch sử, Tài khoản & Server IP
+│   │   ├── app/                       # Stack chi tiết: courses, assignment/[id], auth (OTP & Google OAuth), scan/[id], compare, classroom/[id]
+│   │   ├── src/                       # Typed API Client (0 lỗi 401), Zustand + SecureStore, TanStack Query, 16 Unit tests
 │   │   └── assets/                    # Bộ icon, adaptive-icon & splash đồng bộ từ logo VeriText AI
 │   └── README.md                      # Hướng dẫn cài đặt và sử dụng Frontend
 │
 ├── backend/                           # Tầng Dịch vụ Máy chủ, Pháp y Văn bản & Lõi AI (Server & AI Pipeline)
-│   ├── api.py                         # RESTful API FastAPI (Non-blocking Threadpool, 3-Tier RBAC, Security Headers, HMAC Verify)
+│   ├── api.py                         # RESTful API FastAPI (56 routes, SelectiveGZipMiddleware, 3-Tier RBAC, HMAC Verify)
 │   ├── run_server.py                  # Script khởi động server & tự động mở trình duyệt (http://localhost:8000)
 │   ├── inference.py                   # Suy luận song ngữ và phân tích từng câu
+│   ├── inference_cache.py             # Bộ nhớ đệm suy luận đa luồng BoundedInferenceCache (LRU 256 mục, TTL 30m, < 12 ms, 0% drift)
 │   ├── hybrid_runtime.py              # Chuyển lần lượt từng mô hình lên GPU
 │   ├── vi_blend.py                    # Kết hợp specialists và v4.6
 │   ├── verify_v4_runtime.py           # Đo VRAM khi suy luận FP16
@@ -85,10 +86,10 @@ DoAn/
 │   ├── file_parser.py                 # Trích xuất đa định dạng (.txt UTF-8 BOM, .docx + bảng, .doc, .pdf, ảnh OCR)
 │   ├── pdf_report.py                  # Sinh Biên bản Kiểm định PDF A4 (ReportLab ArialVN + Lời phê GV + QR Code + XAI)
 │   ├── models.py                      # BERT, RoBERTa, Longformer, PhoBERT và XLM-R
-│   ├── test_classroom_drive.py        # Integration tests khép kín Lớp học, Nộp tệp v1->v2, Trùng lặp chéo, Excel/ZIP & Anti-IDOR
-│   ├── test_forensics.py              # 10 Unit tests cho Anti-Bypass, Lọc học thuật, XAI, Whitelist, Chương/Mục & Version Diff
-│   ├── test_batch.py                  # 5 Unit tests cho .ZIP, bảng .DOCX, OCR ảnh/PDF scan, Trùng lặp chéo & Xuất Excel/CSV
-│   ├── test_api.py                    # 23 Integration tests E2E (Song ngữ, OCR, QR Verify, OTP, Diff, Similarity & RBAC Phương án 2)
+│   ├── test_classroom_drive.py        # 6 Integration tests khép kín Lớp học, Nộp tệp v1->v2, Trùng lặp chéo, Excel/ZIP & Anti-IDOR
+│   ├── test_forensics.py              # 11 Unit tests cho Anti-Bypass, 8 thể loại AI, văn bản ngắn/trộn song ngữ, XAI & Version Diff
+│   ├── test_batch.py                  # 7 Unit tests cho .ZIP tiếng Việt dài, .TXT UTF-16/CP1258, .DOCX Header/Bảng, OCR & Excel/CSV
+│   ├── test_api.py                    # 27 Integration tests E2E (Song ngữ, Google OAuth 2.0, LRU Cache/GZip/SQL Index, OCR, QR, OTP & RBAC)
 │   ├── data/                          # Tập kiểm định khóa cứng (english_v2_test, vietnamese_v3_test, toefl, unseen_holdout Qwen2.5/Phi-3.5) + vietnamese_v3_train/val
 │   └── output/                        # 27 tệp production v4 (*_best.pt, Hybrid Stacking joblib, Temperature JSON, báo cáo JSON/CSV)
 │
@@ -151,16 +152,16 @@ pip install -r backend/requirements.txt
 ```
 - Mở song song cùng `start_server.bat`: Web trên máy tính truy cập `http://localhost:8000`, điện thoại Android/iOS (Expo Go) kết nối qua USB (`http://localhost:8000`) hoặc IP Wi-Fi LAN hiển thị trên console server — **đồng bộ 100% tài khoản, lịch sử, lời phê Giảng viên và mã QR với Web qua SQL Server**.
 
-### 4. Chạy Bộ Kiểm Thử Tự Động (46 Backend + 68 Model + 14 Mobile Unit Tests)
+### 4. Chạy Bộ Kiểm Thử Tự Động (51 Backend + 68 Model + 16 Mobile Unit Tests)
 ```powershell
-# Backend hệ thống (46/46 tests: Classroom Drive, Forensics, Batch, E2E API, 8 Thể loại AI, RBAC & Bảo mật ẩn AI/OTP)
+# Backend hệ thống (51/51 tests: Classroom Drive, Forensics, Batch, E2E API, 8 Thể loại AI, Google OAuth 2.0, LRU Cache/GZip/25 SQL Indexes & Bảo mật RBAC)
 Set-Location c:\DoAn\backend
 ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v
 
-# Kiểm thử lõi mô hình Hybrid v4 (68/68 tests — 12 file kiểm thử mô hình độc lập)
+# Kiểm thử lõi mô hình Hybrid v4 (68/68 tests — 12 file kiểm thử mô hình độc lập; cộng test_inference.py là 72/72)
 ..\venv\Scripts\python.exe -m unittest test_full_unseen_gate.py test_gen_local_vi_gemma3.py test_merge_vi_v43_dataset.py test_train_vi_features.py test_train_vi_grouping.py test_train_vi_safety.py test_train_vi_thresholds.py test_train_vi_v4.py test_vi_blend.py test_vi_distribution.py test_vi_lexical.py test_vi_lexical_meta.py -v
 
-# Mobile App (TypeScript Strict + 14/14 Node native unit tests)
+# Mobile App (TypeScript Strict + 16/16 Node native unit tests)
 Set-Location c:\DoAn\frontend\mobile
 npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs
 ```
@@ -291,8 +292,8 @@ Nhằm triệt tiêu nguy cơ "nhiễm bẩn dữ liệu hậu ChatGPT" ở các
 
 - **Hướng dẫn cài đặt & sử dụng toàn hệ thống:** [`docs/HUONG_DAN_SU_DUNG.md`](docs/HUONG_DAN_SU_DUNG.md) (kèm bản Word in ấn cục bộ `docs/Huong_Dan_Su_Dung_VeriText_AI_v4.docx`).
 - **Bộ mẫu Demo v4 & Cẩm nang Phản biện (15 câu hỏi):** [`docs/KICH_BAN_DEMO_VA_PHAN_BIEN_V4.md`](docs/KICH_BAN_DEMO_VA_PHAN_BIEN_V4.md) và thư mục [`docs/demo_samples/`](docs/demo_samples/) (`8` tệp mẫu EN/VI/Anti-Bypass/OCR + `Lop_K16_TieuLuan_Demo_v4.zip` đã kiểm chứng với v4).
-- **Hệ thống Sơ đồ Kỹ thuật Mermaid & Quyển Báo cáo v4:** [`docs/SO_DO_KY_THUAT_V4.md`](docs/SO_DO_KY_THUAT_V4.md) và bản Word chuẩn 4 chương cục bộ `docs/Bao_Cao_Do_An_VeriText_AI_v4.docx`.
-- **Bộ 12 Slide Bảo vệ v4 (Canva + `.pptx` dự phòng):** [`docs/Slide_Bao_Ve_VeriText_AI_v4.pptx`](docs/Slide_Bao_Ve_VeriText_AI_v4.pptx) và kịch bản lời nói [`docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md`](docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md).
+- **Hệ thống Sơ đồ Kỹ thuật Mermaid & Quyển Báo cáo v4:** [`docs/SO_DO_KY_THUAT_V4.md`](docs/SO_DO_KY_THUAT_V4.md), bản Word chuẩn HUTECH [`docs/Bao_Cao_Do_An_VeriText_AI_v4.docx`](docs/Bao_Cao_Do_An_VeriText_AI_v4.docx) và bản PDF nộp chính thức [`docs/BaoCaoDoAn_Nhom14.pdf`](docs/BaoCaoDoAn_Nhom14.pdf).
+- **Bộ 12 Slide Bảo vệ v4 (Canva + `.pptx` dự phòng) & Cẩm nang bàn giao 2027:** [`docs/Slide_Bao_Ve_VeriText_AI_v4.pptx`](docs/Slide_Bao_Ve_VeriText_AI_v4.pptx), kịch bản lời nói [`docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md`](docs/DAN_Y_SLIDE_VA_LOI_NOI_V4.md) và [`docs/HANDOFF_2027.md`](docs/HANDOFF_2027.md).
 
 ### Biểu đồ lưu trữ các đợt nền tảng (v1–v3)
 1. `roc_curves_comparison.png` — Đường cong ROC & AUC đối sánh các mô hình và chiến lược Ensemble.

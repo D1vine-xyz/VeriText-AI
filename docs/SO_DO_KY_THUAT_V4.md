@@ -17,18 +17,18 @@ flowchart TB
 
     subgraph ApiLayer["Tầng API Gateway & Bảo Mật (FastAPI — backend/api.py)"]
         AUTH["Xác Thực & Phân Quyền (backend/auth.py)\nJWT Bearer + Bcrypt + OTP HMAC-SHA256 + Google OAuth 2.0\nRBAC (Khách / Sinh viên / Giảng viên) + Chống rò rỉ ẩn AI"]
-        ROUTER["53 REST API Routes (52 Handlers)\n/detect*, /compare, /history*, /courses*, /assignments*,\n/submissions*, /notifications/summary, /report/pdf, /verify"]
+        ROUTER["56 REST API Routes (55 Handlers) + Selective GZip\n/presets, /detect*, /compare, /history*, /auth/google*,\n/courses*, /assignments*, /submissions*, /notifications/summary, /report/pdf, /verify"]
     end
 
     subgraph CoreLayer["Tầng Nghiệp Vụ & Lõi AI Song Ngữ v4"]
-        FOR["Pháp Y Văn Bản (backend/text_forensics.py)\nAnti-Bypass (Zero-Width / Homoglyph)\nLọc trích dẫn, XAI Burstiness/MATTR, Compare"]
+        FOR["Pháp Y Văn Bản (backend/text_forensics.py)\nAnti-Bypass (Zero-Width / Homoglyph) · 8 Thể loại AI (30%–70%)\nCảnh báo văn bản ngắn (< 35 từ) & trộn song ngữ, XAI, Compare"]
         OCR["OCR Ngoại Tuyến (backend/ocr_engine.py)\nEasyOCR CPU (<= 4GB VRAM) + PyMuPDF"]
-        AI["Hybrid AI Runtime v4 (backend/hybrid_runtime.py)\n6 PLM + 2 Causal LM Zero-Shot\nSwap CPU <-> GPU FP16 dưới khóa _DEVICE_LOCK\nĐỉnh VRAM RTX 3050: 1,80 GB"]
+        AI["Hybrid AI Runtime v4 + BoundedInferenceCache\n6 PLM + 2 Causal LM Zero-Shot · LRU Cache (< 12 ms)\nSwap CPU <-> GPU FP16 dưới khóa _DEVICE_LOCK\nĐỉnh VRAM RTX 3050: 1,80 GB"]
         BATCH["Classroom Drive & Chấm Lớp\nclassroom_db.py + storage_manager.py (v1->v2, Import .ZIP)\nbatch_processor.py (Excel 3-4 sheet + Similarity >= 75%)\npdf_report.py (Biên bản PDF + QR HMAC-SHA256)"]
     end
 
     subgraph StorageLayer["Tầng Lưu Trữ & Trọng Số"]
-        SQL[("Microsoft SQL Server 2022\nCSDL: VeriTextAI (8 bảng chuẩn hóa)\nusers, detection_history, classroom_batches, password_reset_otps,\ncourses, course_enrollments, assignments, assignment_submissions")]
+        SQL[("Microsoft SQL Server 2022\nCSDL: VeriTextAI (8 bảng · 25 chỉ mục nóng)\nusers, detection_history, classroom_batches, password_reset_otps,\ncourses, course_enrollments, assignments, assignment_submissions")]
         DISK[("Hybrid File Storage\nbackend/storage/submissions/\nLưu tệp bài nộp gốc + SHA-256")]
         CKPT[("Kho Trọng Số Sản Xuất v4\nbackend/output/ (27 artifacts)\nKhóa toàn vẹn SHA-256")]
     end

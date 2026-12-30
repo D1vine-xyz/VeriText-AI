@@ -38,7 +38,7 @@
   3. Hai họ kiểm định Unseen là Qwen2.5 và Phi-3.5 bị cách ly hoàn toàn — thậm chí bộ test an toàn còn chủ động chặn luôn Sailor2 vì Sailor2 dùng nền Qwen.
 
 ### Slide 05 — Kiến Trúc Tổng Thể Đa Nền Tảng (45 giây)
-- **Điểm nhấn thị giác:** Sơ đồ 3 tầng rõ mạch: 4 giao diện (Showcase, Web Workspace, Chrome Extension v3.2, Mobile App Expo 5 tab) -> FastAPI `53` REST routes -> SQL Server 2022 (`8` bảng) + Hybrid File Storage.
+- **Điểm nhấn thị giác:** Sơ đồ 3 tầng rõ mạch: 4 giao diện (Showcase, Web Workspace, Chrome Extension v3.2, Mobile App Expo 5 tab) -> FastAPI `56` REST routes (LRU Cache & Selective GZip) -> SQL Server 2022 (`8` bảng · `25` chỉ mục nóng) + Hybrid File Storage.
 - **3 ý nói miệng:**
   1. Em thiết kế hệ thống theo mô hình Thin Client: cả 4 nền tảng Showcase, Web Workspace, Chrome Extension và Mobile App Android/iOS đều gọi chung một máy chủ FastAPI.
   2. Mọi xử lý nặng gồm lõi AI v4, EasyOCR CPU, Anti-Bypass, chấm lớp `.ZIP` và xuất PDF đều tập trung ở Backend để không bị lệch logic giữa Web và Mobile.
@@ -87,7 +87,7 @@
   3. Hướng phát triển sắp tới là bổ sung tập Unseen hoàn toàn mới từ các LLM thương mại đời mới, mở rộng bài toán văn bản pha trộn Người+AI và đóng gói Docker kết hợp hàng đợi Redis/Celery.
 
 ### Slide 12 — Tổng Kết & Cảm Ơn Hội Đồng (25 giây)
-- **Điểm nhấn thị giác:** 4 thẻ số ấn tượng (`11/11` cổng Unseen, `98,04%` VI / `95,67%` EN, `1,80 GB` VRAM, `46/46` Backend · `68/68` Model · `14/14` Mobile PASS).
+- **Điểm nhấn thị giác:** 4 thẻ số ấn tượng (`11/11` cổng Unseen, `98,04%` VI / `95,67%` EN, `1,80 GB` VRAM, `51/51` Backend · `68/68` Model · `16/16` Mobile PASS).
 - **3 ý nói miệng:**
   1. Tóm lại, VeriText AI v4 đã giải quyết trọn vẹn bài toán phát hiện văn bản AI song ngữ bền vững với `11/11` cổng đạt chuẩn, `1,80 GB` VRAM và `100%` bài kiểm thử tự động vượt qua.
   2. Em xin chân thành cảm ơn Giảng viên hướng dẫn và Quý Thầy Cô trong Hội đồng đã lắng nghe phần trình bày.

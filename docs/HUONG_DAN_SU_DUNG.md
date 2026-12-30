@@ -179,8 +179,8 @@ Nhấp đúp **`start_mobile.bat`** tại thư mục gốc `c:\DoAn\`:
 
 | Mục đích | Lệnh chạy chuẩn trên PowerShell (từ `c:\DoAn`) | Kết quả chuẩn |
 | --- | --- | --- |
-| Chạy 46 test hệ thống (Classroom Drive, API, 8 thể loại AI, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v` | `46/46 PASS` |
-| Kiểm tra TypeScript & Unit Test của Mobile App | `Set-Location c:\DoAn\frontend\mobile ; npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs` | `0` lỗi TS, `14/14 PASS` |
+| Chạy 51 test hệ thống (Classroom Drive, API, 8 thể loại AI, Google OAuth 2.0, LRU Cache/GZip/SQL Index, RBAC, Anti-Bypass, ZIP, PDF QR) | `Set-Location c:\DoAn\backend ; ..\venv\Scripts\python.exe -m unittest test_classroom_drive.py test_forensics.py test_batch.py test_api.py -v` | `51/51 PASS` |
+| Kiểm tra TypeScript & Unit Test của Mobile App | `Set-Location c:\DoAn\frontend\mobile ; npx tsc --noEmit ; node --test src/utils/__tests__/utils.test.mjs` | `0` lỗi TS, `16/16 PASS` |
 | Kiểm tra VRAM FP16 & độ trễ 8 mô hình trên RTX 3050 | `.\venv\Scripts\python.exe backend\verify_v4_runtime.py --models_dir backend\output --report backend\output\v4_candidate\recheck_vram.json` | Đỉnh `<= 2,50 GB` (thực đo `1,80 GB`) |
 | Tái kiểm định trọn bộ 11 cổng trên 10.602 đầu vào *(chỉ chạy khi GPU rảnh)* | `.\venv\Scripts\python.exe backend\evaluate_full_unseen_gate.py --mode v4_candidate --models_dir backend\output --holdout_dir backend\data\unseen_holdout --device cuda --batch_size 2 --longformer_batch_size 2 --output_json backend\output\v4_candidate\recheck.json --error_csv backend\output\v4_candidate\recheck_errors.csv` | `11/11 PASS` (~15 phút) |
 
